@@ -39,7 +39,7 @@ const all = (p, ov) => { const a = ROLES.map(() => p.slice()); if (ov) for (cons
 const only = (slot, p) => { const a = Array(8).fill(null); a[slot] = p; return a; };
 const rot2 = (p, deg) => U.rotateXZ(p, deg);
 const openRot = (a) => a.map((p) => (p ? rot2(p, OPEN_ROT) : p));
-/** 0:14~0:34 依你們的打法南北對調（MT 在北、Garuda 面向 A、人群靠 C），東西不變。 */
+/** 0:14~0:34 依你們的打法南北對調（MT 在北、迦樓羅面向 A、人群靠 C），東西不變。 */
 const flipNS = (p) => [p[0], -p[1]];
 const flipAll = (a) => a.map((p) => (p ? flipNS(p) : p));
 /** 羽毛雨離開位置：以攻略位置為準，但自動與當次鎖定位置拉開距離。 */
@@ -97,14 +97,14 @@ function cloneTankBearings(b0, b1) {
 }
 
 function setup(S) {
-  const g = S.actor('garuda', 'Garuda', 0, -13.2, 0);
+  const g = S.actor('garuda', '迦樓羅', 0, -13.2, 0);
   S.s.garuda = g;
 }
 
 function build(S) {
   const R = S.roll, s = S.s, at = (t, fn) => S.at(t, fn);
   const g = s.garuda;
-  const mtc = () => S.mainTank();   // MT 倒地時 Garuda 改面向 OT（再來依仇恨順序）
+  const mtc = () => S.mainTank();   // MT 倒地時迦樓羅改面向 OT（再來依仇恨順序）
   const faceMT = () => { g.rot = Math.atan2(mtc().pos.x - g.pos.x, mtc().pos.z - g.pos.z); };
   s.gw = {}; s.rains = []; s.charges = 0; s.woken = false; s.plumes = []; s.shard = null; s.bubble = null; s.clones = [];
   const SONG = { intercept: 59, behind: 15 };
@@ -113,8 +113,8 @@ function build(S) {
   const slipstream = (t0, quiet) => S.hazard({
     t0, tRes: t0 + 2.49, kind: 'cone', label: 'Slipstream（螺旋氣流）', tankSafe: true, tankDmg: 60, quiet, buster: true,
     geom: () => { faceMT(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
-    castBy: ['Garuda', 'Slipstream', 2.2],
-    killMsg: '被 Slipstream（Garuda 正面扇形）擊中：非坦克不能站正面',
+    castBy: ['迦樓羅', 'Slipstream', 2.2],
+    killMsg: '被 Slipstream（迦樓羅正面扇形）擊中：非坦克不能站正面',
   });
 
   // 扇形的對象在讀條開始時就鎖定（讀條中 MT 倒地也不會轉向別人）
@@ -122,7 +122,7 @@ function build(S) {
     t0: tRes - 4.5, omen: tRes - 2.5, assistFrom: tRes - 4.5, tRes, kind: 'cone', label: 'Downburst（下行突風）', tankSafe: true, tankDmg: 45, buster: true,
     geom: () => { tg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     follow: (f) => { f.x = g.pos.x; f.z = g.pos.z; f.rot = Math.atan2(tg.pos.x - g.pos.x, tg.pos.z - g.pos.z); },
-    killMsg: '被 Downburst 扇形（Garuda→MT 方向）擊中',
+    killMsg: '被 Downburst 扇形（迦樓羅→MT 方向）擊中',
   }); };
 
   const song = (srcFn, slot0, tMark, tShow, tRes, spotKey, label) => {
@@ -134,7 +134,7 @@ function build(S) {
       fx = S.addFx({ kind: 'rect', x: src.pos.x, z: src.pos.z, w: K.SONG_HALF * 2, len: K.SONG_LEN, t0: tShow, assistFrom: tMark, t1: tRes, label, tint: 'line' });
       fx.follow = (f) => { const tg = S.chars[targetSlot]; f.x = src.pos.x; f.z = src.pos.z; f.rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z); };
     });
-    at(tShow, () => S.cast(src.look === 'garuda' ? 'Garuda' : src.name, 'Mistral Song', tShow, tRes - tShow));
+    at(tShow, () => S.cast(src.look === 'garuda' ? '迦樓羅' : src.name, 'Mistral Song', tShow, tRes - tShow));
     at(tRes, () => {
       const tg = S.chars[targetSlot];
       const rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z);
@@ -167,12 +167,12 @@ function build(S) {
       const spots = targets.map((x) => ({ x: S.chars[x].pos.x, z: S.chars[x].pos.z }));
       s.rains[idx] = spots;
       for (const p of spots) S.previews.push({ kind: 'circle', x: p.x, z: p.z, r: K.RAIN_R, t0: tSnap, t1: tCast, label: '羽毛雨' });
-      S.log('Garuda 上天：羽毛雨鎖定在此刻腳下，立刻離開', -1, true);
+      S.log('迦樓羅上天：羽毛雨鎖定在此刻腳下，立刻離開', -1, true);
     });
     let hit = [];
     at(tCast, () => {
       for (const p of s.rains[idx]) S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.RAIN_R, t0: tCast, t1: tEffect + 0.2, label: 'Feather Rain', tint: 'rain' });
-      S.cast('Garuda', 'Feather Rain（飛翎雨）', tCast, 0.7);
+      S.cast('迦樓羅', 'Feather Rain（飛翎雨）', tCast, 0.7);
     });
     at(tCast + 0.7, () => { hit = S.alive().filter((c) => s.rains[idx].some((p) => inCircle(c.pos, p, K.RAIN_R))); });
     at(tEffect + 0.2, () => { for (const c of hit) S.kill(c, '被 Feather Rain 羽毛雨命中（沒有離開鎖定位置）'); });
@@ -198,7 +198,7 @@ function build(S) {
     if (!awakening) return;
     s.charges++;
     if (source === 'bubble') st.bubbleCharge = (st.bubbleCharge || 0) + 1; else st.mesoCharge = (st.mesoCharge || 0) + 1;
-    if (s.charges >= K.CHARGES && !s.woken) { s.woken = true; S.log('Garuda 覺醒層數達 4：覺醒！'); }
+    if (s.charges >= K.CHARGES && !s.woken) { s.woken = true; S.log('迦樓羅覺醒層數達 4：覺醒！'); }
   };
 
   const friction = (slot, tCast, tRes) => {
@@ -208,7 +208,7 @@ function build(S) {
       S.mark(target.slot, 'friction', tCast, tRes);
       const fx = S.addFx({ kind: 'circle', x: target.pos.x, z: target.pos.z, r: K.FRIC_R, t0: tCast, t1: tRes, label: 'Friction（烈風刃）', tint: 'share' });
       fx.follow = (f) => { f.x = target.pos.x; f.z = target.pos.z; };
-      S.cast('Garuda', 'Friction（烈風刃）', tCast, 1.7);
+      S.cast('迦樓羅', 'Friction（烈風刃）', tCast, 1.7);
     });
     at(tRes, () => {
       for (const c of S.alive()) if (inCircle(c.pos, target.pos, K.FRIC_R)) { S.damage(c, 15, 'Friction'); addThermal(c); }
@@ -217,13 +217,13 @@ function build(S) {
 
   const eye = (t0, tRes) => S.hazard({
     t0, tRes, kind: 'ring', label: 'Eye of the Storm（台風眼）', tankSafe: true, tankDmg: 35, quiet: true,
-    geom: { x: 0, z: 0, inner: K.EYE_IN, r: K.EYE_OUT }, castBy: ['Garuda', 'Eye of the Storm', 2.7],
+    geom: { x: 0, z: 0, inner: K.EYE_IN, r: K.EYE_OUT }, castBy: ['迦樓羅', 'Eye of the Storm', 2.7],
     killMsg: '被 Eye of the Storm 外環（距離中心 12 以上）擊中',
   });
   const wheel = (t0, tRes) => S.hazard({
     t0, tRes, kind: 'circle', label: 'Wicked Wheel（邪輪旋風）',
-    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['Garuda', 'Wicked Wheel', 2.7],
-    killMsg: '被 Wicked Wheel（Garuda 腳下半徑 8.4）擊中',
+    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['迦樓羅', 'Wicked Wheel', 2.7],
+    killMsg: '被 Wicked Wheel（迦樓羅腳下半徑 8.4）擊中',
   });
 
   const spawnPlumes = (spots) => {
@@ -273,7 +273,7 @@ function build(S) {
     t0: 38.21, tRes: 41.19, kind: 'circle', label: '刺羽爆炸（Gigastorm）', castBy: ['刺羽', 'Gigastorm', 2.7],
     geom: { x: BUBBLE_AT.x, z: BUBBLE_AT.z, r: K.GIGA_R }, killMsg: '被刺羽爆炸（半徑 5）擊中',
   });
-  at(38.3, () => { S.cast('Garuda', 'Mistral Shriek（寒風之嘯）', 38.3, 2.7); S.expect('raid', 41.28); });
+  at(38.3, () => { S.cast('迦樓羅', 'Mistral Shriek（寒風之嘯）', 38.3, 2.7); S.expect('raid', 41.28); });
   at(41.28, () => S.raidwide('Mistral Shriek', 40));
 
   // 高氣壓圈 + 烈風刃 ×2
@@ -289,7 +289,7 @@ function build(S) {
   // 羽毛雨 ② + 大氣爆發
   warp(68.81, 70.37, 70.95, 70.96, 73.09, { x: 0, z: -0.6 });
   featherRain(1, 68.90, 70.42, 71.40);
-  at(73.18, () => { S.cast('Garuda', 'Aerial Blast（大氣爆發）', 73.18, 2.7); S.expect('raid', 76.17); });
+  at(73.18, () => { S.cast('迦樓羅', 'Aerial Blast（大氣爆發）', 73.18, 2.7); S.expect('raid', 76.17); });
   at(76.17, () => S.raidwide('Aerial Blast', 50));
 
   // 分身登場：羽毛雨 ③、寒風之歌 ×2、台風眼 + 邪輪旋風
@@ -369,20 +369,20 @@ function build(S) {
   slipstream(138.6, false);
   S.hazard({
     t0: 146.6, tRes: 150.5, snap: 149.3, kind: 'circle', label: 'Wicked Wheel（覺醒）第 1 段',
-    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['Garuda', 'Wicked Wheel（覺醒）', 2.7],
+    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['迦樓羅', 'Wicked Wheel（覺醒）', 2.7],
     killMsg: '被覺醒邪輪旋風第 1 段（圓形）擊中',
   });
   S.hazard({
     t0: 149.3, omen: 151.55, assistFrom: 149.3, tRes: 151.6, kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）',
     geom: () => ({ x: g.pos.x, z: g.pos.z, inner: K.WHEEL_IN2, r: 45 }),
-    killMsg: '被覺醒邪輪旋風第 2 段（環形）擊中：要貼近 Garuda（6.5 以內）',
+    killMsg: '被覺醒邪輪旋風第 2 段（環形）擊中：要貼近迦樓羅（6.5 以內）',
   });
   let shareTg = null;
   S.hazard({
     t0: 152.1, omen: 152.1, tRes: 154.6, kind: 'cone', label: 'Downburst（覺醒）8 人分攤', tint: 'share', noKill: true,
     geom: () => { shareTg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     follow: (f) => { f.x = g.pos.x; f.z = g.pos.z; f.rot = Math.atan2(shareTg.pos.x - g.pos.x, shareTg.pos.z - g.pos.z); },
-    castBy: ['Garuda', 'Downburst（覺醒）', 2.5],
+    castBy: ['迦樓羅', 'Downburst（覺醒）', 2.5],
     onResolve: (inside) => {
       const n = inside.length;
       for (const c of S.alive()) {
@@ -397,12 +397,12 @@ function build(S) {
   slipstream(158.6, false);
   at(163.5, () => {
     s.shard = S.actor('shard', '突破極限碎片', g.pos.x, g.pos.z, 0);
-    S.despawn(g); S.log('擊殺 Garuda：掉落突破極限碎片（D2 拾起）');
+    S.despawn(g); S.log('擊殺迦樓羅：掉落突破極限碎片（D2 拾起）');
   });
   at(K.END, () => {
     const m2 = S.chars[D2];
     if (s.shard && m2.alive && dist(m2.pos, s.shard.pos) <= 2.5) m2.stats.shard = 1;
-    S.finishWith(s.woken, `Garuda 沒有覺醒（充能 ${s.charges}/${K.CHARGES}）：淨化不足`);
+    S.finishWith(s.woken, `迦樓羅沒有覺醒（充能 ${s.charges}/${K.CHARGES}）：淨化不足`);
   });
 
   // ---------------------------------------------------------------- 走位（攻略畫面）
@@ -414,49 +414,49 @@ function build(S) {
     H: '開怪前：站南邊（C 點附近），開怪後再去正中間（1 號位）。',
     D: '開怪前：到東邊（B 點）集合，等 MT 開怪。',
   }, null, { preview: false });
-  MV(0.0, 'open', '開怪：Garuda 拉到東邊', () => {
+  MV(0.0, 'open', '開怪：迦樓羅拉到東邊', () => {
     const a = openRot(fp('P1-F02'));
     a[H1] = [-0.5, 0]; a[H2] = [0.5, 0];
     return a;
   }, {
-    MT: '在東邊（B）開怪，把 Garuda 拉到 B 邊緣、臉朝外（東），開減傷吃第一次 Slipstream。',
-    OT: '站在 Garuda 背後（西側）約 (5,0)，不要進她的正面扇形。',
+    MT: '在東邊（B）開怪，把迦樓羅拉到 B 邊緣、臉朝外（東），開減傷吃第一次 Slipstream。',
+    OT: '站在迦樓羅背後（西側）約 (5,0)，不要進她的正面扇形。',
     H: '去正中間（1 號位）集合。寒風之歌可能點到你，留在原地即可。',
-    D: '站在 Garuda 背後（西側）約 (5,0)，不要進她的正面扇形。',
+    D: '站在迦樓羅背後（西側）約 (5,0)，不要進她的正面扇形。',
   }, 'P1-F02 轉 90°');
-  MV(6.0, 'songMT', 'MT 穿過 Garuda 擋歌', () => only(MT, rot2([0, -12.6], OPEN_ROT)), {
-    MT: '穿過 Garuda 站到她正前方最近處約 (12.6,0)：寒風之歌的直線第一個必須是你，龍捲會生在你腳下。',
-    def: '留在原位。寒風之歌會從 Garuda 穿過 MT 打向被點名的補師（在正中間），你站在直線上 MT 後方會被波及一點傷害。',
+  MV(6.0, 'songMT', 'MT 穿過迦樓羅擋歌', () => only(MT, rot2([0, -12.6], OPEN_ROT)), {
+    MT: '穿過迦樓羅站到她正前方最近處約 (12.6,0)：寒風之歌的直線第一個必須是你，龍捲會生在你腳下。',
+    def: '留在原位。寒風之歌會從迦樓羅穿過 MT 打向被點名的補師（在正中間），你站在直線上 MT 後方會被波及一點傷害。',
   }, 'P1-F03 轉 90°');
-  MV(13.0, 'pull1', 'MT 拉 Garuda 到中心、面向 A', () => { const a = openRot(fp('P1-F04')); a[MT] = [0, -3.6]; return a; }, {
-    MT: '把 Garuda 拉到中心，你站她北側 (0,-3.6)，讓她面向 A。',
-    def: '離開龍捲（半徑 6.5，在 (12.6,0)）：站 (5,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到 Garuda 背後（南、靠 C）。',
+  MV(13.0, 'pull1', 'MT 拉迦樓羅到中心、面向 A', () => { const a = openRot(fp('P1-F04')); a[MT] = [0, -3.6]; return a; }, {
+    MT: '把迦樓羅拉到中心，你站她北側 (0,-3.6)，讓她面向 A。',
+    def: '離開龍捲（半徑 6.5，在 (12.6,0)）：站 (5,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到迦樓羅背後（南、靠 C）。',
   }, 'P1-F04 轉 90°');
   MV(18.0, 'spiny', '刺羽與柔羽出現', () => flipAll(fp('P1-F05')), {
-    MT: '站 Garuda 正前方（北）(0,-3.6)，讓她面向 A。',
+    MT: '站迦樓羅正前方（北）(0,-3.6)，讓她面向 A。',
     OT: '第一時間搶刺羽仇恨，站西側約 (-7,0) 把它拉住。',
-    def: '站 Garuda 背後（南、靠 C）。柔羽（紫）會連線 D1/D2/D3/D4 並自動集中過來，之後用 AOE 打掉（本練習器自動處理）。',
+    def: '站迦樓羅背後（南、靠 C）。柔羽（紫）會連線 D1/D2/D3/D4 並自動集中過來，之後用 AOE 打掉（本練習器自動處理）。',
   }, 'P1-F05 南北對調');
   MV(20.8, 'slipOut', 'MT 離開螺旋氣流', () => only(MT, [6.8, -3.6]), {
-    MT: 'Garuda 讀條螺旋氣流：往東側走出扇形（讀條 2.5 秒）。',
+    MT: '迦樓羅讀條螺旋氣流：往東側走出扇形（讀條 2.5 秒）。',
     def: '原地不動。',
   }, 'P1-F05 南北對調');
   MV(23.2, 'slipBack', 'MT 回正面、OT 拉刺羽回中場', () => flipAll(fp('P1-F06')), {
-    MT: '螺旋氣流結束後立刻回到 Garuda 正面（北）(0,-3.6)。',
+    MT: '螺旋氣流結束後立刻回到迦樓羅正面（北）(0,-3.6)。',
     OT: '把刺羽拉回中場約 (0.6,2)。刺羽每次攻擊你會 +1 層低氣壓。',
-    def: '原地（Garuda 背後），準備吃下行突風（MT 承受）。',
+    def: '原地（迦樓羅背後），準備吃下行突風（MT 承受）。',
   }, 'P1-F06 南北對調');
   const leave = (idx, id, ov) => (S2) => {
     const a = fp(id, ov), sp = S2.s.rains[idx] || [];
     return a.map((p) => (p ? repel(p, sp, K.RAIN_R + 0.9) : p));
   };
   MV(34.15, 'leave1', '羽毛雨 ①：離開 1 號位', leave(0, 'P1-F07'), {
-    MT: 'Garuda 上天的瞬間，場上 6 人腳下會被標羽毛雨：往南走到 (0,7)。',
+    MT: '迦樓羅上天的瞬間，場上 6 人腳下會被標羽毛雨：往南走到 (0,7)。',
     OT: '往西走到 (-9,0)，拉著刺羽（不要打死它）。',
     def: '往東離開 1 號位到約 (5,-2)，羽毛雨只有小範圍，走開 5 以上就安全。',
   }, 'P1-F07');
   MV(36.9, 'south1', '集合南側、躲刺羽爆炸', () => fp('P1-F09'), {
-    MT: 'Garuda 回來：站她正面 (0,3)。',
+    MT: '迦樓羅回來：站她正面 (0,3)。',
     OT: '拉刺羽在西側 (-4.6,-0.6) 處被打死；你站 (2.3,-4.4)。',
     def: '集合到南側 (1,3.6)：刺羽死亡處會爆炸（半徑 5），要離它 5 以上。',
   }, 'P1-F09');
@@ -485,17 +485,17 @@ function build(S) {
     D2: '進高氣壓圈停留 1.4 秒：2 層 → 充能 +1。',
     def: '留在南側。',
   }, 'P1-F14');
-  MV(63.8, 'stack3', '全員 1 號位集中', () => all([0, 2.0]), { def: '全員回中心 1 號位集合（Garuda 即將上天）。' }, 'P1-F14', { spread: true });
+  MV(63.8, 'stack3', '全員 1 號位集中', () => all([0, 2.0]), { def: '全員回中心 1 號位集合（迦樓羅即將上天）。' }, 'P1-F14', { spread: true });
   MV(69.05, 'leave2', '羽毛雨 ②：往東離開', leave(1, 'P1-F15'), {
-    def: 'Garuda 上天的瞬間按圖往東散開（約 x=4~9），離開 1 號位 5 以上。',
+    def: '迦樓羅上天的瞬間按圖往東散開（約 x=4~9），離開 1 號位 5 以上。',
   }, 'P1-F15');
   MV(72.4, 'stack4', '集中、大氣爆發', () => all([0, 2.0]), { def: '回 1 號位集合，準備大氣爆發（全體攻擊）。' }, 'P1-F16', { spread: true });
   MV(90.05, 'leave3', '分身羽毛雨：離開', leave(2, 'P1-F17'), {
-    MT: '把 Garuda 往東北（A、B 之間）拉。',
+    MT: '把迦樓羅往東北（A、B 之間）拉。',
     def: '分身上天瞬間按圖往東側散開，離開 1 號位。',
   }, 'P1-F17');
   MV(92.3, 'apart', '分身登場、點名出現', () => fp('P1-F18'), {
-    MT: '移動到 Garuda 背後（東北邊緣）。',
+    MT: '移動到迦樓羅背後（東北邊緣）。',
     OT: '準備擋歌，先往東北靠近。',
     def: 'H1/H2/D3/D4 回中心 1 號位集合；D1/D2 稍後也進來。',
   }, 'P1-F18');
@@ -536,18 +536,18 @@ function build(S) {
     return out;
   }, {
     def: '分身上天瞬間，往「遠離兩顆龍捲」的方向散開（約 6~9，圖示不唯一）；坦克腳下會生成大龍卷風（半徑 6.5）。',
-    T: '沿外圈繞開中心走（不要穿過人群原本的位置），MT 去 Garuda 旁、OT 跟人群。',
+    T: '沿外圈繞開中心走（不要穿過人群原本的位置），MT 去迦樓羅旁、OT 跟人群。',
   }, 'P1-F22');
   MV(103.3, 'leave4b', '坦克就位', (S2) => { const { fin } = leave4Plan(S2); const a = Array(8).fill(null); a[MT] = fin[MT]; a[OT] = fin[OT]; return a; }, {
-    T: '繞到定位：MT 站 Garuda 旁（東北），OT 與人群會合。', def: '留在原位。',
+    T: '繞到定位：MT 站迦樓羅旁（東北），OT 與人群會合。', def: '留在原位。',
   }, 'P1-F22', { preview: false });
-  MV(108.0, 'pull2', 'MT 把 Garuda 拉回 1 號位', () => fp('P1-F24'), {
-    MT: '把 Garuda 拉到 1 號位，就近面向 B 或 D（東/西），你站在她面前。',
-    def: '除 MT 外全員集中在 Garuda 背後（西側）。柔羽會自動集中，用 AOE 打掉。',
+  MV(108.0, 'pull2', 'MT 把迦樓羅拉回 1 號位', () => fp('P1-F24'), {
+    MT: '把迦樓羅拉到 1 號位，就近面向 B 或 D（東/西），你站在她面前。',
+    def: '除 MT 外全員集中在迦樓羅背後（西側）。柔羽會自動集中，用 AOE 打掉。',
   }, 'P1-F24');
   MV(118.9, 'mtBehind', 'MT 繞到背後躲螺旋氣流', () => fp('P1-F26'), {
-    MT: '螺旋氣流讀條：移動到 Garuda 背後（西側）躲開。',
-    def: '全員在 Garuda 背後集合，等待中高壓連線。',
+    MT: '螺旋氣流讀條：移動到迦樓羅背後（西側）躲開。',
+    def: '全員在迦樓羅背後集合，等待中高壓連線。',
   }, 'P1-F26');
   for (let t = 119.7; t < 123.95; t += 0.3) {
     MV(Math.round(t * 100) / 100, 'meso', '中高壓擋線', (S2) => {
@@ -566,39 +566,39 @@ function build(S) {
     }, {
       MT: '等螺旋氣流結束，站到東側連線上（約離東側分身 14）擋線；你有 2 層低氣壓 → 第 4 次充能。',
       D3: '站到西側連線上（約離西側分身 8.6）擋線；你有 1 層低氣壓，只消除不充能。',
-      def: '留在 Garuda 背後的人群，離擋線者 3 以上。',
+      def: '留在迦樓羅背後的人群，離擋線者 3 以上。',
     }, 'P1-F28', { jitter: false, preview: false });
   }
   MV(126.9, 'leave5', '分身羽毛雨：離開', leave(4, 'P1-F31'), {
-    MT: '把 Garuda 往東拉到 (6.3,0)，你站她東側 (10.8,0)。',
+    MT: '把迦樓羅往東拉到 (6.3,0)，你站她東側 (10.8,0)。',
     def: '分身上天瞬間按圖小幅散開（約 3~4）：不要留在原位。',
   }, 'P1-F31');
   MV(138.7, 'mtBehind2', 'MT 繞背躲螺旋氣流', () => only(MT, [3.0, -0.4]), {
-    MT: '螺旋氣流讀條：繞到 Garuda 背後（西側）。', def: '留在原位。',
+    MT: '螺旋氣流讀條：繞到迦樓羅背後（西側）。', def: '留在原位。',
   }, 'P1-F32');
   MV(146.5, 'wheelWait', '覺醒邪輪旋風：先在外面', () => fp('P1-F33'), {
-    def: '邪輪旋風（覺醒）讀條：第 1 段是 Garuda 腳下圓形（半徑 8.4），先站在圈外。',
+    def: '邪輪旋風（覺醒）讀條：第 1 段是迦樓羅腳下圓形（半徑 8.4），先站在圈外。',
   }, 'P1-F33');
-  MV(149.4, 'wheelIn', '圈消失後立刻貼近 Garuda', () => fp('P1-F34'), {
-    def: '第 1 段圈消失的瞬間立刻跑向 Garuda（6.5 以內）：第 2 段是無預警的環形範圍。',
+  MV(149.4, 'wheelIn', '圈消失後立刻貼近迦樓羅', () => fp('P1-F34'), {
+    def: '第 1 段圈消失的瞬間立刻跑向迦樓羅（6.5 以內）：第 2 段是無預警的環形範圍。',
   }, 'P1-F34');
-  MV(151.0, 'wheelIn2', '待在 Garuda 身邊', () => fp('P1-F35'), { def: '待在 Garuda 6.5 以內，等第 2 段結束。' }, 'P1-F35');
+  MV(151.0, 'wheelIn2', '待在迦樓羅身邊', () => fp('P1-F35'), { def: '待在迦樓羅 6.5 以內，等第 2 段結束。' }, 'P1-F35');
   MV(152.3, 'share', '覺醒下行突風：8 人分攤', () => {
     const a = all([10.8, 0]);
     a[MT] = [10.8, -0.4]; a[OT] = [9.0, 0.4]; a[H1] = [9.4, -1.6]; a[H2] = [9.8, 1.4]; a[D1] = [11.6, -2.0]; a[D2] = [11.8, 1.6]; a[D3] = [12.6, 0]; a[D4] = [13.0, -1.2];
     return a;
   }, {
-    MT: '站 Garuda 東側前方 (10.8,0)，全員要站進她的正面扇形一起分攤（8 人，各約 30000）。',
-    def: '站進 Garuda 正面扇形（跟 MT 站一起）分攤。少於 8 人分攤會很痛，少於 4 人會死。',
+    MT: '站迦樓羅東側前方 (10.8,0)，全員要站進她的正面扇形一起分攤（8 人，各約 30000）。',
+    def: '站進迦樓羅正面扇形（跟 MT 站一起）分攤。少於 8 人分攤會很痛，少於 4 人會死。',
   }, 'P1-F36');
-  MV(154.8, 'mtThrough', 'MT 穿過 Garuda', () => only(MT, [-3.0, -0.4]), {
-    MT: '分攤後穿過 Garuda 到西側，讓人群（東側）在她背後。', def: '留在原位（Garuda 背後）。',
+  MV(154.8, 'mtThrough', 'MT 穿過迦樓羅', () => only(MT, [-3.0, -0.4]), {
+    MT: '分攤後穿過迦樓羅到西側，讓人群（東側）在她背後。', def: '留在原位（迦樓羅背後）。',
   }, 'P1-F36');
   MV(158.7, 'mtBehind3', 'MT 繞背躲螺旋氣流', () => only(MT, [9.0, -0.4]), {
-    MT: '螺旋氣流讀條：繞到 Garuda 背後（東側）。', def: '留在 Garuda 背後（東側）。',
+    MT: '螺旋氣流讀條：繞到迦樓羅背後（東側）。', def: '留在迦樓羅背後（東側）。',
   }, 'P1-F37');
   MV(164.0, 'shard', 'D2 撿碎片', () => (S.s.shard ? only(D2, [S.s.shard.pos.x, S.s.shard.pos.z]) : Array(8).fill(null)), {
-    D2: 'Garuda 被擊殺後掉落突破極限碎片：D2 去拾起（P4 過渡用）。', def: '原地。',
+    D2: '迦樓羅被擊殺後掉落突破極限碎片：D2 去拾起（P4 過渡用）。', def: '原地。',
   }, 'P1-F37', { preview: false });
 }
 
@@ -641,7 +641,7 @@ function objectives(S, slot) {
   }
   if (k === D2) out.push({ ok: !!st.shard, text: '拾起突破極限碎片' });
   out.push({ ok: !st.shareMiss, text: '覺醒下行突風：站進扇形分攤' });
-  out.push({ ok: !!s.woken, text: `Garuda 覺醒（充能 ${s.charges || 0}/${K.CHARGES}）` });
+  out.push({ ok: !!s.woken, text: `迦樓羅覺醒（充能 ${s.charges || 0}/${K.CHARGES}）` });
   return out;
 }
 
@@ -657,42 +657,42 @@ const CHECKPOINTS = [
 ];
 
 const CUES = [
-  [0, '開怪：MT 在東邊（B）把 Garuda 拉到 B 邊緣、臉朝外；補師去正中間'],
+  [0, '開怪：MT 在東邊（B）把迦樓羅拉到 B 邊緣、臉朝外；補師去正中間'],
   [5.2, '寒風之歌點名補師：直線，MT 要站在線上最前方'],
   [5.3, '螺旋氣流：正面扇形，只有坦克能吃（MT 開減傷）'],
   [10.3, '寒風之歌判定 → MT 腳下生成大龍卷風（連續 3 輪）'],
-  [13.4, '大龍卷風：整隊貼邊離開，MT 把 Garuda 拉到中心'],
+  [13.4, '大龍卷風：整隊貼邊離開，MT 把迦樓羅拉到中心'],
   [20.3, '刺羽 ×1（OT 拉）與柔羽 ×4（連線 D1/D2/D3/D4）出現'],
   [20.6, '螺旋氣流：MT 離開正面，結束後回正面'],
   [26.6, '下行突風：正面扇形，MT 承受'],
-  [33.9, 'Garuda 上天瞬間，6 人腳下標羽毛雨 → 立刻離開 1 號位'],
+  [33.9, '迦樓羅上天瞬間，6 人腳下標羽毛雨 → 立刻離開 1 號位'],
   [38.2, '刺羽死亡處爆炸（半徑 5）＋寒風之嘯全體攻擊'],
   [43.5, '高氣壓圈出現：OT 帶 2 層低氣壓進去充能'],
   [48.7, '烈風刃 ①：集合吃，OT 先離開'],
   [52.0, 'H1/H2/D3/D4 進圈消除 1 層（不充能）'],
   [54.8, '烈風刃 ②：全員集合，MT/D1/D2 疊到 2 層'],
   [59.0, 'D1 先進圈、D2 後進，各充能 +1'],
-  [68.9, '羽毛雨 ②：Garuda 上天瞬間離開'],
+  [68.9, '羽毛雨 ②：迦樓羅上天瞬間離開'],
   [73.2, '大氣爆發：全體攻擊'],
   [89.9, '分身上天 → 羽毛雨（4 人）立刻離開'],
   [94.0, '分身寒風之歌點名 2 名非坦克：MT/OT 依方位擋線'],
-  [96.6, '台風眼（外環 12+）＋邪輪旋風（Garuda 腳下）：人群在中心'],
+  [96.6, '台風眼（外環 12+）＋邪輪旋風（迦樓羅腳下）：人群在中心'],
   [101.3, '分身羽毛雨（4 人）→ 離開 1 號位'],
-  [110.8, '第二批柔羽：MT 把 Garuda 拉到中心，人群在她背後'],
+  [110.8, '第二批柔羽：MT 把迦樓羅拉到中心，人群在她背後'],
   [118.8, '螺旋氣流：MT 繞背'],
   [119.6, '中高壓連線：MT 擋東側、D3 擋西側（需有低氣壓）'],
   [124.7, '下行突風＋中高壓判定：MT 的 2 層是第 4 次充能 → 覺醒'],
   [126.7, '分身羽毛雨（4 人）→ 小幅散開'],
   [138.6, '螺旋氣流：MT 繞背'],
-  [146.6, '覺醒邪輪旋風：圈消失立刻貼近 Garuda 躲環形'],
-  [152.1, '覺醒下行突風：8 人站進扇形分攤；之後 MT 穿過 Garuda'],
+  [146.6, '覺醒邪輪旋風：圈消失立刻貼近迦樓羅躲環形'],
+  [152.1, '覺醒下行突風：8 人站進扇形分攤；之後 MT 穿過迦樓羅'],
   [158.6, '螺旋氣流：MT 繞背'],
-  [163.5, '擊殺 Garuda：D2 拾起突破極限碎片'],
+  [163.5, '擊殺迦樓羅：D2 拾起突破極限碎片'],
 ];
 
 const ROLE_DESC = [
-  '開怪前站東邊（B）；0:00 開怪，把 Garuda 拉到 B（東）邊緣、臉朝外，吃第一次螺旋氣流與寒風之歌（站在線最前方，龍捲生在你腳下）。之後負責拉 Garuda 位置、躲螺旋氣流、承受下行突風。分身階段依分身方位擋一條歌；中高壓連線你擋東側（你有 2 層低氣壓，是第 4 次充能）。',
-  '開怪前站東邊（B）集合，開怪後站 Garuda 背後。搶刺羽仇恨並把它拉到西側打死；你有 2 層低氣壓，高氣壓圈出現後第一個進去（第 1 次充能）。分身階段依方位擋另一條寒風之歌。',
+  '開怪前站東邊（B）；0:00 開怪，把迦樓羅拉到 B（東）邊緣、臉朝外，吃第一次螺旋氣流與寒風之歌（站在線最前方，龍捲生在你腳下）。之後負責拉迦樓羅位置、躲螺旋氣流、承受下行突風。分身階段依分身方位擋一條歌；中高壓連線你擋東側（你有 2 層低氣壓，是第 4 次充能）。',
+  '開怪前站東邊（B）集合，開怪後站迦樓羅背後。搶刺羽仇恨並把它拉到西側打死；你有 2 層低氣壓，高氣壓圈出現後第一個進去（第 1 次充能）。分身階段依方位擋另一條寒風之歌。',
   '開怪前站南邊（C），開怪後去正中間（1 號位）集合；之後跟隊伍站位、躲羽毛雨；第一次烈風刃後進高氣壓圈消除 1 層（不充能）。開場可能被點寒風之歌。',
   '開怪前站南邊（C），開怪後去正中間（1 號位）集合；之後跟隊伍站位、躲羽毛雨；第一次烈風刃後進高氣壓圈消除 1 層（不充能）。開場可能被點寒風之歌。',
   '開怪前東邊（B）集合。兩次烈風刃都吃（2 層），第 59 秒左右第一個進高氣壓圈消除（第 2 次充能）。柔羽會連線你。',

@@ -27,7 +27,7 @@ const SKILLS = {
   mit: { name: '減傷', short: '減傷', cd: 90, self: 'mit', dur: 20, tip: '自身減傷 20 秒（死刑前開）' },
   inv: { name: '無敵', short: '無敵', cd: 240, self: 'invuln', dur: 10, tip: '無敵 10 秒（死刑前開）' },
   reprisal: { name: '雪仇', short: '雪仇', cd: 60, party: 'reprisal', dur: 10, tip: '團隊減傷 10 秒（大範圍攻擊前開）' },
-  pmit: { name: '群體減傷', short: '團減', cd: 120, party: 'pmit', dur: 15, tip: '團隊減傷 15 秒（大範圍攻擊前開）' },
+  pmit: { name: '群體減傷', short: '群減', cd: 120, party: 'pmit', dur: 15, tip: '團隊減傷 15 秒（大範圍攻擊前開）' },
   troub: { name: '團隊減傷', short: '團減', cd: 120, party: 'troub', dur: 15, tip: '團隊減傷 15 秒（大範圍攻擊前開）' },
   feint: { name: '牽制', short: '牽制', cd: 90, party: 'feint', dur: 10, tip: '團隊減傷 10 秒（大範圍攻擊前開）' },
   addle: { name: '昏亂', short: '昏亂', cd: 90, party: 'addle', dur: 10, tip: '團隊減傷 10 秒（大範圍攻擊前開）' },

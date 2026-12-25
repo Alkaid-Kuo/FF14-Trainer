@@ -46,14 +46,14 @@ const STATUS_DEF = {
 const PARTY_MIT = ['reprisal', 'pmit', 'troub', 'feint', 'addle', 'lbtank'];
 
 const ROLES = [
-  { slot: 0, key: 'MT', name: '主坦 MT', kind: 'tank', color: '#4f8dff' },
-  { slot: 1, key: 'OT', name: '副坦 OT', kind: 'tank', color: '#2f63d8' },
-  { slot: 2, key: 'H1', name: '補師 H1', kind: 'healer', color: '#49cf7a' },
-  { slot: 3, key: 'H2', name: '補師 H2', kind: 'healer', color: '#9be04c' },
-  { slot: 4, key: 'D1', name: '近戰 D1', kind: 'dps', color: '#ff6b5e' },
-  { slot: 5, key: 'D2', name: '近戰 D2', kind: 'dps', color: '#ff9150' },
-  { slot: 6, key: 'D3', name: '遠程 D3', kind: 'dps', color: '#ff5f9e' },
-  { slot: 7, key: 'D4', name: '法系 D4', kind: 'dps', color: '#b27bff' },
+  { slot: 0, key: 'MT', name: '主坦 MT', kind: 'tank', color: '#4f8dff', ink: '#0e1115' },
+  { slot: 1, key: 'OT', name: '副坦 OT', kind: 'tank', color: '#2f63d8', ink: '#ffffff' },
+  { slot: 2, key: 'H1', name: '補師 H1', kind: 'healer', color: '#49cf7a', ink: '#0e1115' },
+  { slot: 3, key: 'H2', name: '補師 H2', kind: 'healer', color: '#9be04c', ink: '#0e1115' },
+  { slot: 4, key: 'D1', name: '近戰 D1', kind: 'dps', color: '#ff6b5e', ink: '#0e1115' },
+  { slot: 5, key: 'D2', name: '近戰 D2', kind: 'dps', color: '#ff9150', ink: '#0e1115' },
+  { slot: 6, key: 'D3', name: '遠程 D3', kind: 'dps', color: '#ff5f9e', ink: '#0e1115' },
+  { slot: 7, key: 'D4', name: '法系 D4', kind: 'dps', color: '#b27bff', ink: '#0e1115' },
 ];
 const MT = 0, OT = 1, H1 = 2, H2 = 3, D1 = 4, D2 = 5, D3 = 6, D4 = 7;
 /** 仇恨順序：坦克倒地時 Boss 改打下一個活著的人。 */

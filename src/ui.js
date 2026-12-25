@@ -38,12 +38,11 @@ function seg(id, cb) {
   const el = $(id);
   el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     if (b.disabled) return;
-    el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-    b.blur();
+    setSeg(id, b.dataset.v);
     cb(b.dataset.v);
   }));
 }
-function setSeg(id, v) { $(id).querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === String(v))); }
+function setSeg(id, v) { $(id).querySelectorAll('button').forEach((x) => { const on = x.dataset.v === String(v); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
 
 /** 起始點清單：完整體驗時把各階段的檢查點串起來。 */
 function cpList() {
@@ -68,12 +67,12 @@ function buildSide() {
   const roles = $('roles');
   ROLES.forEach((r) => {
     const b = document.createElement('button');
-    b.className = 'role'; b.innerHTML = `${r.key}<small></small>`; b.style.background = r.color; b.title = r.name; b.dataset.slot = r.slot;
-    b.addEventListener('click', () => { b.blur(); pickRole(r.slot); });
+    b.className = 'role'; b.innerHTML = `${r.key}<small></small>`; b.style.background = r.color; b.style.color = r.ink; b.title = r.name; b.dataset.slot = r.slot;
+    b.addEventListener('click', () => pickRole(r.slot));
     roles.appendChild(b);
   });
   rebuildCp();
-  $('cp').addEventListener('change', () => { $('cp').blur(); if (isGuest()) { $('cp').value = S.cp; return; } S.cp = +$('cp').value; newRun(S.seed); });
+  $('cp').addEventListener('change', () => { if (isGuest()) { $('cp').value = S.cp; return; } S.cp = +$('cp').value; newRun(S.seed); });
 
   seg('seg-phase', (v) => { S.pid = v; S.cp = 0; rebuildCp(); newRun(S.seed); });
   // 教學／實戰：連線時只影響自己的畫面，不重開
@@ -94,16 +93,16 @@ function buildSide() {
     else newRun(S.seed);
     if (isHost()) sendCfg();
   });
-  $('b-giveup').addEventListener('click', (e) => { e.currentTarget.blur(); giveUp(); });
-  $('raise').addEventListener('click', (e) => { e.currentTarget.blur(); acceptRaise(); });
+  $('b-giveup').addEventListener('click', giveUp);
+  $('raise').addEventListener('click', acceptRaise);
 
-  $('b-start').addEventListener('click', (e) => { e.currentTarget.blur(); startPause(); });
-  $('b-restart').addEventListener('click', (e) => { e.currentTarget.blur(); if (hostOk()) newRun(S.seed); });
-  $('b-new').addEventListener('click', (e) => { e.currentTarget.blur(); if (hostOk()) newRun(randSeed()); });
-  $('b-demo').addEventListener('click', (e) => { e.currentTarget.blur(); toggleDemo(); });
-  $('banner').addEventListener('click', (e) => { if (e.target.closest('[data-act="start"]')) { e.target.blur(); startPause(); } });
-  $('togglepanel').addEventListener('click', (e) => { e.currentTarget.blur(); togglePanel(); });
-  $('keys').innerHTML = '<kbd>WASD</kbd> 移動　<kbd>Space</kbd> 開始/暫停<br><kbd>R</kbd> 重來　<kbd>N</kbd> 換隨機　<kbd>V</kbd> 視角　<kbd>P</kbd> AI 代打<br><kbd>Tab</kbd> 選 Boss　點隊伍列表／角色選隊友';
+  $('b-start').addEventListener('click', startPause);
+  $('b-restart').addEventListener('click', () => { if (hostOk()) newRun(S.seed); });
+  $('b-new').addEventListener('click', () => { if (hostOk()) newRun(randSeed()); });
+  $('b-demo').addEventListener('click', toggleDemo);
+  $('banner').addEventListener('click', (e) => { if (e.target.closest('[data-act="start"]')) startPause(); });
+  $('togglepanel').addEventListener('click', togglePanel);
+  $('keys').innerHTML = '<kbd>WASD</kbd> 移動　<kbd>Space</kbd> 開始/暫停<br><kbd>R</kbd> 重來　<kbd>N</kbd> 換一組　<kbd>V</kbd> 視角　<kbd>P</kbd> AI 代打<br><kbd>Tab</kbd> 選 Boss　點隊伍列表／角色選隊友';
 }
 
 const P3V_STORE = 'uwu-trainer-p3v';
@@ -130,7 +129,6 @@ function buildCamSettings() {
   };
   rows.forEach(([id, key]) => { $(id).value = cur[key]; $(id).addEventListener('input', apply); });
   $('cam-reset').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     rows.forEach(([id, key]) => { $(id).value = CAM_DEFAULT[key]; });
     apply();
   });
@@ -144,7 +142,6 @@ function buildQualitySetting() {
   const apply = (q) => { cur.q = q; setSeg('seg-quality', q); r3d.setQuality(q); saveSetting(QUALITY_STORE, cur); };
   seg('seg-quality', apply);
   $('perf-copy').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     const text = perfText();
     navigator.clipboard.writeText(text).then(() => toast('效能資訊已複製，貼給隊友或開發者即可'), () => toast('無法存取剪貼簿：請直接截圖設定裡的效能資訊'));
   });
@@ -165,7 +162,7 @@ function buildAudioSettings() {
   $('vol').addEventListener('input', apply);
   $('mute').addEventListener('change', apply);
   apply();
-  $('b-test-sfx').addEventListener('click', (e) => { e.currentTarget.blur(); sfx.unlock(); setTimeout(() => sfx.play('markMe'), 30); });
+  $('b-test-sfx').addEventListener('click', () => { sfx.unlock(); setTimeout(() => sfx.play('markMe'), 30); });
 }
 
 // 場地標點：沒自訂過就用各階段的攻略預設（換階段自動切換）；自訂過就整場共用，存在瀏覽器
@@ -227,11 +224,11 @@ function buildWaymarks() {
     b.dataset.wm = k;
     if (k === 'del') { b.textContent = '✕'; b.title = '移除標點：選這個再點地圖上的標點'; }
     else { b.textContent = k; b.className = /\d/.test(k) ? 'num' : 'let'; b.style.setProperty('--c', WM_COLOR[k]); b.title = `放置 ${k}：選這個再點地圖`; }
-    b.addEventListener('click', (e) => { e.currentTarget.blur(); setWmTool(wm.tool === k ? null : k); });
+    b.addEventListener('click', () => { setWmTool(wm.tool === k ? null : k); });
     row.appendChild(b);
   }
-  $('wm-reset').addEventListener('click', (e) => { e.currentTarget.blur(); setWmTool(null); setWaymarks(wmDefault(curPid()), false); });
-  $('wm-clear').addEventListener('click', (e) => { e.currentTarget.blur(); setWmTool(null); setWaymarks([], true); });
+  $('wm-reset').addEventListener('click', () => { setWmTool(null); setWaymarks(wmDefault(curPid()), false); });
+  $('wm-clear').addEventListener('click', () => { setWmTool(null); setWaymarks([], true); });
   const saved = loadWaymarks();
   wm.custom = !!saved; wm.pid = curPid(); wm.list = saved || wmDefault(wm.pid); wm.ver++;
 }
@@ -263,10 +260,11 @@ function syncSide() {
     : '其他隊友隱藏，但他們的機制視為正確處理，只判定你的職責。';
   $('speedsec').style.display = S.mode === 'guide' ? '' : 'none';
   stage.dataset.assist = S.mode === 'guide' ? '1' : '0';
+  stage.dataset.phase = S.phase;
   $('modetag').textContent = (S.mode === 'guide' ? '教學指引' : '實戰模擬');
   $('ttl').textContent = '絕神兵 ' + (fullMode() ? '完整體驗：' + PH().name : PH().name.replace(' ', '・'));
   document.title = '絕神兵練習器・' + (fullMode() ? '完整體驗' : PH().name);
-  document.querySelectorAll('.role').forEach((b) => b.classList.toggle('on', +b.dataset.slot === S.role));
+  document.querySelectorAll('.role').forEach((b) => { const on = +b.dataset.slot === S.role; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const rd = PH().roleDescFor ? PH().roleDescFor(S.p3v) : PH().roleDesc;
   $('roledesc').textContent = ROLES[S.role].name + (fullMode() ? `（${PH().name}）` : '') + '：' + rd[S.role];
   $('cp').value = S.cp;
@@ -275,7 +273,7 @@ function syncSide() {
   const demo = S.sim && S.sim.pc.auto;
   $('b-demo').textContent = demo ? 'AI 代打中' : 'AI 代打';
   $('b-demo').title = demo ? '目前由 AI 代打，點一下接手（P）' : 'AI 代打（P）';
-  $('b-demo').classList.toggle('primary', !!demo);
+  $('b-demo').classList.toggle('on', !!demo);
   setSeg('seg-view', S.view);
   setSeg('seg-party', S.party);
   // 連線：隊員不能控制；連線時固定 1 倍速
@@ -595,19 +593,16 @@ function buildNet() {
   const q = new URLSearchParams(location.search).get('room');
   if (q) $('net-room').value = q.toUpperCase().slice(0, 4);
   $('net-create').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     let c = ''; for (let i = 0; i < 4; i++) c += ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)];
     netConnect(c);
   });
   $('net-join').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     const c = ($('net-room').value || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(c)) { $('net-msg').textContent = '房號是 4 個英數字。'; return; }
     netConnect(c);
   });
-  $('net-leave').addEventListener('click', (e) => { e.currentTarget.blur(); netLeave(); });
+  $('net-leave').addEventListener('click', () => netLeave());
   $('net-copy').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     const text = served() ? `${location.origin}${location.pathname}?room=${N.room}` : N.room;
     navigator.clipboard.writeText(text).then(() => toast(served() ? '已複製邀請連結' : '已複製房號'), () => toast('房號：' + N.room));
   });
@@ -615,15 +610,16 @@ function buildNet() {
   syncNet();
 }
 function syncNet() {
-  const on = netOn();
+  const on = netOn(), top = on || new URLSearchParams(location.search).has('room');
+  $('netsec').classList.toggle('top', top);
+  if (top) $('netsec').open = true;
   $('net-off').style.display = on ? 'none' : '';
   $('net-on').style.display = on ? '' : 'none';
-  $('app').classList.toggle('net-guest', isGuest());
   if (!on) { syncRoleButtons(); return; }
   $('net-code').textContent = N.room;
   $('net-members').innerHTML = N.members.map((m) => {
     const slot = N.roles[m.id];
-    const role = slot === undefined ? '<span class="nk none">觀戰</span>' : `<span class="nk" style="background:${ROLES[slot].color}">${ROLES[slot].key}</span>`;
+    const role = slot === undefined ? '<span class="nk none">觀戰</span>' : `<span class="nk" style="background:${ROLES[slot].color};color:${ROLES[slot].ink}">${ROLES[slot].key}</span>`;
     const tags = (m.id === N.host ? '<em>房主</em>' : '') + (m.id === N.me ? '<em class="me">你</em>' : '');
     const xfer = isHost() && m.id !== N.me ? `<button class="btn mini" data-xfer="${m.id}">轉讓房主</button>` : '';
     return `<div class="nm-row">${role}<span class="nn">${escapeHtml(m.name)}</span>${tags}${xfer}</div>`;
@@ -721,9 +717,9 @@ function buildHotbar() {
     const sk = SKILLS[id];
     const b = document.createElement('button');
     b.className = 'sk' + (sk.gcd ? ' gcd' : '') + (sk.lb ? ' lbk' : '');
-    b.innerHTML = `<span class="kb">${i + 1}</span>${sk.short}<i class="cd"></i><span class="ct"></span>`;
+    b.innerHTML = `<span class="kb">${i + 1}</span><span class="sn">${sk.short}</span><i class="cd"></i><span class="ct"></span>`;
     b.title = `${sk.name}（${i + 1}）：${sk.tip}`;
-    b.addEventListener('click', (e) => { e.currentTarget.blur(); trySkill(id, true); });
+    b.addEventListener('click', () => { trySkill(id, true); });
     box.appendChild(b);
     hot.slots.push({ id, el: b, cd: b.querySelector('.cd'), ct: b.querySelector('.ct'), key: '' });
   });
@@ -867,6 +863,14 @@ function audioTick() {
 }
 
 // ------------------------------------------------------------------ HUD
+/** 只有英文的技能名（其餘在模擬裡寫成「English（中文）」）。 */
+const CAST_ZH = { 'Mistral Song': '寒風之歌', 'Slipstream': '螺旋氣流', 'Great Whirlwind': '大龍捲風', 'Eye of the Storm': '台風眼', 'Wicked Wheel': '邪輪旋風', 'Downburst': '下行突風', 'Gigastorm': '刺羽爆炸', 'Incinerate': '烈焰焚燒', 'Crimson Cyclone': '深紅旋風' };
+/** 詠唱名稱拆成 [中文, 英文]：中文大字、英文小字。 */
+function castName(name) {
+  const m = /^([A-Za-z' ]+)（(.+)）$/.exec(name);
+  if (!m) return CAST_ZH[name] ? [CAST_ZH[name], name] : [name, ''];
+  return CAST_ZH[m[1]] ? [`${CAST_ZH[m[1]]}（${m[2]}）`, m[1]] : [m[2], m[1]];
+}
 let partyRows = [];
 /** 左上「你」面板＋隊友列表（不含自己，自己在上方面板）。 */
 function buildParty() {
@@ -875,7 +879,7 @@ function buildParty() {
     if (r.slot === S.role) { partyRows.push(null); return; }
     const d = document.createElement('div'); d.className = 'pm';
     const owner = netOn() ? slotOwner(r.slot) : null;
-    d.innerHTML = `<span class="k" style="background:${r.color}">${r.key}</span><span class="hp"><i></i></span><span class="st"></span>` + (netOn() ? `<span class="who${owner ? '' : ' ai'}">${owner ? escapeHtml(memberName(owner)) : 'AI'}</span>` : '')
+    d.innerHTML = `<span class="k" style="background:${r.color};color:${r.ink}">${r.key}</span><span class="hp"><i></i></span><span class="st"></span>` + (netOn() ? `<span class="who${owner ? '' : ' ai'}">${owner ? escapeHtml(memberName(owner)) : 'AI'}</span>` : '')
       + '<span class="cb"><i></i></span>';
     d.title = '點一下選為目標（復活用），再點一次取消';
     d.addEventListener('click', () => setTarget(r.slot));
@@ -886,7 +890,7 @@ function buildParty() {
   if (S.target === S.role) S.target = null;
   buildHotbar();
   const me = ROLES[S.role];
-  $('me-key').textContent = me.key; $('me-key').style.background = me.color;
+  $('me-key').textContent = me.key; $('me-key').style.background = me.color; $('me-key').style.color = me.ink;
   $('me-name').textContent = me.name;
   hud.me = null; hud.meHw = ''; hud.meHc = null; hud.solo = null; lastMyHtml = null;
 }
@@ -953,7 +957,7 @@ function updateHotbar(sim) {
     if (key === sl.key) continue;
     sl.key = key;
     sl.cd.style.setProperty('--p', p.toFixed(3)); sl.ct.textContent = txt;
-    sl.el.classList.toggle('off', off); sl.el.classList.toggle('q', q); sl.el.classList.toggle('due', due);
+    sl.el.classList.toggle('off', off); sl.el.classList.toggle('cding', !!txt); sl.el.classList.toggle('q', q); sl.el.classList.toggle('due', due);
   }
   const k = pc.cast, ck = k ? `${k.id}|${k.tg}|${Math.min(1, (t - k.t0) / (k.t1 - k.t0)).toFixed(3)}` : '';
   if (ck !== hot.castKey) {
@@ -1041,7 +1045,8 @@ function updateHud() {
   let ch_html = '';
   for (const c of sim.activeCasts().slice(-3)) {
     const p = Math.max(0, Math.min(1, (sim.t - c.t0) / (c.t1 - c.t0)));
-    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><span>${c.who}</span><b>${c.name}</b></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
+    const [zh, en] = castName(c.name);
+    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><b>${zh}</b><small>${c.who}${en ? '・' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
   }
   if (S.phase === 'ready') ch_html = '';
   if (ch_html !== lastCastHtml) { $('casts').innerHTML = ch_html; lastCastHtml = ch_html; }
@@ -1053,6 +1058,7 @@ function updateHud() {
 
   if (assist || !pc.alive) {
     const cur = sim.guide.cur, pc = sim.pc;
+    let frame = '';
     if (!pc.alive && !pc.planned) {   // 繼續打：倒地等復活
       $('g-title').textContent = sim.keepGoing ? '倒地：等待復活' : '陣亡';
       $('g-tip').textContent = !sim.keepGoing ? '' : pc.raise ? `${ROLES[pc.raise.by].key} 已經復活你：按 F（或畫面上的按鈕）起身，起身後 5 秒無敵，先回到自己的位置。`
@@ -1063,9 +1069,11 @@ function updateHud() {
         ? `${ROLES[pc.raise.by].key} 已經復活你。${pc.slot === 6 ? '收到就按 F 起身，回到人群。' : '三顆石牢形成後（0:50）～開始踩地板前（0:55）按 F 起身，起身後先普通移動到泰坦旁集合。'}`
         : '照分配等隊友復活（H1→OT、H2→D1、D4→D2、D4 10 秒詠唱→D3）；收到後先別起身。';
     } else {
-      $('g-title').textContent = cur ? `${cur.title}${cur.frame ? '（攻略 ' + cur.frame + '）' : ''}` : '準備';
+      $('g-title').textContent = cur ? cur.title : '準備';
+      frame = cur ? cur.frame || '' : '';
       $('g-tip').textContent = cur ? (cur.tip || '') : '按 Space 開始。黃色虛線圈是建議站位；1～7 使用技能。';
     }
+    $('g-frame').textContent = frame;
     let nh = '';
     const nx = sim.guide.next;
     if (nx && nx.t > sim.t) nh += `<div><b>${(nx.t - sim.t).toFixed(1)}s</b><span>下一個站位：${nx.title}</span></div>`;
@@ -1086,7 +1094,7 @@ function updateHud() {
     bh = `<div class="mid">${ROLES[S.role].name}</div><div class="sm">${where}</div><button class="btn primary bn-start" data-act="start">開始${sim.t < 0 ? '（' + (-sim.t) + ' 秒倒數）' : ''}</button><div class="sm">或按 Space</div>`;
   } else if (S.phase === 'paused') bh = '<div class="mid">已暫停</div><div class="sm">按 Space 繼續</div>';
   else if (S.phase === 'running' && sim.t < 0) bh = `<div class="big">${Math.ceil(-sim.t)}</div>`;
-  else if (S.phase === 'ended' && S.dismissed) bh = `<div class="mid">${sim.status === 'cleared' ? '成功' : '失敗'}</div><div class="sm">按 D3 重來・N 換隨機</div>`;
+  else if (S.phase === 'ended' && S.dismissed) bh = `<div class="mid">${sim.status === 'cleared' ? '成功' : '失敗'}</div><div class="sm">按 R 同組重來・N 換一組</div>`;
   if (bh !== lastBanner) { $('banner').innerHTML = bh; lastBanner = bh; }
 }
 
@@ -1134,7 +1142,7 @@ function showResult() {
   const r = { ok, full, total: S.offset + sim.t, phaseName: sim.phase.name, pid: curPid(), fail: sim.failure, recs: S.chainLog.map((x) => x[S.role]).concat([phaseRecord(sim, S.role)]) };
   if (isHost()) sendEnd(r);
   let h = resultHtml(r, S.role);
-  h += '<div class="btns"><button class="btn primary" id="r-new">再來一次（新的隨機）</button><button class="btn" id="r-again">同一組重來</button>';
+  h += '<div class="btns"><button class="btn primary" id="r-new">換一組再來</button><button class="btn" id="r-again">同組重來</button>';
   const nextId = PHASE_ORDER[PHASE_ORDER.indexOf(S.pid) + 1];
   if (ok && !full && nextId) h += `<button class="btn" id="r-next">下一階段：${PHASES[nextId].name}</button>`;
   let retry = -1;
@@ -1145,7 +1153,7 @@ function showResult() {
   }
   h += '<button class="btn" id="r-close">看場景</button></div>';
   $('card').innerHTML = h;
-  $('overlay').classList.add('show');
+  $('overlay').classList.add('show'); $('card').focus();
   $('r-again').onclick = () => newRun(S.seed);
   $('r-new').onclick = () => newRun(randSeed());
   $('r-close').onclick = () => { S.dismissed = true; $('overlay').classList.remove('show'); };
@@ -1218,14 +1226,22 @@ function tick(now) {
 function frame(now) { tick(now); requestAnimationFrame(frame); }
 
 // ------------------------------------------------------------------ input
+// 用滑鼠點過的按鈕、滑桿不留焦點，否則 Space 會變成再按一次那顆按鈕；用鍵盤操作時保留焦點
+let viaPointer = false;
+const dropFocus = (e) => { if (viaPointer && e.target.closest('button, summary, select, input[type=range], input[type=checkbox]')) document.activeElement.blur(); };
+window.addEventListener('pointerdown', () => { viaPointer = true; }, { capture: true });
+document.addEventListener('click', dropFocus);
+document.addEventListener('change', dropFocus);
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const tag = e.target && e.target.tagName;
-  if (tag === 'SELECT' || tag === 'INPUT') return;
+  viaPointer = false;
+  const el = e.target, k = e.key.toLowerCase();
+  if (el.matches('select, input:not([type=range]):not([type=checkbox])')) return;
+  if (el.type === 'range' && k.startsWith('arrow')) return;
   sfx.unlock();
-  const k = e.key.toLowerCase();
+  if (k === ' ' && el.matches('button, summary, input')) return;
   if (k === 'escape' && wm.tool) { setWmTool(null); return; }
-  if (k === 'tab') { e.preventDefault(); if (!e.repeat) cycleBoss(e.shiftKey ? -1 : 1); return; }
+  if (k === 'tab') { if (el.closest('#side, #overlay')) return; e.preventDefault(); if (!e.repeat) cycleBoss(e.shiftKey ? -1 : 1); return; }
   if (k === 'escape') { if (S.btarget !== null) setBossTarget(null); else if (S.target !== null) setTarget(S.target); return; }
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { S.keys.add(k); e.preventDefault(); return; }
   if (k === ' ') { e.preventDefault(); if (!e.repeat) startPause(); }
@@ -1245,7 +1261,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
-  S.keys.delete(k); if (e.key === ' ') e.preventDefault();
+  S.keys.delete(k);
   if (/^[1-9]$/.test(k)) S.held = null;
 });
 window.addEventListener('blur', () => { S.keys.clear(); S.held = null; });

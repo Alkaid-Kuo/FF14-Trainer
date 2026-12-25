@@ -133,7 +133,6 @@ function stackRing() {
     for (let i = 0; i < 8; i++) {
       ctx.save(); ctx.rotate(i * PI / 4);
       ctx.translate(0, -84);
-      ctx.rotate(PI);
       ctx.fillStyle = 'rgba(255,236,190,0.95)'; ctx.strokeStyle = 'rgba(160,60,0,0.9)'; ctx.lineWidth = 3;
       arrow(ctx, 34, 15); ctx.fill(); ctx.stroke();
       ctx.restore();
@@ -184,21 +183,13 @@ function swirl() {
     ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = v; ctx.fillRect(0, 0, 256, 256);
   });
 }
-/** 預警圈貼圖：中心淡、邊緣亮（FF14 風格）。 */
-function aoeRadial() {
-  return make('aoeRadial', 256, 256, (ctx) => {
+/** 圓形區域貼圖：中心淡、邊緣亮（高氣壓圈、污泥）。 */
+function zoneDisc() {
+  return make('zoneDisc', 256, 256, (ctx) => {
     const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
     g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(0.7, 'rgba(255,255,255,0.55)');
     g.addColorStop(0.93, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,1)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
-  });
-}
-function aoeLinear() {
-  return make('aoeLinear', 64, 256, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 64, 0);
-    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.08, 'rgba(255,255,255,0.7)'); g.addColorStop(0.5, 'rgba(255,255,255,0.4)');
-    g.addColorStop(0.92, 'rgba(255,255,255,0.7)'); g.addColorStop(1, 'rgba(255,255,255,1)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 256);
   });
 }
 /** 火柱貼圖：底部亮、往上漸淡，帶縱向火舌。 */
@@ -230,5 +221,110 @@ function waymark(letter, color) {
   });
 }
 
-root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, swirl, aoeRadial, aoeLinear, flame, waymark, targetRing, RING_R };
+// ------------------------------------------------------------------ 場地素材（2D 地圖與 3D 場地共用，全部程式畫的）
+const GROUND_R = 20;   // 場地半徑（yalm），貼圖邊長對應直徑
+const GROUND = {
+  grass: { base: ['#2f6456', '#163c36'], line: '190,240,220' },   // P1：深青綠草地
+  dirt: { base: ['#5e5246', '#3a3229'], line: '240,215,180' },    // P2：深褐泥地
+  amber: { base: ['#b0681f', '#84461a'], line: '60,24,8' },       // P3：亮橘熔岩石
+  hex: { base: ['#42444b', '#292b31'], line: '215,228,255' },     // P4：深灰六角石板
+};
+let groundCache = { kind: '', canvas: null };   // 只留目前階段這一張（2048×2048 很大）
+/** 場地地面貼圖（2048×2048，圓形場地內接於方形）。 */
+function ground(kind) {
+  if (groundCache.kind === kind) return groundCache.canvas;
+  const S = 2048, c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d'), R = S / 2, k = R / GROUND_R, rnd = Math.random, D = GROUND[kind];
+  const g = ctx.createRadialGradient(R, R, 0, R, R, R); g.addColorStop(0, D.base[0]); g.addColorStop(1, D.base[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  const blob = (n, r0, r1, col, a) => {
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * S, y = rnd() * S, r = r0 + rnd() * (r1 - r0), q = ctx.createRadialGradient(x, y, 0, x, y, r);
+      q.addColorStop(0, `rgba(${col},${a})`); q.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = q; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  };
+  const crack = (n, col, w, len) => {
+    ctx.strokeStyle = col; ctx.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      let x = rnd() * S, y = rnd() * S, a = rnd() * PI * 2; ctx.lineWidth = w * (0.5 + rnd()); ctx.beginPath(); ctx.moveTo(x, y);
+      for (let j = 0; j < 7; j++) { a += (rnd() - 0.5) * 1.3; x += Math.cos(a) * len; y += Math.sin(a) * len; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+  };
+  if (kind === 'grass') {
+    blob(70, 80, 240, '10,40,40', 0.35); blob(50, 60, 200, '70,140,100', 0.16);
+    for (let i = 0; i < 30000; i++) {
+      const x = rnd() * S, y = rnd() * S, h = 5 + rnd() * 11; ctx.strokeStyle = rnd() < 0.5 ? 'rgba(8,36,34,0.35)' : 'rgba(110,190,150,0.15)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - 0.5) * 7, y - h); ctx.stroke();
+    }
+  } else if (kind === 'dirt') {
+    blob(80, 60, 220, '24,18,12', 0.3); blob(50, 60, 180, '130,110,84', 0.16);
+    for (let i = 0; i < 12000; i++) { const s = 2 + rnd() * 6; ctx.fillStyle = rnd() < 0.55 ? 'rgba(20,14,8,0.22)' : 'rgba(190,170,140,0.12)'; ctx.fillRect(rnd() * S, rnd() * S, s, s * 0.7); }
+    crack(90, 'rgba(18,12,8,0.5)', 3, 34);
+  } else if (kind === 'amber') {
+    blob(60, 70, 230, '226,142,44', 0.4); blob(75, 50, 190, '58,26,14', 0.55); blob(40, 20, 70, '255,196,96', 0.28);
+    crack(130, 'rgba(48,20,8,0.5)', 5, 46); crack(50, 'rgba(255,206,110,0.35)', 2.2, 38);
+  } else {
+    const a = 34, w = a * Math.sqrt(3), h = a * 1.5; ctx.lineWidth = 4;
+    for (let row = -1; row < S / h + 1; row++) for (let q = -1; q < S / w + 1; q++) {
+      const x = q * w + (row & 1 ? w / 2 : 0), y = row * h; ctx.beginPath();
+      for (let i = 0; i < 6; i++) { const t = PI / 6 + i * PI / 3; ctx.lineTo(x + Math.cos(t) * a, y + Math.sin(t) * a); } ctx.closePath();
+      ctx.fillStyle = rnd() < 0.5 ? `rgba(0,0,0,${rnd() * 0.16})` : `rgba(190,205,225,${rnd() * 0.08})`; ctx.fill(); ctx.strokeStyle = 'rgba(12,13,16,0.6)'; ctx.stroke();
+    }
+    blob(40, 80, 220, '10,10,14', 0.3);
+  }
+  // 距離參考環（5／10／15）：練習用，刻意壓得很淡
+  ctx.lineWidth = 4; ctx.strokeStyle = `rgba(${D.line},${kind === 'amber' ? 0.32 : 0.2})`;
+  for (const r of [5, 10, 15]) { ctx.beginPath(); ctx.arc(R, R, r * k, 0, PI * 2); ctx.stroke(); }
+  groundCache = { kind, canvas: c };
+  return c;
+}
+/** 場地邊界的電網：底部亮線＋短刺（可水平重複）。 */
+function barrier() {
+  return make('barrier', 512, 64, (ctx) => {
+    for (let i = 0; i < 16; i++) {
+      const x = i * 32 + 16, h = i % 4 ? 34 : 58, g = ctx.createLinearGradient(0, 64, 0, 64 - h);
+      g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0.05)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 4, 64); ctx.lineTo(x, 64 - h); ctx.lineTo(x + 4, 64); ctx.fill();
+    }
+    const b = ctx.createLinearGradient(0, 64, 0, 34);
+    b.addColorStop(0, 'rgba(255,255,255,0.95)'); b.addColorStop(0.35, 'rgba(255,255,255,0.35)'); b.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = b; ctx.fillRect(0, 0, 512, 64);
+  });
+}
+/** 場外火牆（可水平重複）。 */
+function fireWall() {
+  return make('fireWall', 1024, 160, (ctx, W, H) => {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 230; i++) {
+      const x = Math.random() * W, w = 14 + Math.random() * 40, h = 40 + Math.pow(Math.random(), 1.6) * 118, lean = (Math.random() - 0.5) * 40;
+      for (const ox of [-W, 0, W]) {
+        const g = ctx.createLinearGradient(0, H, 0, H - h);
+        g.addColorStop(0, 'rgba(255,190,90,0.30)'); g.addColorStop(0.35, 'rgba(255,110,24,0.22)'); g.addColorStop(1, 'rgba(150,20,4,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x + ox - w / 2, H); ctx.quadraticCurveTo(x + ox - w * 0.45, H - h * 0.5, x + ox + lean, H - h);
+        ctx.quadraticCurveTo(x + ox + w * 0.5, H - h * 0.45, x + ox + w / 2, H); ctx.fill();
+      }
+    }
+  });
+}
+/** 究極神兵場外的金色刻紋環（圖樣是自己設計的；半徑 GROUND_R＋7）。 */
+function goldRing() {
+  return make('goldRing', 2048, 2048, (ctx, S) => {
+    const R = S / 2, k = R / (GROUND_R + 7);
+    ctx.strokeStyle = 'rgba(232,186,96,0.75)';
+    for (const [r, w] of [[20.8, 5], [21.4, 2], [23.6, 2], [24.2, 5]]) { ctx.lineWidth = w; ctx.beginPath(); ctx.arc(R, R, r * k, 0, PI * 2); ctx.stroke(); }
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 72; i++) {
+      const a = i / 72 * PI * 2; ctx.save(); ctx.translate(R + Math.cos(a) * 22.5 * k, R + Math.sin(a) * 22.5 * k); ctx.rotate(a);
+      if (i % 6 === 0) { ctx.beginPath(); ctx.moveTo(-34, 0); ctx.lineTo(0, -22); ctx.lineTo(34, 0); ctx.lineTo(0, 22); ctx.closePath(); ctx.stroke(); } else ctx.strokeRect(-14, -14, 28, 28);
+      ctx.restore();
+    }
+  });
+}
+
+// ------------------------------------------------------------------ 預警色（2D／3D 共用；四個階段的地面都要看得清楚）
+//   紅色系＝不能站（danger 一般、fire 灼熱、earth 岩石；偏緋紅，才不會跟 P3 的橘色地面混在一起），黃＝分攤、綠＝擋線、紫＝中高壓連線、藍＝羽毛雨
+const TINT = { danger: 0xf40046, fire: 0xff1670, earth: 0xe0004e, share: 0xffd92e, line: 0x3fe8a0, meso: 0xc47bff, rain: 0x8fd0ff, good: 0x5ab4ff };
+
+root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, swirl, zoneDisc, flame, waymark, targetRing, RING_R, ground, barrier, fireWall, goldRing, TINT };
 })(window);

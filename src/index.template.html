@@ -22,7 +22,7 @@
           <div id="mystatus"></div>
         </div>
         <div id="guide" class="panel">
-          <h4 id="g-title"></h4>
+          <div class="g-head"><h4 id="g-title"></h4><small id="g-frame" title="攻略圖編號"></small></div>
           <p id="g-tip"></p>
           <div class="next" id="g-next"></div>
         </div>
@@ -33,8 +33,7 @@
       <div id="wmbar"><div id="wmhint"></div><div class="wmrow"></div></div>
       <!-- 上方中央：時間、階段、Boss 讀條 -->
       <div id="topc">
-        <div class="chip" id="timer">0:00.0</div>
-        <div id="title"><span id="ttl">絕神兵 P1・迦樓羅</span><small id="modetag"></small></div>
+        <div class="topline"><div id="timer">0:00.0</div><div id="title"><span id="ttl">絕神兵 P1・迦樓羅</span><small id="modetag"></small></div></div>
         <div id="casts"></div>
       </div>
       <!-- 右上：充能、FPS（小地圖在其下方） -->
@@ -46,15 +45,14 @@
       <div id="banner"></div>
       <!-- 下方中央：技能列（1～8）、自己的讀條、極限技量表 -->
       <div id="hotbar">
-        <div id="tgline"></div>
-        <div id="mycast"><span id="mycast-nm"></span><div class="bar"><i id="mycast-bar"></i></div></div>
-        <div id="lbbar" title="極限技量表（全隊共用，每 50 秒一格）"><b>LB</b><i><s></s></i><i><s></s></i><i><s></s></i></div>
+        <div id="mycast"><i id="mycast-bar"></i><span id="mycast-nm"></span></div>
+        <div class="hb-row"><div id="lbbar" title="極限技量表（全隊共用，每 50 秒一格）"><b>LB</b><i><s></s></i><i><s></s></i><i><s></s></i></div><div id="tgline"></div></div>
         <div id="slots"></div>
       </div>
       <button class="btn primary" id="raise">接受復活（F）<small id="raise-hint"></small></button>
-      <div id="toast"></div>
+      <div id="toast" role="status"></div>
       <div id="hostaway">房主切到其他分頁或縮小了視窗：房間暫停中（不是連線問題，請房主切回來）</div>
-      <div id="overlay"><div class="card" id="card"></div></div>
+      <div id="overlay" role="dialog" aria-label="結算"><div class="card" id="card" tabindex="-1"></div></div>
     </div>
     <button class="btn" id="togglepanel" title="顯示／隱藏側邊欄（H）">側邊欄</button>
   </main>
@@ -66,26 +64,12 @@
       <div class="actions">
         <button class="btn primary" id="b-start">開始</button>
         <button class="btn" id="b-restart" title="同一組隨機重來（R）">重來</button>
-        <button class="btn" id="b-new" title="換一組隨機（N）">新隨機</button>
+        <button class="btn" id="b-new" title="換一組隨機（N）">換一組</button>
         <button class="btn" id="b-demo" title="AI 代打（P）">AI 代打</button>
         <button class="btn warn" id="b-giveup" title="放棄這一局，看結算（G）">放棄</button>
       </div>
     </header>
     <div class="side-body">
-      <section id="netsec"><h3>連線</h3>
-        <div id="net-off">
-          <label class="fld">暱稱<input id="net-name" maxlength="16" placeholder="隊友看到的名字"></label>
-          <label class="fld" id="net-srv-row">伺服器網址<input id="net-srv" placeholder="部署後的網址，例如 https://ff14-trainer.xxx.workers.dev"></label>
-          <div class="net-row"><button class="btn primary" id="net-create">開房</button><input id="net-room" maxlength="4" placeholder="房號"><button class="btn" id="net-join">加入</button></div>
-          <p class="note" id="net-msg"></p>
-        </div>
-        <div id="net-on">
-          <div class="net-head"><span>房號</span><b id="net-code"></b><button class="btn mini" id="net-copy">複製邀請</button><button class="btn mini" id="net-leave">離開</button></div>
-          <div id="net-members"></div>
-          <p class="note" id="net-note"></p>
-        </div>
-      </section>
-
       <section><h3>階段</h3>
         <div class="seg grid2" id="seg-phase"><button data-v="p1" class="on">P1 迦樓羅</button><button data-v="p2">P2 伊弗利特</button><button data-v="p3">P3 泰坦</button><button data-v="p4">P4 究極神兵</button><button data-v="full" class="span2">完整體驗</button></div>
         <p class="note" id="phasenote"></p>
@@ -107,7 +91,7 @@
       <section><h3>練習方式</h3>
         <div class="seg" id="seg-mode"><button data-v="guide" class="on">教學指引</button><button data-v="sim">實戰模擬</button></div>
         <p class="note" id="modenote"></p>
-        <div class="seg" id="seg-party"><button data-v="multi" class="on">多人（NPC）</button><button data-v="solo">單人</button></div>
+        <div class="seg" id="seg-party"><button data-v="multi" class="on">8 人（AI 隊友）</button><button data-v="solo">只顯示自己</button></div>
         <p class="note" id="partynote"></p>
       </section>
 
@@ -125,7 +109,21 @@
         <p class="note">畫面左下角選 A～D、1～4，再點地圖放置（2D、小地圖、3D 地面都可以）；選 ✕ 再點標點可移除，Esc 或右鍵取消。整場共用，存在瀏覽器。攻略提示裡的 A～D 仍指預設位置。</p>
       </section>
 
-      <details class="group"><summary>設定（畫質・鏡頭・速度・音效）</summary>
+      <details id="netsec"><summary>連線（和朋友一起練）</summary>
+        <div id="net-off">
+          <label class="fld">暱稱<input id="net-name" maxlength="16" placeholder="隊友看到的名字"></label>
+          <label class="fld" id="net-srv-row">伺服器網址<input id="net-srv" placeholder="部署後的網址，例如 https://ff14-trainer.xxx.workers.dev"></label>
+          <div class="net-row"><button class="btn primary" id="net-create">開房</button><input id="net-room" maxlength="4" placeholder="房號"><button class="btn" id="net-join">加入</button></div>
+          <p class="note" id="net-msg"></p>
+        </div>
+        <div id="net-on">
+          <div class="net-head"><span>房號</span><b id="net-code"></b><button class="btn mini" id="net-copy">複製邀請</button><button class="btn mini" id="net-leave">離開</button></div>
+          <div id="net-members"></div>
+          <p class="note" id="net-note"></p>
+        </div>
+      </details>
+
+      <details><summary>設定（畫質・鏡頭・速度・音效）</summary>
         <div id="speedsec" class="sub-sec"><span class="lbl">速度（教學）</span>
           <div class="seg" id="seg-speed"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1" class="on">1×</button></div>
         </div>
@@ -148,10 +146,10 @@
         </div>
       </details>
 
-      <details class="info"><summary>操作與規則</summary>
+      <details><summary>操作與規則</summary>
         <ul>
           <li><kbd>W A S D</kbd> / 方向鍵移動（3D 為相機方向，2D 為地圖方向）。</li>
-          <li><kbd>Space</kbd> 開始／暫停，<kbd>R</kbd> 重來，<kbd>N</kbd> 換隨機，<kbd>V</kbd> 切換視角，<kbd>P</kbd> AI 代打，<kbd>H</kbd> 側邊欄，<kbd>G</kbd> 放棄（繼續打模式）。</li>
+          <li><kbd>Space</kbd> 開始／暫停，<kbd>R</kbd> 重來，<kbd>N</kbd> 換一組，<kbd>V</kbd> 切換視角，<kbd>P</kbd> AI 代打，<kbd>H</kbd> 側邊欄，<kbd>G</kbd> 放棄（繼續打模式）。</li>
           <li>技能：<kbd>1</kbd>～<kbd>7</kbd> 或點畫面下方的技能列（按住可連續施放 GCD）。補師／D4 的讀條技能在讀條中移動會中斷（最後 0.5 秒可以滑步）；近戰的攻擊要站在 Boss 身邊。復活的目標：點左邊的隊伍列表或場上的角色（綠框＋腳下綠圈），沒選就救最近的倒地者；選中的人救得到時復活鍵會亮綠框，技能列上方會顯示目標與「誰在救、進度」。</li>
           <li>Boss 目標：<kbd>Tab</kbd> 依距離輪流選（<kbd>Shift</kbd>+<kbd>Tab</kbd> 反向）、或直接點 Boss，<kbd>Esc</kbd> 取消。腳下的紅色目標圈：前方箭頭是 Boss 的面向、兩側標記、背後缺口（對身位用）。攻擊會打選中的 Boss，沒選就打最近的。</li>
           <li>技能效果：衝刺會加速、防擊退會擋掉擊退（大怒震用了也不會暈眩）；減傷、無敵、團隊減傷只檢查使用時機（結算會列出死刑與大範圍攻擊有沒有覆蓋）。極限技量表全隊共用，每 50 秒一格。</li>
@@ -160,17 +158,17 @@
           <li>倒地後收到復活時，按 <kbd>F</kbd> 或畫面上的按鈕接受復活（起身後 5 秒無敵）。</li>
           <li>有人倒地時：「立即重來」任何人死亡就失敗；「繼續打」倒地的人可以被補師／D4 復活（AI 補師也會救人），真人玩家全部倒地或按「放棄」才結束。沒覺醒也會打到最後，結算標 ✗。單人預設立即重來，連線預設繼續打。</li>
           <li>音效要先點一下畫面或按任意鍵才會啟用（瀏覽器限制）；音量與靜音在「設定」裡調整。</li>
-          <li>「完整體驗」從 P1 開場一路打到 P3 結束（階段之間無縫銜接）；分階段練習與檢查點仍然可用。</li>
+          <li>「完整體驗」從 P1 開場一路打到 P4 結束（階段之間無縫銜接）；分階段練習與檢查點仍然可用。</li>
           <li>柔羽、火獄之楔、石牢的擊殺由時間軸自動處理（不依輸出）。</li>
           <li>傷害不致死，只有機制會致死。碰到場地邊緣會墜落死亡。</li>
           <li>左上角會顯示你的狀態，隊伍列表顯示隊友狀態（低氣壓層數、熱風、火獄之鎖、詛咒之炎、點名）與剩餘秒數。</li>
         </ul>
       </details>
-      <details class="info"><summary>資料來源與限制</summary>
+      <details><summary>資料來源與限制</summary>
         <p><b>站位與分工</b>：攻略「FF14 究極神兵絕境戰（絕神兵）」作者萌神神，v11，Patch 4.31。座標取自攻略圖（1.0 = 場地半徑，本程式以 20 yalm 換算），職位對應：戰=MT 騎=OT 白=H1 學=H2 龍=D1 忍=D2 詩=D3 召=D4。</p>
         <p><b>時間點</b>：以攻略 mm:ss 為準，毫秒級間隔參考第三方模擬資料（與攻略相差約 1~3 秒）。</p>
         <p><b>判定範圍是估計值</b>（攻略圖上的圓大小不是按比例畫的，我用攻略站位的安全邊界反推）：龍捲 6.5、羽毛雨 2.0、刺羽爆炸 5、邪輪旋風 8.4、環形第 2 段內徑 6.5、泡泡 4、光輝炎柱／地火噴發 8、俯衝線寬 18、十字火焰寬 10、灼熱咆哮 14、烈焰碎擊 4（需 ≥6 人）。請以實戰為準。</p>
-        <p><b>P1 0:14～0:34</b>：依你們的打法南北對調——MT 在北讓 Garuda 面向 A、人群站背後靠 C；東西方向不變。</p>
+        <p><b>P1 0:14～0:34</b>：依你們的打法南北對調——MT 在北讓迦樓羅面向 A、人群站背後靠 C；東西方向不變。</p>
         <p><b>灼熱咆哮</b>：攻略寫會擊退；非坦克吃不住傷害直接死亡（屍體被擊飛），坦克受傷並被擊退，撞到邊緣一樣會死。</p>
         <p><b>烈焰碎擊</b>：分攤後掛詛咒之炎，持續時間依人數（≥6 人 2 秒、5 人 4 秒、少於 5 人 30 秒致死）。</p>
         <p><b>P1 開場</b>：依你們的打法在東邊（B）開怪——把攻略 F02～F04（原本在北邊 A）整組轉 90°，補師開怪後去正中間；F05 之後照攻略。倒數 5 秒，出生位置：補師在南邊（C）、其餘人在東邊（B）。P2 開場仍是攻略的中心集合。</p>

@@ -5,305 +5,328 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>絕神兵練習器</title>
 <style>
+/* 字級：12／13／14／16／18／22／40／64；圓角：2（條、小標）／4（面板、按鈕）。
+   顏色語意：青＝可以按／已選，黃＝教學指引，紅＝危險／失敗，綠＝成功／血量／復活目標，藍＝資訊，橘＝Boss 詠唱。 */
 :root {
-  --bg: #0a0f17;
-  --panel: #131a26;
-  --panel2: #18212f;
-  --line: #263246;
-  --text: #e6edf6;
-  --muted: #8d9bb2;
-  --accent: #4fd6a0;
-  --accent2: #ffd866;
-  --danger: #ff6b5e;
-  --blue: #5aa8ff;
+  --bg0: #0e1115; --bg1: #151a20; --bg2: #1d242c; --bg3: #2a333d;
+  --line: #36414c; --ctl: #71808f;
+  --text: #f1f4f6; --text2: #c0cad3; --text3: #93a0ad; --off: #7d8a97;
+  --action: #45c4d6; --action-bg: #123a42; --action-fg: #9be8f2;
+  --guide: #ffd866; --danger: #ff7a6b; --ok: #5fd39a; --info: #7db8ff; --target: #5fe39a;
+  --cast: #8a4a1c; --cast-edge: #ffb45c;
+  --track: #323c47;
+  --hud: rgba(14, 17, 21, .9);
+  --hair: inset 0 0 0 1px rgba(255, 255, 255, .08);
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-  font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif; font-size: 14px; }
+html, body { margin: 0; height: 100%; background: var(--bg0); color: var(--text);
+  font: 14px/1.4 "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
 button { font: inherit; color: inherit; cursor: pointer; }
+kbd { background: var(--bg2); border: 1px solid var(--ctl); border-radius: 2px; padding: 0 5px; color: var(--text); font-family: inherit; }
 #app { display: grid; grid-template-columns: minmax(0, 1fr) 320px; height: 100%; }
 #app.nopanel { grid-template-columns: minmax(0, 1fr) 0; }
 #app.nopanel #side { display: none; }
 
-#stage { position: relative; overflow: hidden; background: #070b12; user-select: none; touch-action: none; }
+/* ------------------------------------------------------------------ 舞台 */
+#stage { position: relative; overflow: hidden; background: #070b12; user-select: none; touch-action: none; container: stage / inline-size; }
 #c3d, #c2d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #stage[data-view="2d"] #c3d { display: none; }
 #stage[data-view="3d"] #c2d { display: none; }
 #stage[data-view="both"] #c2d { inset: 58px 14px auto auto; width: 230px; height: 230px; border-radius: 50%;
-  border: 2px solid #3b4d6b; box-shadow: 0 6px 24px rgba(0,0,0,.55); background: #0a0f17; }
+  border: 2px solid var(--ctl); background: var(--bg0); }
 #stage[data-view="3d"], #stage[data-view="both"] { cursor: grab; }
 #stage.dragging { cursor: grabbing; }
+#stage.placing, #stage.placing #c2d, #stage.placing #c3d { cursor: crosshair; }
 
-#hud { position: absolute; inset: 0; pointer-events: none; }
+#hud { position: absolute; inset: 0; pointer-events: none; --cx: 50%; }
+/* 2D 視角的場地畫在左欄右邊，畫面中央的介面跟著場地對齊（寬度門檻同 render2d.js） */
+@container stage (min-width: 860px) { #stage[data-view="2d"] #hud { --cx: calc(50% + 150px); } }
 #flash { position: absolute; inset: 0; display: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(255,240,220,.15) 0%, rgba(255,150,70,.55) 70%, rgba(255,90,40,.85) 100%); }
-.chip { background: rgba(12,18,28,.9); border: 1px solid var(--line); border-radius: 10px; padding: 5px 12px; }
-.panel { background: rgba(12,18,28,.86); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
-.panel.dead { opacity: .6; border-color: var(--danger); }
+.chip, .panel, #tgline, #mycast, #lbbar, #keys, .topline { background: var(--hud); border-radius: 4px; box-shadow: var(--hair); }
+.chip { padding: 5px 12px; }
+.panel { padding: 8px 10px; }
 
-/* 左欄：你自己 → 現在要做什麼 → 隊友（由上而下依重要性） */
-#left { position: absolute; left: 12px; top: 12px; width: 288px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 150px); overflow: hidden; }
-#me { border-color: #3d4f6e; }
-.me-head { display: grid; grid-template-columns: 36px 1fr 96px; align-items: center; gap: 8px; }
-.me-head .k { font-weight: 800; text-align: center; border-radius: 6px; color: #0a0f17; padding: 2px 0; font-size: 13px; }
-.me-head .nm { font-weight: 700; font-size: 13.5px; white-space: nowrap; }
-.me-hp { height: 8px; background: #223048; border-radius: 4px; overflow: hidden; }
-.me-hp i { display: block; height: 100%; width: 100%; background: #52d17c; }
+/* ------------------------------------------------------------------ 左欄：你自己 → 現在要做什麼 → 隊友（隊友固定在下方，不會被上面推來推去） */
+#left { position: absolute; left: 12px; top: 12px; bottom: 172px; width: 288px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+#me { flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
+#me.dead { box-shadow: inset 0 0 0 1px var(--danger); }
+.me-head { display: grid; grid-template-columns: 36px minmax(0, 1fr) 96px; align-items: center; gap: 8px; }
+.me-head .k, .pm .k { font-weight: 800; text-align: center; border-radius: 2px; font-size: 12px; line-height: 18px; }
+.me-head .nm { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-hp { height: 12px; background: var(--track); border-radius: 2px; overflow: hidden; }
+.me-hp i, .pm .hp i { display: block; height: 100%; width: 100%; background: var(--ok); }
 #mystatus { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 #mystatus:empty { display: none; }
-.msi { display: grid; grid-template-columns: 26px auto; column-gap: 6px; align-items: center; background: rgba(255,255,255,.04); border: 1px solid color-mix(in srgb, var(--c) 55%, #263246); border-radius: 8px; padding: 3px 8px 3px 3px; }
-.msi b { grid-row: 1 / 3; position: relative; width: 26px; height: 26px; border-radius: 5px; display: grid; place-items: center; font-size: 14px; color: #fff;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 85%, #fff 15%), color-mix(in srgb, var(--c) 65%, #000 35%)); border: 1px solid rgba(255,255,255,.5); }
-.msi.mk b { border-radius: 50%; box-shadow: 0 0 10px var(--c); }
-.msi b em { position: absolute; right: -5px; top: -6px; font-style: normal; font-size: 10px; background: #0a0f17; border: 1px solid var(--c); border-radius: 6px; padding: 0 3px; line-height: 13px; }
-.msi span { font-size: 11.5px; font-weight: 700; line-height: 1.2; }
-.msi small { font-size: 12.5px; color: var(--accent2); font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.2; }
+.msi { display: grid; grid-template-columns: 26px auto; column-gap: 6px; align-items: center; background: var(--bg2); border: 1px solid color-mix(in srgb, var(--c) 55%, var(--line)); border-radius: 4px; padding: 3px 8px 3px 3px; }
+.msi b { grid-row: 1 / 3; position: relative; width: 26px; height: 26px; border-radius: 4px; display: grid; place-items: center; font-size: 14px; color: #fff;
+  background: color-mix(in srgb, var(--c) 72%, #000 28%); border: 1px solid rgba(255, 255, 255, .5); }
+.msi.mk b { border-radius: 50%; }
+.msi b em { position: absolute; right: -5px; top: -6px; font-style: normal; font-size: 12px; background: var(--bg0); border: 1px solid var(--c); border-radius: 2px; padding: 0 3px; line-height: 13px; }
+.msi span { font-size: 12px; font-weight: 700; line-height: 1.2; }
+.msi small { font-size: 13px; color: var(--guide); font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.2; }
 
-#guide { display: none; border-color: rgba(255,226,120,.5); background: rgba(40,34,14,.82); }
+#guide { display: none; flex: 0 1 auto; min-height: 0; overflow: hidden; padding: 10px 12px; background: rgba(38, 33, 14, .94); box-shadow: inset 3px 0 0 var(--guide); }
 #stage[data-assist="1"] #guide { display: block; }
-#guide h4 { margin: 0 0 3px; font-size: 13.5px; color: var(--accent2); line-height: 1.35; }
-#guide p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #f1ead2; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-#guide .next { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,226,120,.2); font-size: 12px; color: #cfd8e6; }
+.g-head { display: flex; gap: 8px; align-items: baseline; }
+.g-head small { margin-left: auto; font-size: 12px; color: #b8a96e; white-space: nowrap; }
+#guide h4 { margin: 0 0 4px; font-size: 16px; line-height: 1.35; color: var(--guide); }
+#guide p { margin: 0; line-height: 1.5; color: #fff4cf; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+#guide .next { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 216, 102, .25); font-size: 12px; color: var(--text2); }
 #guide .next:empty { display: none; }
-#guide .next div { display: flex; gap: 8px; line-height: 1.5; }
-#guide .next b { color: var(--accent2); min-width: 38px; font-variant-numeric: tabular-nums; }
-#guide .cue { color: #ffb0a6; }
+#guide .next div { display: flex; gap: 8px; line-height: 1.45; margin-bottom: 2px; }
+#guide .next b { color: var(--guide); min-width: 38px; font-variant-numeric: tabular-nums; }
+#guide .cue { color: #ffb8ae; }
 
-#party { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; }
+#party { margin-top: auto; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; width: fit-content; min-width: 190px; max-width: 100%; }
 #party.hide { display: none; }
-.pm { display: grid; grid-template-columns: 30px 58px 1fr; align-items: center; gap: 7px; min-height: 24px; font-size: 12px; }
-.pm.dead { opacity: .45; }
-.pm .k { font-weight: 800; text-align: center; border-radius: 5px; color: #0a0f17; padding: 1px 0; font-size: 11.5px; }
-.pm .hp { height: 6px; background: #223048; border-radius: 3px; overflow: hidden; }
-.pm .hp i { display: block; height: 100%; background: #52d17c; }
+.pm { display: grid; grid-template-columns: 32px 72px 1fr; align-items: center; gap: 7px; min-height: 24px; font-size: 12px; pointer-events: auto; cursor: pointer; position: relative; border-radius: 2px; padding: 0 2px; }
+#party:has(.who) .pm { grid-template-columns: 32px 72px 1fr auto; }
+.pm:hover { background: rgba(125, 184, 255, .14); }
+.pm.tg { box-shadow: 0 0 0 2px var(--target); background: rgba(95, 227, 154, .16); }
+.pm.tg::after { content: '目標'; position: absolute; right: -2px; top: -8px; font-size: 12px; font-weight: 800; color: #0a1a10; background: var(--target); border-radius: 2px; padding: 0 4px; line-height: 14px; }
+.pm.dead .k { background: #3a444f !important; color: var(--text) !important; }
+.pm .hp { height: 10px; background: var(--track); border-radius: 2px; overflow: hidden; }
 .pm .st { display: flex; gap: 3px; align-items: center; min-height: 20px; }
 .pm .dead-x { color: var(--danger); font-weight: 800; }
+.pm .rz { color: var(--guide); font-weight: 700; }
+.pm .who { color: var(--text2); max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm .who.ai { color: var(--text3); }
+.pm .cb { position: absolute; left: 41px; bottom: 1px; width: 72px; height: 3px; background: var(--bg0); overflow: hidden; display: none; }
+.pm .cb.on { display: block; }
+.pm .cb i { display: block; height: 100%; width: 0; background: var(--info); }
+.pm .cb.raise i { background: var(--guide); }
 .sti { position: relative; display: flex; align-items: center; gap: 2px; }
-.sti b { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; font-size: 11px; color: #fff;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 85%, #fff 15%), color-mix(in srgb, var(--c) 70%, #000 30%));
-  border: 1px solid rgba(255,255,255,.45); text-shadow: 0 1px 2px rgba(0,0,0,.7); }
-.sti.mk b { border-radius: 50%; box-shadow: 0 0 6px var(--c); }
-.sti em { position: absolute; left: 11px; top: -5px; font-style: normal; font-size: 9.5px; font-weight: 800; color: #fff; background: #0a0f17; border: 1px solid var(--c); border-radius: 5px; padding: 0 2px; line-height: 11px; }
-.sti small { font-size: 10.5px; color: #dfe7f2; font-variant-numeric: tabular-nums; margin-right: 3px; }
+.sti b { width: 18px; height: 18px; border-radius: 2px; display: grid; place-items: center; font-size: 12px; color: #fff;
+  background: color-mix(in srgb, var(--c) 72%, #000 28%); border: 1px solid rgba(255, 255, 255, .45); }
+.sti.mk b { border-radius: 50%; }
+.sti em { position: absolute; left: 11px; top: -6px; font-style: normal; font-size: 12px; font-weight: 800; color: #fff; background: var(--bg0); border: 1px solid var(--c); border-radius: 2px; padding: 0 2px; line-height: 12px; }
+.sti small { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; margin-right: 3px; }
 
 /* 戰鬥訊息：左下，只留最近 3 則 */
-#feed { position: absolute; left: 12px; bottom: 50px; width: 288px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; }
-#feed div { background: rgba(12,18,28,.72); border-left: 3px solid var(--blue); border-radius: 4px; padding: 2px 8px; line-height: 1.45; }
-#feed div.me { border-left-color: var(--accent2); }
+#feed { position: absolute; left: 12px; bottom: 52px; width: 288px; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; font-size: 12px; }
+#feed div { background: var(--hud); border-left: 3px solid var(--info); border-radius: 2px; padding: 2px 8px; line-height: 1.45; }
+#feed div.me { border-left-color: var(--guide); }
 #feed div.bad { border-left-color: var(--danger); color: #ffd0cb; }
 
-/* 上方中央：時間、階段、Boss 讀條 */
-#topc { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: min(380px, calc(100% - 640px)); min-width: 260px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-#timer { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 22px; font-weight: 700; min-width: 112px; text-align: center; }
-#title { font-size: 12px; color: #c3cfdf; font-weight: 600; text-shadow: 0 1px 4px #000; }
-#title small { color: var(--muted); font-weight: 400; margin-left: 6px; }
-#casts { display: flex; flex-direction: column; gap: 5px; width: 100%; margin-top: 2px; }
-.cast { background: rgba(12,18,28,.86); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 6px; }
-.cast .nm { display: flex; justify-content: space-between; font-size: 12.5px; }
-.cast .nm b { color: var(--accent2); }
-.cast .bar { height: 6px; background: #223048; border-radius: 4px; margin-top: 3px; overflow: hidden; }
-.cast .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff9a4d, #ffd866); box-shadow: 0 0 8px #ffb347; }
-.cast.done { opacity: .6; }
-
-/* 右上：充能、FPS */
-#topr { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 10px; }
-#charge { display: flex; align-items: center; gap: 6px; }
-#charge i { width: 14px; height: 14px; border-radius: 3px; background: #26334a; border: 1px solid #3b4d6b; display: inline-block; transform: rotate(45deg); }
-#charge i.on { background: var(--accent); border-color: #b4ffe0; box-shadow: 0 0 8px var(--accent); }
-#charge.woken span { color: var(--accent); font-weight: 700; }
-#fps { order: -1; font-size: 11px; color: #7f8ea6; font-variant-numeric: tabular-nums; }
-#fps.bad { color: #ffb36b; }
-/* 連線 */
-#netsec .fld { display: block; font-size: 12.5px; color: #b7c3d6; margin-bottom: 8px; }
-#netsec .fld input, #net-room { display: block; width: 100%; margin-top: 4px; background: #0f1622; border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 6px 9px; font: inherit; }
-.net-row { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; }
-#net-room { margin-top: 0; text-transform: uppercase; letter-spacing: 3px; text-align: center; font-weight: 700; }
-.net-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12.5px; color: #b7c3d6; }
-.net-head b { font-size: 20px; letter-spacing: 4px; color: var(--accent2); margin-right: auto; }
-.btn.mini { padding: 3px 9px; font-size: 12px; }
-.nm-row { display: flex; align-items: center; gap: 7px; padding: 4px 0; border-bottom: 1px solid rgba(38,50,70,.6); font-size: 13px; }
-.nm-row .nk { min-width: 32px; text-align: center; border-radius: 5px; color: #0a0f17; font-weight: 800; font-size: 11.5px; padding: 1px 4px; }
-.nm-row .nk.none { background: #3a4558; color: #cfd8e6; font-weight: 600; }
-.nm-row .nn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nm-row em { font-style: normal; font-size: 11px; color: #0a0f17; background: var(--accent2); border-radius: 4px; padding: 0 5px; }
-.nm-row em.me { background: var(--accent); }
-.nm-row .btn { margin-left: auto; }
-#app.net-guest .btn:disabled, #app.net-guest select:disabled { opacity: .45; cursor: not-allowed; }
-.pm .who { font-size: 11px; color: #cfd8e6; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pm .who.ai { color: var(--muted); }
-#party:has(.who) .pm { grid-template-columns: 30px 58px 1fr auto; }
-#toast { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); background: rgba(12,18,28,.92); border: 1px solid var(--line); border-radius: 10px; padding: 7px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
-#toast.show { opacity: 1; }
-#hostaway { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); background: rgba(90,40,10,.94); border: 1px solid #ffb84d; color: #ffe2b0; border-radius: 10px; padding: 7px 16px; font-size: 13px; font-weight: 700; display: none; pointer-events: none; white-space: nowrap; z-index: 5; }
-#hostaway.show { display: block; }
-/* 自殺流：接受復活 */
-#raise { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); display: none; pointer-events: auto; font-size: 18px; padding: 10px 30px; border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.5); text-align: center; line-height: 1.3; }
-#raise.show { display: block; }
-#raise small { display: block; font-size: 12px; font-weight: 400; opacity: .9; }
-#raise small:empty { display: none; }
-#p3vsec { display: none; margin-top: 8px; }
-#p3vsec.show { display: block; }
 /* 左下：自訂標點工具列 */
 #wmbar { position: absolute; left: 12px; bottom: 12px; width: 288px; pointer-events: auto; }
 #wmbar .wmrow { display: flex; gap: 3px; }
-#wmbar button { flex: 1 1 0; height: 30px; min-width: 0; padding: 0; border-radius: 7px; font-weight: 800; font-size: 14px; color: #fff;
-  background: rgba(12,18,28,.86); border: 1.5px solid color-mix(in srgb, var(--c, #8d9bb2) 70%, #263246); text-shadow: 0 0 6px var(--c, transparent); }
-#wmbar button.num { border-radius: 4px; }
+#wmbar button { flex: 1 1 0; height: 30px; min-width: 0; padding: 0; border-radius: 4px; font-weight: 800; color: #fff; background: var(--hud); border: 1.5px solid color-mix(in srgb, var(--c) 70%, var(--line)); }
 #wmbar button.let { border-radius: 50%; flex: 0 0 30px; }
-#wmbar button:hover { background: rgba(30,42,60,.92); }
-#wmbar button.on { background: color-mix(in srgb, var(--c, #ff6b5e) 45%, #0c121c); box-shadow: 0 0 0 2px var(--c, #ff6b5e), 0 0 14px var(--c, #ff6b5e); }
-#wmbar button[data-wm="del"] { --c: #ff6b5e; color: #ffb3ab; }
-#wmhint { font-size: 12px; color: var(--accent2); margin-bottom: 4px; text-shadow: 0 1px 3px #000; }
+#wmbar button:hover { background: var(--bg3); }
+#wmbar button.on { background: color-mix(in srgb, var(--c) 45%, var(--bg0)); box-shadow: 0 0 0 2px var(--c); }
+#wmbar button[data-wm="del"] { --c: var(--danger); color: #ffb3ab; }
+#wmhint { font-size: 12px; color: var(--guide); background: var(--hud); border-radius: 2px; padding: 2px 8px; margin-bottom: 4px; }
 #wmhint:empty { display: none; }
-#stage.placing, #stage.placing #c2d, #stage.placing #c3d { cursor: crosshair; }
-#keys { position: absolute; right: 14px; bottom: 44px; font-size: 11px; color: var(--muted); text-align: right; line-height: 1.7; opacity: .85; }
-#keys kbd { background: #1c2636; border: 1px solid #36465f; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: #cdd7e6; font-family: inherit; }
 
-#banner { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); text-align: center; text-shadow: 0 2px 14px rgba(0,0,0,.8); }
-#banner .big { font-size: 64px; font-weight: 800; color: #fff; }
-#banner .phase { font-size: 40px; font-weight: 800; letter-spacing: .08em; color: #ffe9b0; }
+/* ------------------------------------------------------------------ 上方中央：時間與階段、Boss 詠唱 */
+#topc { position: absolute; top: 8px; left: var(--cx); transform: translateX(-50%); width: min(420px, calc(100% - 640px)); min-width: 260px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.topline { display: flex; align-items: center; white-space: nowrap; }
+#timer { font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 700; min-width: 86px; padding: 2px 4px 2px 12px; }
+#title { font-size: 12px; color: var(--text2); font-weight: 600; padding: 0 12px 0 4px; }
+#title small { font-size: 12px; color: var(--text3); font-weight: 400; margin-left: 6px; }
+#casts { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.cast { position: relative; height: 30px; padding: 0 10px; overflow: hidden; background: var(--hud); border-radius: 4px; box-shadow: var(--hair); }
+.cast .nm { position: relative; z-index: 1; display: flex; align-items: baseline; gap: 8px; line-height: 30px; white-space: nowrap; }
+.cast .nm b { font-size: 16px; }
+.cast .nm small { font-size: 12px; color: #d5dce2; overflow: hidden; text-overflow: ellipsis; }
+.cast .nm em { margin-left: auto; font-style: normal; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; }
+.cast .bar { position: absolute; inset: 0; }
+.cast .bar i { display: block; height: 100%; background: var(--cast); border-right: 3px solid var(--cast-edge); }
+.cast.done { opacity: .6; }
+
+/* 右上：充能；幀率只在卡頓時出現 */
+#topr { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 8px; }
+#charge { display: flex; align-items: center; gap: 6px; }
+#charge i { width: 14px; height: 14px; border-radius: 2px; background: var(--track); border: 1px solid var(--ctl); display: inline-block; transform: rotate(45deg) scale(.86); }
+#charge i.on { background: var(--ok); border-color: #c8ffe4; }
+#charge.woken span { color: var(--ok); font-weight: 700; }
+#fps { display: none; order: -1; background: var(--hud); border-radius: 4px; padding: 3px 8px; font-size: 12px; color: #ffb36b; font-variant-numeric: tabular-nums; }
+#fps.bad { display: block; }
+
+/* 提示：放在技能列上方（不蓋 Boss 詠唱） */
+#toast, #hostaway { position: absolute; left: var(--cx); bottom: 176px; transform: translateX(-50%); border-radius: 4px; padding: 7px 16px; font-size: 14px; pointer-events: none; white-space: nowrap; }
+#toast { background: var(--bg0); box-shadow: inset 0 0 0 1px var(--ctl); opacity: 0; transition: opacity .2s; }
+#toast.show { opacity: 1; }
+#hostaway { bottom: 218px; background: #5a280a; box-shadow: inset 0 0 0 1px var(--cast-edge); color: #ffe2b0; font-weight: 700; display: none; z-index: 5; }
+#hostaway.show { display: block; }
+#raise { position: absolute; left: var(--cx); bottom: 26%; transform: translateX(-50%); display: none; pointer-events: auto; font-size: 18px; padding: 10px 30px; text-align: center; line-height: 1.3; }
+#raise.show { display: block; }
+#raise small { display: block; font-size: 12px; font-weight: 400; }
+#raise small:empty { display: none; }
+
+/* 按鍵說明：開打後收起來 */
+#keys { position: absolute; right: 14px; bottom: 46px; padding: 6px 10px; font-size: 12px; color: var(--text2); text-align: right; line-height: 1.8; }
+#stage[data-phase="running"] #keys { display: none; }
+
+#banner { position: absolute; top: 34%; left: var(--cx); transform: translate(-50%, -50%); text-align: center; }
+#banner:not(:empty) { background: var(--hud); padding: 16px 28px 18px; border-radius: 4px; box-shadow: inset 0 3px 0 var(--action); }
+#banner:has(.big) { background: none; box-shadow: none; text-shadow: 0 0 10px #000, 0 2px 3px #000; }
+#banner .big { font-size: 64px; font-weight: 800; line-height: 1.1; }
 #banner .mid { font-size: 22px; font-weight: 700; }
-#banner .sm { font-size: 13.5px; color: #c3cfdf; margin-top: 4px; line-height: 1.6; }
-#banner .bn-start { pointer-events: auto; margin-top: 12px; font-size: 17px; padding: 10px 34px; border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.45); text-shadow: none; }
+#banner .sm { font-size: 13px; color: var(--text2); margin-top: 4px; line-height: 1.6; }
+#banner .bn-start { pointer-events: auto; margin-top: 12px; font-size: 18px; padding: 10px 34px; }
 
-#overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(5,8,13,.62); pointer-events: auto; }
+/* ------------------------------------------------------------------ 下方中央：技能列、自己的讀條、極限技 */
+#hotbar { position: absolute; bottom: 12px; left: max(var(--cx), 486px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; }
+#slots { display: flex; gap: 4px; pointer-events: auto; }
+.sk { position: relative; width: 48px; height: 48px; border-radius: 4px; background: var(--bg2); border: 1px solid var(--ctl); padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+.sk:hover { background: var(--bg3); }
+.sk .kb { position: absolute; left: 4px; top: 1px; font-size: 12px; line-height: 14px; color: var(--text3); font-weight: 600; }
+.sk .sn { padding-top: 8px; }
+.sk .cd { position: absolute; inset: 0; background: conic-gradient(rgba(6, 8, 11, .72) calc(var(--p, 0) * 360deg), transparent 0); pointer-events: none; }
+.sk.gcd .cd { background: conic-gradient(rgba(6, 8, 11, .5) calc(var(--p, 0) * 360deg), transparent 0); }
+.sk .ct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800; color: #fff; pointer-events: none; }
+.sk .ct:empty { display: none; }
+.sk.cding .sn { visibility: hidden; }
+.sk.lbk { color: var(--guide); }
+.sk.off { background: #12161b; border-color: var(--line); color: var(--off); }
+.sk.q { box-shadow: inset 0 0 0 2px var(--guide); }
+.sk.aim { box-shadow: 0 0 0 2px var(--target); }
+.sk.fl { animation: skfl .3s ease-out; }
+@keyframes skfl { from { background: #ffe58a; color: var(--bg0); } }
+.sk.due { animation: skdue .8s ease-in-out infinite; }
+@keyframes skdue { 50% { box-shadow: 0 0 0 3px var(--guide); background: #4a3c14; } }
+#mycast { position: relative; width: 230px; height: 22px; overflow: hidden; visibility: hidden; }
+#mycast.show { visibility: visible; }
+#mycast i { position: absolute; inset: 0 auto 0 0; width: 0; background: #23558f; border-right: 3px solid var(--info); }
+#mycast.raise i { background: #6b5312; border-right-color: var(--guide); }
+#mycast span { position: relative; display: block; padding: 0 9px; font-size: 13px; line-height: 22px; font-weight: 700; white-space: nowrap; }
+.hb-row { display: flex; gap: 6px; }
+#lbbar { display: flex; align-items: center; gap: 4px; padding: 0 8px; height: 20px; font-size: 12px; color: var(--guide); }
+#lbbar i { width: 54px; height: 8px; background: var(--track); border-radius: 2px; overflow: hidden; display: block; }
+#lbbar i s { display: block; height: 100%; width: 0; background: var(--info); }
+#lbbar i.full s { background: var(--guide); }
+#tgline { display: none; font-size: 12px; line-height: 20px; color: var(--text); padding: 0 9px; white-space: nowrap; }
+#tgline.show { display: block; }
+#tgline b { color: var(--target); font-weight: 800; }
+#tgline b.boss { color: var(--danger); }
+
+/* ------------------------------------------------------------------ 結算 */
+#overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(5, 8, 13, .66); pointer-events: auto; }
 #overlay.show { display: flex; }
-#overlay .card { width: min(560px, 92%); max-height: 88%; overflow: auto; background: var(--panel); border: 1px solid #34445f; border-radius: 16px; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
-#overlay h2 { margin: 0 0 4px; font-size: 24px; }
-#overlay h2.ok { color: var(--accent); }
+#overlay .card { width: min(560px, 92%); max-height: 88%; overflow: auto; background: var(--bg1); border-radius: 4px; padding: 20px 22px; box-shadow: inset 0 3px 0 var(--action); }
+#overlay h2 { margin: 0 0 4px; font-size: 22px; }
+#overlay h2.ok { color: var(--ok); }
 #overlay h2.bad { color: var(--danger); }
-#overlay .why { color: #ffd0cb; margin: 0 0 12px; line-height: 1.5; }
+#overlay .why { color: #ffd0cb; margin: 0 0 12px; font-size: 16px; line-height: 1.5; }
 #overlay ul { list-style: none; padding: 0; margin: 8px 0 14px; display: flex; flex-direction: column; gap: 5px; }
 #overlay li { display: flex; gap: 8px; align-items: baseline; }
-#overlay li::before { content: "✔"; color: var(--accent); }
+#overlay li::before { content: "✔"; color: var(--ok); }
 #overlay li.no::before { content: "✘"; color: var(--danger); }
-#overlay h5 { margin: 12px 0 2px; color: var(--muted); font-size: 12px; letter-spacing: .08em; }
+#overlay li.info::before { content: "•"; color: var(--info); }
+#overlay h5 { margin: 12px 0 2px; color: var(--text2); font-size: 13px; }
 #overlay .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
-.btn { background: #1d2a3f; border: 1px solid #34445f; border-radius: 10px; padding: 8px 14px; transition: background .12s, border-color .12s; }
-.btn:hover { background: #26364f; border-color: #4a6188; }
-.btn.primary { background: #1f6f55; border-color: #38b88d; font-weight: 700; }
-.btn.primary:hover { background: #26876a; }
-.btn.warn { background: #5a2a2a; border-color: #b24c4c; }
-.btn:focus-visible, .seg button:focus-visible, .role:focus-visible, select:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+/* ------------------------------------------------------------------ 按鈕與表單 */
+.btn { background: var(--bg2); border: 1px solid var(--ctl); border-radius: 4px; padding: 8px 14px; transition: background .12s; }
+.btn:hover { background: var(--bg3); }
+.btn:disabled { color: var(--off); border-color: var(--line); background: var(--bg1); cursor: not-allowed; }
+.btn.primary { background: var(--action); border-color: var(--action); color: var(--bg0); font-weight: 700; }
+.btn.primary:hover { background: #6ad6e5; }
+.btn.primary:disabled { background: var(--bg1); border-color: var(--line); color: var(--off); }
+.btn.warn { background: #4a2020; border-color: #d0685c; }
+.btn.warn:hover { background: #5e2a2a; }
+.btn.mini { padding: 3px 9px; font-size: 12px; }
+#b-demo.on { background: var(--action-bg); color: var(--action-fg); border-color: var(--action); font-weight: 700; }
+:focus-visible { outline: 2px solid var(--guide); outline-offset: 2px; }
+select, input[type=text], #net-room, #netsec .fld input { background: var(--bg0); color: var(--text); border: 1px solid var(--ctl); border-radius: 4px; font: inherit; }
+select { width: 100%; padding: 8px 10px; }
+select:disabled { color: var(--off); border-color: var(--line); cursor: not-allowed; }
 
-#side { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 0; }
-.side-head { position: sticky; top: 0; z-index: 3; background: var(--panel); padding: 12px 14px 10px; border-bottom: 1px solid var(--line); box-shadow: 0 6px 14px rgba(0,0,0,.25); }
+/* ------------------------------------------------------------------ 側邊欄 */
+#side { background: var(--bg1); border-left: 1px solid var(--line); overflow-y: auto; }
+.side-head { position: sticky; top: 0; z-index: 3; background: var(--bg1); padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
 .side-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 #side h1 { font-size: 16px; margin: 0; }
-.actions { display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; gap: 6px; }
-.actions .btn { padding: 8px 4px; font-size: 13px; white-space: nowrap; }
-.side-body { padding: 12px 14px 24px; }
-#side section { margin-bottom: 14px; }
-#side h3 { font-size: 12px; color: var(--muted); letter-spacing: .1em; margin: 0 0 6px; font-weight: 600; }
+#seedline { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.actions { display: grid; grid-template-columns: 1.2fr .9fr 1fr 1.25fr; gap: 6px; }
+.actions .btn { padding: 8px 2px; font-size: 13px; white-space: nowrap; }
+#b-giveup { display: none; grid-column: 1 / -1; padding: 6px 4px; }
+#app.can-giveup #b-giveup { display: block; }
+.side-body { padding: 12px 14px 48px; display: flex; flex-direction: column; }
+.side-body > section { margin-bottom: 16px; }
+#side h3 { font-size: 13px; color: var(--text2); margin: 0 0 6px; font-weight: 600; }
 #side section .seg + .note { margin: 4px 0 8px; }
-details.group, details.info { margin-bottom: 10px; }
-details.group summary { font-size: 13px; }
 .sub-sec { margin-top: 12px; }
-.sub-sec .lbl { display: block; font-size: 12.5px; color: #b7c3d6; margin-bottom: 5px; }
-.seg { display: flex; background: #0f1622; border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
-.seg button { flex: 1; background: transparent; border: 0; border-radius: 8px; padding: 7px 4px; color: #b7c3d6; }
-.seg button.on { background: #24374f; color: #fff; font-weight: 700; box-shadow: 0 0 0 1px #4a6188 inset; }
-.seg button:disabled { opacity: .35; cursor: not-allowed; }
+.sub-sec .lbl { display: block; font-size: 13px; color: var(--text2); margin-bottom: 5px; }
+#p3vsec { display: none; margin-top: 8px; }
+#p3vsec.show { display: block; }
+.seg { display: flex; background: var(--bg0); border: 1px solid var(--line); border-radius: 4px; padding: 3px; gap: 3px; }
+.seg button { flex: 1; background: transparent; border: 0; border-radius: 2px; padding: 7px 4px; color: var(--text2); }
+.seg button:hover { background: var(--bg2); }
+.seg button.on { background: var(--action-bg); color: var(--text); font-weight: 700; box-shadow: inset 0 -2px 0 var(--action); }
+.seg button:disabled { color: var(--off); cursor: not-allowed; }
 .seg.grid2 { display: grid; grid-template-columns: 1fr 1fr; }
-label.vol { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 12.5px; color: #c3cfdf; }
-label.vol input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent2); }
-label.vol output { color: #fff; font-variant-numeric: tabular-nums; }
-.vrow { align-items: center; margin-top: 6px; }
-.vrow .btn { flex: 0 0 auto; padding: 5px 12px; }
-label.chk { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.seg.grid2 .span2 { grid-column: 1 / -1; }
 .roles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.role { background: #0f1622; border: 1px solid var(--line); border-radius: 10px; padding: 7px 0; font-weight: 800; color: #0a0f17; }
-.role.on { outline: 2px solid #fff; outline-offset: 1px; }
-.role small { display: block; font-size: 10px; font-weight: 600; line-height: 1.2; min-height: 12px; color: #0a0f17; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; }
-.role.taken { filter: saturate(.55) brightness(.85); }
-#roledesc { margin: 8px 0 0; font-size: 12.5px; line-height: 1.55; color: #c3cfdf; background: #0f1622; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
-select { width: 100%; background: #0f1622; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; }
+.role { border: 0; border-radius: 4px; padding: 9px 0; font-weight: 800; }
+.role.on { outline: 2px solid #fff; outline-offset: 2px; }
+.role small { display: block; font-size: 12px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; }
+.role small:empty { display: none; }
+.role.taken { filter: saturate(.6) brightness(.85); }
+#roledesc { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--text2); background: var(--bg0); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .row .btn { flex: 1 1 calc(50% - 8px); }
-.note { font-size: 11.5px; color: var(--muted); line-height: 1.55; }
-details { background: #0f1622; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
-details summary { cursor: pointer; font-weight: 600; }
-details p, details li { font-size: 12.5px; line-height: 1.6; color: #c3cfdf; }
+.note { font-size: 12px; color: var(--text3); line-height: 1.55; }
+details { background: var(--bg0); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; margin-bottom: 10px; }
+details summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+details p, details li { font-size: 13px; line-height: 1.6; color: var(--text2); }
 details ul { padding-left: 18px; margin: 6px 0 0; }
-#seedline { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-#togglepanel { position: absolute; right: 10px; bottom: 10px; z-index: 5; pointer-events: auto; opacity: .75; padding: 4px 9px; font-size: 12px; }
+label.vol, .camset label { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; color: var(--text2); }
+.camset label { margin-top: 8px; }
+label.vol input, .camset input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--action); }
+label.vol output, .camset output { color: var(--text); font-variant-numeric: tabular-nums; }
+.camset .btn { margin-top: 10px; }
+.vrow { align-items: center; margin-top: 6px; }
+.vrow .btn { flex: 0 0 auto; padding: 5px 12px; }
+label.chk { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+input[type=checkbox] { accent-color: var(--action); }
+.perfinfo { margin: 6px 0 4px; font-size: 12px; line-height: 1.55; color: var(--text2); background: var(--bg1); border-radius: 2px; padding: 6px 8px; font-variant-numeric: tabular-nums; white-space: pre-line; }
+#togglepanel { position: absolute; right: 10px; bottom: 10px; z-index: 5; pointer-events: auto; padding: 4px 9px; font-size: 12px; background: var(--hud); }
 
+/* 連線（平常收起來；已連線或用邀請連結開啟時排到最上面） */
+#netsec { order: 1; }
+#netsec ~ details { order: 2; }
+#netsec.top { order: -1; margin-bottom: 16px; }
+#netsec > div { margin-top: 10px; }
+#netsec .fld { display: block; font-size: 13px; color: var(--text2); margin-bottom: 8px; }
+#netsec .fld input, #net-room { display: block; width: 100%; margin-top: 4px; padding: 6px 9px; }
+.net-row { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; }
+#net-room { margin-top: 0; text-transform: uppercase; letter-spacing: 3px; text-align: center; font-weight: 700; }
+.net-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; color: var(--text2); }
+.net-head b { font-size: 18px; letter-spacing: 4px; color: var(--guide); margin-right: auto; }
+.nm-row { display: flex; align-items: center; gap: 7px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.nm-row .nk { min-width: 32px; text-align: center; border-radius: 2px; font-weight: 800; font-size: 12px; padding: 1px 4px; }
+.nm-row .nk.none { background: #3a444f; color: var(--text); font-weight: 600; }
+.nm-row .nn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nm-row em { font-style: normal; font-size: 12px; color: var(--bg0); background: var(--guide); border-radius: 2px; padding: 0 5px; }
+.nm-row em.me { background: var(--action); }
+.nm-row .btn { margin-left: auto; }
 
+/* ------------------------------------------------------------------ 矮螢幕、窄視窗 */
+@media (max-height: 700px) {
+  #feed div:nth-last-child(n+3) { display: none; }
+  #left { bottom: 136px; gap: 6px; }
+  .pm { min-height: 22px; }
+  #guide { padding: 8px 10px; }
+  #guide p { font-size: 13px; }
+  #guide .next div:nth-child(n+3) { display: none; }
+}
 @media (max-width: 900px) {
   #app { grid-template-columns: 1fr; grid-template-rows: 62vh 1fr; }
-  #app.nopanel { grid-template-rows: 1fr 0; }
+  #app.nopanel { grid-template-columns: 1fr; grid-template-rows: 1fr 0; }
   #side { border-left: 0; border-top: 1px solid var(--line); }
-  #left { width: 200px; }
+  #left { width: 200px; bottom: 60px; }
   .me-head { grid-template-columns: 32px 1fr; }
   .me-hp { grid-column: 1 / -1; }
-  .msi span { display: none; }
-  .pm { grid-template-columns: 28px 1fr; }
-  .pm .hp { display: none; }
-  #keys, #feed { display: none; }
+  .msi span, #keys, #feed { display: none; }
   #wmbar { width: 200px; }
   #wmbar button { height: 24px; font-size: 12px; }
   #wmbar button.let { flex-basis: 24px; }
   #topc { min-width: 160px; width: 40%; }
   #stage[data-view="both"] #c2d { width: 140px; height: 140px; top: 52px; }
-  #banner .big { font-size: 44px; }
 }
-
-.camset label { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-top: 8px; font-size: 12.5px; color: #c3cfdf; }
-.camset label input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent2); }
-.camset output { color: #fff; font-variant-numeric: tabular-nums; }
-.camset .btn { margin-top: 10px; }
-/* 技能列（下方中央） */
-#hotbar { position: absolute; bottom: 12px; left: max(50%, 486px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; }
-#slots { display: flex; gap: 4px; pointer-events: auto; }
-.sk { position: relative; width: 46px; height: 46px; border-radius: 9px; background: linear-gradient(#24344d, #172235); border: 1px solid #3b4d6b; color: #e6edf6;
-  padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12.5px; box-shadow: 0 3px 10px rgba(0,0,0,.45); }
-.sk:hover { border-color: #6a85b3; }
-.sk .kb { position: absolute; left: 3px; top: 1px; font-size: 10px; color: #9fb0c8; font-weight: 600; }
-.sk .cd { position: absolute; inset: 0; background: conic-gradient(rgba(4,7,12,.74) calc(var(--p, 0) * 360deg), transparent 0); pointer-events: none; }
-.sk .ct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
-.sk .ct:empty { display: none; }
-.sk.gcd { border-color: #5f7aa6; }
-.sk.lbk { color: #ffd866; }
-.sk.off { opacity: .42; }
-.sk.q { box-shadow: inset 0 0 0 2px var(--accent2); }
-.sk.fl { animation: skfl .3s ease-out; }
-@keyframes skfl { from { background: #ffe58a; color: #0a0f17; } }
-#mycast { width: 230px; background: rgba(12,18,28,.88); border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px 5px; visibility: hidden; }
-#mycast.show { visibility: visible; }
-#mycast span { font-size: 12px; color: #cfe3ff; font-weight: 600; }
-#mycast .bar { height: 6px; background: #223048; border-radius: 4px; overflow: hidden; margin-top: 2px; }
-#mycast .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #4f95ff, #a6e3ff); }
-#mycast.raise .bar i { background: linear-gradient(90deg, #ffb84d, #ffe680); }
-#lbbar { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #ffd866; text-shadow: 0 1px 3px #000; }
-#lbbar i { width: 54px; height: 8px; background: #1a2436; border: 1px solid #3b4d6b; border-radius: 4px; overflow: hidden; display: block; }
-#lbbar i s { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3d8bff, #7fd0ff); }
-#lbbar i.full s { background: linear-gradient(90deg, #ffb84d, #ffe680); box-shadow: 0 0 8px #ffd866; }
-#keys { bottom: 100px; }
-/* 隊伍列表：點選當復活目標、讀條 */
-#party .pm { pointer-events: auto; cursor: pointer; position: relative; border-radius: 6px; padding: 0 2px; }
-#party .pm:hover { background: rgba(255,255,255,.06); }
-#party .pm.tg { box-shadow: 0 0 0 2px #5fe39a, 0 0 12px rgba(95,227,154,.55); background: rgba(95,227,154,.16); }
-#party .pm.tg::after { content: '目標'; position: absolute; right: -2px; top: -8px; font-size: 10px; font-weight: 800; color: #0a1a10; background: #5fe39a; border-radius: 4px; padding: 0 4px; line-height: 14px; }
-.perfinfo { margin: 6px 0 4px; font-size: 11.5px; line-height: 1.55; color: #b8c6d8; background: #0f1622; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-variant-numeric: tabular-nums; white-space: pre-line; }
-#tgline { min-height: 18px; font-size: 12px; color: #d8e4f2; background: rgba(12,18,28,.82); border: 1px solid var(--line); border-radius: 8px; padding: 1px 9px; visibility: hidden; white-space: nowrap; }
-#tgline.show { visibility: visible; }
-#tgline b { color: #5fe39a; font-weight: 800; }
-#tgline b.boss { color: #ff7a6a; }
-#slots .sk.aim { box-shadow: 0 0 0 2px #5fe39a, 0 0 12px rgba(95,227,154,.6); }
-#party .pm:hover { background: rgba(90,168,255,.08); }
-#party .pm.tg { box-shadow: 0 0 0 2px var(--accent2); background: rgba(255,216,102,.08); }
-.pm .cb { position: absolute; left: 39px; bottom: 0; width: 58px; height: 3px; border-radius: 2px; background: #223048; overflow: hidden; display: none; }
-.pm .cb.on { display: block; }
-.pm .cb i { display: block; height: 100%; width: 0; background: #7fc4ff; }
-.pm .cb.raise i { background: #ffd866; }
-.pm .rz { color: var(--accent2); font-weight: 700; }
-/* 放棄（繼續打模式進行中才顯示） */
-#b-giveup { display: none; grid-column: 1 / -1; padding: 6px 4px; }
-#app.can-giveup #b-giveup { display: block; }
-#overlay li.info::before { content: "•"; color: var(--blue); }
-.seg.grid2 .span2 { grid-column: 1 / -1; }
-.sk.due { animation: skdue 0.8s ease-in-out infinite; }
-@keyframes skdue { 50% { box-shadow: 0 0 0 3px #ffd866, 0 0 18px #ffd866; background: #4a3c14; } }
 
 </style>
 </head>
@@ -321,7 +344,7 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
           <div id="mystatus"></div>
         </div>
         <div id="guide" class="panel">
-          <h4 id="g-title"></h4>
+          <div class="g-head"><h4 id="g-title"></h4><small id="g-frame" title="攻略圖編號"></small></div>
           <p id="g-tip"></p>
           <div class="next" id="g-next"></div>
         </div>
@@ -332,8 +355,7 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
       <div id="wmbar"><div id="wmhint"></div><div class="wmrow"></div></div>
       <!-- 上方中央：時間、階段、Boss 讀條 -->
       <div id="topc">
-        <div class="chip" id="timer">0:00.0</div>
-        <div id="title"><span id="ttl">絕神兵 P1・迦樓羅</span><small id="modetag"></small></div>
+        <div class="topline"><div id="timer">0:00.0</div><div id="title"><span id="ttl">絕神兵 P1・迦樓羅</span><small id="modetag"></small></div></div>
         <div id="casts"></div>
       </div>
       <!-- 右上：充能、FPS（小地圖在其下方） -->
@@ -345,15 +367,14 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
       <div id="banner"></div>
       <!-- 下方中央：技能列（1～8）、自己的讀條、極限技量表 -->
       <div id="hotbar">
-        <div id="tgline"></div>
-        <div id="mycast"><span id="mycast-nm"></span><div class="bar"><i id="mycast-bar"></i></div></div>
-        <div id="lbbar" title="極限技量表（全隊共用，每 50 秒一格）"><b>LB</b><i><s></s></i><i><s></s></i><i><s></s></i></div>
+        <div id="mycast"><i id="mycast-bar"></i><span id="mycast-nm"></span></div>
+        <div class="hb-row"><div id="lbbar" title="極限技量表（全隊共用，每 50 秒一格）"><b>LB</b><i><s></s></i><i><s></s></i><i><s></s></i></div><div id="tgline"></div></div>
         <div id="slots"></div>
       </div>
       <button class="btn primary" id="raise">接受復活（F）<small id="raise-hint"></small></button>
-      <div id="toast"></div>
+      <div id="toast" role="status"></div>
       <div id="hostaway">房主切到其他分頁或縮小了視窗：房間暫停中（不是連線問題，請房主切回來）</div>
-      <div id="overlay"><div class="card" id="card"></div></div>
+      <div id="overlay" role="dialog" aria-label="結算"><div class="card" id="card" tabindex="-1"></div></div>
     </div>
     <button class="btn" id="togglepanel" title="顯示／隱藏側邊欄（H）">側邊欄</button>
   </main>
@@ -365,26 +386,12 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
       <div class="actions">
         <button class="btn primary" id="b-start">開始</button>
         <button class="btn" id="b-restart" title="同一組隨機重來（R）">重來</button>
-        <button class="btn" id="b-new" title="換一組隨機（N）">新隨機</button>
+        <button class="btn" id="b-new" title="換一組隨機（N）">換一組</button>
         <button class="btn" id="b-demo" title="AI 代打（P）">AI 代打</button>
         <button class="btn warn" id="b-giveup" title="放棄這一局，看結算（G）">放棄</button>
       </div>
     </header>
     <div class="side-body">
-      <section id="netsec"><h3>連線</h3>
-        <div id="net-off">
-          <label class="fld">暱稱<input id="net-name" maxlength="16" placeholder="隊友看到的名字"></label>
-          <label class="fld" id="net-srv-row">伺服器網址<input id="net-srv" placeholder="部署後的網址，例如 https://ff14-trainer.xxx.workers.dev"></label>
-          <div class="net-row"><button class="btn primary" id="net-create">開房</button><input id="net-room" maxlength="4" placeholder="房號"><button class="btn" id="net-join">加入</button></div>
-          <p class="note" id="net-msg"></p>
-        </div>
-        <div id="net-on">
-          <div class="net-head"><span>房號</span><b id="net-code"></b><button class="btn mini" id="net-copy">複製邀請</button><button class="btn mini" id="net-leave">離開</button></div>
-          <div id="net-members"></div>
-          <p class="note" id="net-note"></p>
-        </div>
-      </section>
-
       <section><h3>階段</h3>
         <div class="seg grid2" id="seg-phase"><button data-v="p1" class="on">P1 迦樓羅</button><button data-v="p2">P2 伊弗利特</button><button data-v="p3">P3 泰坦</button><button data-v="p4">P4 究極神兵</button><button data-v="full" class="span2">完整體驗</button></div>
         <p class="note" id="phasenote"></p>
@@ -406,7 +413,7 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
       <section><h3>練習方式</h3>
         <div class="seg" id="seg-mode"><button data-v="guide" class="on">教學指引</button><button data-v="sim">實戰模擬</button></div>
         <p class="note" id="modenote"></p>
-        <div class="seg" id="seg-party"><button data-v="multi" class="on">多人（NPC）</button><button data-v="solo">單人</button></div>
+        <div class="seg" id="seg-party"><button data-v="multi" class="on">8 人（AI 隊友）</button><button data-v="solo">只顯示自己</button></div>
         <p class="note" id="partynote"></p>
       </section>
 
@@ -424,7 +431,21 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
         <p class="note">畫面左下角選 A～D、1～4，再點地圖放置（2D、小地圖、3D 地面都可以）；選 ✕ 再點標點可移除，Esc 或右鍵取消。整場共用，存在瀏覽器。攻略提示裡的 A～D 仍指預設位置。</p>
       </section>
 
-      <details class="group"><summary>設定（畫質・鏡頭・速度・音效）</summary>
+      <details id="netsec"><summary>連線（和朋友一起練）</summary>
+        <div id="net-off">
+          <label class="fld">暱稱<input id="net-name" maxlength="16" placeholder="隊友看到的名字"></label>
+          <label class="fld" id="net-srv-row">伺服器網址<input id="net-srv" placeholder="部署後的網址，例如 https://ff14-trainer.xxx.workers.dev"></label>
+          <div class="net-row"><button class="btn primary" id="net-create">開房</button><input id="net-room" maxlength="4" placeholder="房號"><button class="btn" id="net-join">加入</button></div>
+          <p class="note" id="net-msg"></p>
+        </div>
+        <div id="net-on">
+          <div class="net-head"><span>房號</span><b id="net-code"></b><button class="btn mini" id="net-copy">複製邀請</button><button class="btn mini" id="net-leave">離開</button></div>
+          <div id="net-members"></div>
+          <p class="note" id="net-note"></p>
+        </div>
+      </details>
+
+      <details><summary>設定（畫質・鏡頭・速度・音效）</summary>
         <div id="speedsec" class="sub-sec"><span class="lbl">速度（教學）</span>
           <div class="seg" id="seg-speed"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1" class="on">1×</button></div>
         </div>
@@ -447,10 +468,10 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
         </div>
       </details>
 
-      <details class="info"><summary>操作與規則</summary>
+      <details><summary>操作與規則</summary>
         <ul>
           <li><kbd>W A S D</kbd> / 方向鍵移動（3D 為相機方向，2D 為地圖方向）。</li>
-          <li><kbd>Space</kbd> 開始／暫停，<kbd>R</kbd> 重來，<kbd>N</kbd> 換隨機，<kbd>V</kbd> 切換視角，<kbd>P</kbd> AI 代打，<kbd>H</kbd> 側邊欄，<kbd>G</kbd> 放棄（繼續打模式）。</li>
+          <li><kbd>Space</kbd> 開始／暫停，<kbd>R</kbd> 重來，<kbd>N</kbd> 換一組，<kbd>V</kbd> 切換視角，<kbd>P</kbd> AI 代打，<kbd>H</kbd> 側邊欄，<kbd>G</kbd> 放棄（繼續打模式）。</li>
           <li>技能：<kbd>1</kbd>～<kbd>7</kbd> 或點畫面下方的技能列（按住可連續施放 GCD）。補師／D4 的讀條技能在讀條中移動會中斷（最後 0.5 秒可以滑步）；近戰的攻擊要站在 Boss 身邊。復活的目標：點左邊的隊伍列表或場上的角色（綠框＋腳下綠圈），沒選就救最近的倒地者；選中的人救得到時復活鍵會亮綠框，技能列上方會顯示目標與「誰在救、進度」。</li>
           <li>Boss 目標：<kbd>Tab</kbd> 依距離輪流選（<kbd>Shift</kbd>+<kbd>Tab</kbd> 反向）、或直接點 Boss，<kbd>Esc</kbd> 取消。腳下的紅色目標圈：前方箭頭是 Boss 的面向、兩側標記、背後缺口（對身位用）。攻擊會打選中的 Boss，沒選就打最近的。</li>
           <li>技能效果：衝刺會加速、防擊退會擋掉擊退（大怒震用了也不會暈眩）；減傷、無敵、團隊減傷只檢查使用時機（結算會列出死刑與大範圍攻擊有沒有覆蓋）。極限技量表全隊共用，每 50 秒一格。</li>
@@ -459,17 +480,17 @@ details ul { padding-left: 18px; margin: 6px 0 0; }
           <li>倒地後收到復活時，按 <kbd>F</kbd> 或畫面上的按鈕接受復活（起身後 5 秒無敵）。</li>
           <li>有人倒地時：「立即重來」任何人死亡就失敗；「繼續打」倒地的人可以被補師／D4 復活（AI 補師也會救人），真人玩家全部倒地或按「放棄」才結束。沒覺醒也會打到最後，結算標 ✗。單人預設立即重來，連線預設繼續打。</li>
           <li>音效要先點一下畫面或按任意鍵才會啟用（瀏覽器限制）；音量與靜音在「設定」裡調整。</li>
-          <li>「完整體驗」從 P1 開場一路打到 P3 結束（階段之間無縫銜接）；分階段練習與檢查點仍然可用。</li>
+          <li>「完整體驗」從 P1 開場一路打到 P4 結束（階段之間無縫銜接）；分階段練習與檢查點仍然可用。</li>
           <li>柔羽、火獄之楔、石牢的擊殺由時間軸自動處理（不依輸出）。</li>
           <li>傷害不致死，只有機制會致死。碰到場地邊緣會墜落死亡。</li>
           <li>左上角會顯示你的狀態，隊伍列表顯示隊友狀態（低氣壓層數、熱風、火獄之鎖、詛咒之炎、點名）與剩餘秒數。</li>
         </ul>
       </details>
-      <details class="info"><summary>資料來源與限制</summary>
+      <details><summary>資料來源與限制</summary>
         <p><b>站位與分工</b>：攻略「FF14 究極神兵絕境戰（絕神兵）」作者萌神神，v11，Patch 4.31。座標取自攻略圖（1.0 = 場地半徑，本程式以 20 yalm 換算），職位對應：戰=MT 騎=OT 白=H1 學=H2 龍=D1 忍=D2 詩=D3 召=D4。</p>
         <p><b>時間點</b>：以攻略 mm:ss 為準，毫秒級間隔參考第三方模擬資料（與攻略相差約 1~3 秒）。</p>
         <p><b>判定範圍是估計值</b>（攻略圖上的圓大小不是按比例畫的，我用攻略站位的安全邊界反推）：龍捲 6.5、羽毛雨 2.0、刺羽爆炸 5、邪輪旋風 8.4、環形第 2 段內徑 6.5、泡泡 4、光輝炎柱／地火噴發 8、俯衝線寬 18、十字火焰寬 10、灼熱咆哮 14、烈焰碎擊 4（需 ≥6 人）。請以實戰為準。</p>
-        <p><b>P1 0:14～0:34</b>：依你們的打法南北對調——MT 在北讓 Garuda 面向 A、人群站背後靠 C；東西方向不變。</p>
+        <p><b>P1 0:14～0:34</b>：依你們的打法南北對調——MT 在北讓迦樓羅面向 A、人群站背後靠 C；東西方向不變。</p>
         <p><b>灼熱咆哮</b>：攻略寫會擊退；非坦克吃不住傷害直接死亡（屍體被擊飛），坦克受傷並被擊退，撞到邊緣一樣會死。</p>
         <p><b>烈焰碎擊</b>：分攤後掛詛咒之炎，持續時間依人數（≥6 人 2 秒、5 人 4 秒、少於 5 人 30 秒致死）。</p>
         <p><b>P1 開場</b>：依你們的打法在東邊（B）開怪——把攻略 F02～F04（原本在北邊 A）整組轉 90°，補師開怪後去正中間；F05 之後照攻略。倒數 5 秒，出生位置：補師在南邊（C）、其餘人在東邊（B）。P2 開場仍是攻略的中心集合。</p>
@@ -541,14 +562,14 @@ const STATUS_DEF = {
 const PARTY_MIT = ['reprisal', 'pmit', 'troub', 'feint', 'addle', 'lbtank'];
 
 const ROLES = [
-  { slot: 0, key: 'MT', name: '主坦 MT', kind: 'tank', color: '#4f8dff' },
-  { slot: 1, key: 'OT', name: '副坦 OT', kind: 'tank', color: '#2f63d8' },
-  { slot: 2, key: 'H1', name: '補師 H1', kind: 'healer', color: '#49cf7a' },
-  { slot: 3, key: 'H2', name: '補師 H2', kind: 'healer', color: '#9be04c' },
-  { slot: 4, key: 'D1', name: '近戰 D1', kind: 'dps', color: '#ff6b5e' },
-  { slot: 5, key: 'D2', name: '近戰 D2', kind: 'dps', color: '#ff9150' },
-  { slot: 6, key: 'D3', name: '遠程 D3', kind: 'dps', color: '#ff5f9e' },
-  { slot: 7, key: 'D4', name: '法系 D4', kind: 'dps', color: '#b27bff' },
+  { slot: 0, key: 'MT', name: '主坦 MT', kind: 'tank', color: '#4f8dff', ink: '#0e1115' },
+  { slot: 1, key: 'OT', name: '副坦 OT', kind: 'tank', color: '#2f63d8', ink: '#ffffff' },
+  { slot: 2, key: 'H1', name: '補師 H1', kind: 'healer', color: '#49cf7a', ink: '#0e1115' },
+  { slot: 3, key: 'H2', name: '補師 H2', kind: 'healer', color: '#9be04c', ink: '#0e1115' },
+  { slot: 4, key: 'D1', name: '近戰 D1', kind: 'dps', color: '#ff6b5e', ink: '#0e1115' },
+  { slot: 5, key: 'D2', name: '近戰 D2', kind: 'dps', color: '#ff9150', ink: '#0e1115' },
+  { slot: 6, key: 'D3', name: '遠程 D3', kind: 'dps', color: '#ff5f9e', ink: '#0e1115' },
+  { slot: 7, key: 'D4', name: '法系 D4', kind: 'dps', color: '#b27bff', ink: '#0e1115' },
 ];
 const MT = 0, OT = 1, H1 = 2, H2 = 3, D1 = 4, D2 = 5, D3 = 6, D4 = 7;
 /** 仇恨順序：坦克倒地時 Boss 改打下一個活著的人。 */
@@ -1125,7 +1146,7 @@ const SKILLS = {
   mit: { name: '減傷', short: '減傷', cd: 90, self: 'mit', dur: 20, tip: '自身減傷 20 秒（死刑前開）' },
   inv: { name: '無敵', short: '無敵', cd: 240, self: 'invuln', dur: 10, tip: '無敵 10 秒（死刑前開）' },
   reprisal: { name: '雪仇', short: '雪仇', cd: 60, party: 'reprisal', dur: 10, tip: '團隊減傷 10 秒（大範圍攻擊前開）' },
-  pmit: { name: '群體減傷', short: '團減', cd: 120, party: 'pmit', dur: 15, tip: '團隊減傷 15 秒（大範圍攻擊前開）' },
+  pmit: { name: '群體減傷', short: '群減', cd: 120, party: 'pmit', dur: 15, tip: '團隊減傷 15 秒（大範圍攻擊前開）' },
   troub: { name: '團隊減傷', short: '團減', cd: 120, party: 'troub', dur: 15, tip: '團隊減傷 15 秒（大範圍攻擊前開）' },
   feint: { name: '牽制', short: '牽制', cd: 90, party: 'feint', dur: 10, tip: '團隊減傷 10 秒（大範圍攻擊前開）' },
   addle: { name: '昏亂', short: '昏亂', cd: 90, party: 'addle', dur: 10, tip: '團隊減傷 10 秒（大範圍攻擊前開）' },
@@ -1527,7 +1548,7 @@ const all = (p, ov) => { const a = ROLES.map(() => p.slice()); if (ov) for (cons
 const only = (slot, p) => { const a = Array(8).fill(null); a[slot] = p; return a; };
 const rot2 = (p, deg) => U.rotateXZ(p, deg);
 const openRot = (a) => a.map((p) => (p ? rot2(p, OPEN_ROT) : p));
-/** 0:14~0:34 依你們的打法南北對調（MT 在北、Garuda 面向 A、人群靠 C），東西不變。 */
+/** 0:14~0:34 依你們的打法南北對調（MT 在北、迦樓羅面向 A、人群靠 C），東西不變。 */
 const flipNS = (p) => [p[0], -p[1]];
 const flipAll = (a) => a.map((p) => (p ? flipNS(p) : p));
 /** 羽毛雨離開位置：以攻略位置為準，但自動與當次鎖定位置拉開距離。 */
@@ -1585,14 +1606,14 @@ function cloneTankBearings(b0, b1) {
 }
 
 function setup(S) {
-  const g = S.actor('garuda', 'Garuda', 0, -13.2, 0);
+  const g = S.actor('garuda', '迦樓羅', 0, -13.2, 0);
   S.s.garuda = g;
 }
 
 function build(S) {
   const R = S.roll, s = S.s, at = (t, fn) => S.at(t, fn);
   const g = s.garuda;
-  const mtc = () => S.mainTank();   // MT 倒地時 Garuda 改面向 OT（再來依仇恨順序）
+  const mtc = () => S.mainTank();   // MT 倒地時迦樓羅改面向 OT（再來依仇恨順序）
   const faceMT = () => { g.rot = Math.atan2(mtc().pos.x - g.pos.x, mtc().pos.z - g.pos.z); };
   s.gw = {}; s.rains = []; s.charges = 0; s.woken = false; s.plumes = []; s.shard = null; s.bubble = null; s.clones = [];
   const SONG = { intercept: 59, behind: 15 };
@@ -1601,8 +1622,8 @@ function build(S) {
   const slipstream = (t0, quiet) => S.hazard({
     t0, tRes: t0 + 2.49, kind: 'cone', label: 'Slipstream（螺旋氣流）', tankSafe: true, tankDmg: 60, quiet, buster: true,
     geom: () => { faceMT(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
-    castBy: ['Garuda', 'Slipstream', 2.2],
-    killMsg: '被 Slipstream（Garuda 正面扇形）擊中：非坦克不能站正面',
+    castBy: ['迦樓羅', 'Slipstream', 2.2],
+    killMsg: '被 Slipstream（迦樓羅正面扇形）擊中：非坦克不能站正面',
   });
 
   // 扇形的對象在讀條開始時就鎖定（讀條中 MT 倒地也不會轉向別人）
@@ -1610,7 +1631,7 @@ function build(S) {
     t0: tRes - 4.5, omen: tRes - 2.5, assistFrom: tRes - 4.5, tRes, kind: 'cone', label: 'Downburst（下行突風）', tankSafe: true, tankDmg: 45, buster: true,
     geom: () => { tg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     follow: (f) => { f.x = g.pos.x; f.z = g.pos.z; f.rot = Math.atan2(tg.pos.x - g.pos.x, tg.pos.z - g.pos.z); },
-    killMsg: '被 Downburst 扇形（Garuda→MT 方向）擊中',
+    killMsg: '被 Downburst 扇形（迦樓羅→MT 方向）擊中',
   }); };
 
   const song = (srcFn, slot0, tMark, tShow, tRes, spotKey, label) => {
@@ -1622,7 +1643,7 @@ function build(S) {
       fx = S.addFx({ kind: 'rect', x: src.pos.x, z: src.pos.z, w: K.SONG_HALF * 2, len: K.SONG_LEN, t0: tShow, assistFrom: tMark, t1: tRes, label, tint: 'line' });
       fx.follow = (f) => { const tg = S.chars[targetSlot]; f.x = src.pos.x; f.z = src.pos.z; f.rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z); };
     });
-    at(tShow, () => S.cast(src.look === 'garuda' ? 'Garuda' : src.name, 'Mistral Song', tShow, tRes - tShow));
+    at(tShow, () => S.cast(src.look === 'garuda' ? '迦樓羅' : src.name, 'Mistral Song', tShow, tRes - tShow));
     at(tRes, () => {
       const tg = S.chars[targetSlot];
       const rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z);
@@ -1655,12 +1676,12 @@ function build(S) {
       const spots = targets.map((x) => ({ x: S.chars[x].pos.x, z: S.chars[x].pos.z }));
       s.rains[idx] = spots;
       for (const p of spots) S.previews.push({ kind: 'circle', x: p.x, z: p.z, r: K.RAIN_R, t0: tSnap, t1: tCast, label: '羽毛雨' });
-      S.log('Garuda 上天：羽毛雨鎖定在此刻腳下，立刻離開', -1, true);
+      S.log('迦樓羅上天：羽毛雨鎖定在此刻腳下，立刻離開', -1, true);
     });
     let hit = [];
     at(tCast, () => {
       for (const p of s.rains[idx]) S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.RAIN_R, t0: tCast, t1: tEffect + 0.2, label: 'Feather Rain', tint: 'rain' });
-      S.cast('Garuda', 'Feather Rain（飛翎雨）', tCast, 0.7);
+      S.cast('迦樓羅', 'Feather Rain（飛翎雨）', tCast, 0.7);
     });
     at(tCast + 0.7, () => { hit = S.alive().filter((c) => s.rains[idx].some((p) => inCircle(c.pos, p, K.RAIN_R))); });
     at(tEffect + 0.2, () => { for (const c of hit) S.kill(c, '被 Feather Rain 羽毛雨命中（沒有離開鎖定位置）'); });
@@ -1686,7 +1707,7 @@ function build(S) {
     if (!awakening) return;
     s.charges++;
     if (source === 'bubble') st.bubbleCharge = (st.bubbleCharge || 0) + 1; else st.mesoCharge = (st.mesoCharge || 0) + 1;
-    if (s.charges >= K.CHARGES && !s.woken) { s.woken = true; S.log('Garuda 覺醒層數達 4：覺醒！'); }
+    if (s.charges >= K.CHARGES && !s.woken) { s.woken = true; S.log('迦樓羅覺醒層數達 4：覺醒！'); }
   };
 
   const friction = (slot, tCast, tRes) => {
@@ -1696,7 +1717,7 @@ function build(S) {
       S.mark(target.slot, 'friction', tCast, tRes);
       const fx = S.addFx({ kind: 'circle', x: target.pos.x, z: target.pos.z, r: K.FRIC_R, t0: tCast, t1: tRes, label: 'Friction（烈風刃）', tint: 'share' });
       fx.follow = (f) => { f.x = target.pos.x; f.z = target.pos.z; };
-      S.cast('Garuda', 'Friction（烈風刃）', tCast, 1.7);
+      S.cast('迦樓羅', 'Friction（烈風刃）', tCast, 1.7);
     });
     at(tRes, () => {
       for (const c of S.alive()) if (inCircle(c.pos, target.pos, K.FRIC_R)) { S.damage(c, 15, 'Friction'); addThermal(c); }
@@ -1705,13 +1726,13 @@ function build(S) {
 
   const eye = (t0, tRes) => S.hazard({
     t0, tRes, kind: 'ring', label: 'Eye of the Storm（台風眼）', tankSafe: true, tankDmg: 35, quiet: true,
-    geom: { x: 0, z: 0, inner: K.EYE_IN, r: K.EYE_OUT }, castBy: ['Garuda', 'Eye of the Storm', 2.7],
+    geom: { x: 0, z: 0, inner: K.EYE_IN, r: K.EYE_OUT }, castBy: ['迦樓羅', 'Eye of the Storm', 2.7],
     killMsg: '被 Eye of the Storm 外環（距離中心 12 以上）擊中',
   });
   const wheel = (t0, tRes) => S.hazard({
     t0, tRes, kind: 'circle', label: 'Wicked Wheel（邪輪旋風）',
-    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['Garuda', 'Wicked Wheel', 2.7],
-    killMsg: '被 Wicked Wheel（Garuda 腳下半徑 8.4）擊中',
+    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['迦樓羅', 'Wicked Wheel', 2.7],
+    killMsg: '被 Wicked Wheel（迦樓羅腳下半徑 8.4）擊中',
   });
 
   const spawnPlumes = (spots) => {
@@ -1761,7 +1782,7 @@ function build(S) {
     t0: 38.21, tRes: 41.19, kind: 'circle', label: '刺羽爆炸（Gigastorm）', castBy: ['刺羽', 'Gigastorm', 2.7],
     geom: { x: BUBBLE_AT.x, z: BUBBLE_AT.z, r: K.GIGA_R }, killMsg: '被刺羽爆炸（半徑 5）擊中',
   });
-  at(38.3, () => { S.cast('Garuda', 'Mistral Shriek（寒風之嘯）', 38.3, 2.7); S.expect('raid', 41.28); });
+  at(38.3, () => { S.cast('迦樓羅', 'Mistral Shriek（寒風之嘯）', 38.3, 2.7); S.expect('raid', 41.28); });
   at(41.28, () => S.raidwide('Mistral Shriek', 40));
 
   // 高氣壓圈 + 烈風刃 ×2
@@ -1777,7 +1798,7 @@ function build(S) {
   // 羽毛雨 ② + 大氣爆發
   warp(68.81, 70.37, 70.95, 70.96, 73.09, { x: 0, z: -0.6 });
   featherRain(1, 68.90, 70.42, 71.40);
-  at(73.18, () => { S.cast('Garuda', 'Aerial Blast（大氣爆發）', 73.18, 2.7); S.expect('raid', 76.17); });
+  at(73.18, () => { S.cast('迦樓羅', 'Aerial Blast（大氣爆發）', 73.18, 2.7); S.expect('raid', 76.17); });
   at(76.17, () => S.raidwide('Aerial Blast', 50));
 
   // 分身登場：羽毛雨 ③、寒風之歌 ×2、台風眼 + 邪輪旋風
@@ -1857,20 +1878,20 @@ function build(S) {
   slipstream(138.6, false);
   S.hazard({
     t0: 146.6, tRes: 150.5, snap: 149.3, kind: 'circle', label: 'Wicked Wheel（覺醒）第 1 段',
-    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['Garuda', 'Wicked Wheel（覺醒）', 2.7],
+    geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['迦樓羅', 'Wicked Wheel（覺醒）', 2.7],
     killMsg: '被覺醒邪輪旋風第 1 段（圓形）擊中',
   });
   S.hazard({
     t0: 149.3, omen: 151.55, assistFrom: 149.3, tRes: 151.6, kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）',
     geom: () => ({ x: g.pos.x, z: g.pos.z, inner: K.WHEEL_IN2, r: 45 }),
-    killMsg: '被覺醒邪輪旋風第 2 段（環形）擊中：要貼近 Garuda（6.5 以內）',
+    killMsg: '被覺醒邪輪旋風第 2 段（環形）擊中：要貼近迦樓羅（6.5 以內）',
   });
   let shareTg = null;
   S.hazard({
     t0: 152.1, omen: 152.1, tRes: 154.6, kind: 'cone', label: 'Downburst（覺醒）8 人分攤', tint: 'share', noKill: true,
     geom: () => { shareTg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     follow: (f) => { f.x = g.pos.x; f.z = g.pos.z; f.rot = Math.atan2(shareTg.pos.x - g.pos.x, shareTg.pos.z - g.pos.z); },
-    castBy: ['Garuda', 'Downburst（覺醒）', 2.5],
+    castBy: ['迦樓羅', 'Downburst（覺醒）', 2.5],
     onResolve: (inside) => {
       const n = inside.length;
       for (const c of S.alive()) {
@@ -1885,12 +1906,12 @@ function build(S) {
   slipstream(158.6, false);
   at(163.5, () => {
     s.shard = S.actor('shard', '突破極限碎片', g.pos.x, g.pos.z, 0);
-    S.despawn(g); S.log('擊殺 Garuda：掉落突破極限碎片（D2 拾起）');
+    S.despawn(g); S.log('擊殺迦樓羅：掉落突破極限碎片（D2 拾起）');
   });
   at(K.END, () => {
     const m2 = S.chars[D2];
     if (s.shard && m2.alive && dist(m2.pos, s.shard.pos) <= 2.5) m2.stats.shard = 1;
-    S.finishWith(s.woken, `Garuda 沒有覺醒（充能 ${s.charges}/${K.CHARGES}）：淨化不足`);
+    S.finishWith(s.woken, `迦樓羅沒有覺醒（充能 ${s.charges}/${K.CHARGES}）：淨化不足`);
   });
 
   // ---------------------------------------------------------------- 走位（攻略畫面）
@@ -1902,49 +1923,49 @@ function build(S) {
     H: '開怪前：站南邊（C 點附近），開怪後再去正中間（1 號位）。',
     D: '開怪前：到東邊（B 點）集合，等 MT 開怪。',
   }, null, { preview: false });
-  MV(0.0, 'open', '開怪：Garuda 拉到東邊', () => {
+  MV(0.0, 'open', '開怪：迦樓羅拉到東邊', () => {
     const a = openRot(fp('P1-F02'));
     a[H1] = [-0.5, 0]; a[H2] = [0.5, 0];
     return a;
   }, {
-    MT: '在東邊（B）開怪，把 Garuda 拉到 B 邊緣、臉朝外（東），開減傷吃第一次 Slipstream。',
-    OT: '站在 Garuda 背後（西側）約 (5,0)，不要進她的正面扇形。',
+    MT: '在東邊（B）開怪，把迦樓羅拉到 B 邊緣、臉朝外（東），開減傷吃第一次 Slipstream。',
+    OT: '站在迦樓羅背後（西側）約 (5,0)，不要進她的正面扇形。',
     H: '去正中間（1 號位）集合。寒風之歌可能點到你，留在原地即可。',
-    D: '站在 Garuda 背後（西側）約 (5,0)，不要進她的正面扇形。',
+    D: '站在迦樓羅背後（西側）約 (5,0)，不要進她的正面扇形。',
   }, 'P1-F02 轉 90°');
-  MV(6.0, 'songMT', 'MT 穿過 Garuda 擋歌', () => only(MT, rot2([0, -12.6], OPEN_ROT)), {
-    MT: '穿過 Garuda 站到她正前方最近處約 (12.6,0)：寒風之歌的直線第一個必須是你，龍捲會生在你腳下。',
-    def: '留在原位。寒風之歌會從 Garuda 穿過 MT 打向被點名的補師（在正中間），你站在直線上 MT 後方會被波及一點傷害。',
+  MV(6.0, 'songMT', 'MT 穿過迦樓羅擋歌', () => only(MT, rot2([0, -12.6], OPEN_ROT)), {
+    MT: '穿過迦樓羅站到她正前方最近處約 (12.6,0)：寒風之歌的直線第一個必須是你，龍捲會生在你腳下。',
+    def: '留在原位。寒風之歌會從迦樓羅穿過 MT 打向被點名的補師（在正中間），你站在直線上 MT 後方會被波及一點傷害。',
   }, 'P1-F03 轉 90°');
-  MV(13.0, 'pull1', 'MT 拉 Garuda 到中心、面向 A', () => { const a = openRot(fp('P1-F04')); a[MT] = [0, -3.6]; return a; }, {
-    MT: '把 Garuda 拉到中心，你站她北側 (0,-3.6)，讓她面向 A。',
-    def: '離開龍捲（半徑 6.5，在 (12.6,0)）：站 (5,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到 Garuda 背後（南、靠 C）。',
+  MV(13.0, 'pull1', 'MT 拉迦樓羅到中心、面向 A', () => { const a = openRot(fp('P1-F04')); a[MT] = [0, -3.6]; return a; }, {
+    MT: '把迦樓羅拉到中心，你站她北側 (0,-3.6)，讓她面向 A。',
+    def: '離開龍捲（半徑 6.5，在 (12.6,0)）：站 (5,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到迦樓羅背後（南、靠 C）。',
   }, 'P1-F04 轉 90°');
   MV(18.0, 'spiny', '刺羽與柔羽出現', () => flipAll(fp('P1-F05')), {
-    MT: '站 Garuda 正前方（北）(0,-3.6)，讓她面向 A。',
+    MT: '站迦樓羅正前方（北）(0,-3.6)，讓她面向 A。',
     OT: '第一時間搶刺羽仇恨，站西側約 (-7,0) 把它拉住。',
-    def: '站 Garuda 背後（南、靠 C）。柔羽（紫）會連線 D1/D2/D3/D4 並自動集中過來，之後用 AOE 打掉（本練習器自動處理）。',
+    def: '站迦樓羅背後（南、靠 C）。柔羽（紫）會連線 D1/D2/D3/D4 並自動集中過來，之後用 AOE 打掉（本練習器自動處理）。',
   }, 'P1-F05 南北對調');
   MV(20.8, 'slipOut', 'MT 離開螺旋氣流', () => only(MT, [6.8, -3.6]), {
-    MT: 'Garuda 讀條螺旋氣流：往東側走出扇形（讀條 2.5 秒）。',
+    MT: '迦樓羅讀條螺旋氣流：往東側走出扇形（讀條 2.5 秒）。',
     def: '原地不動。',
   }, 'P1-F05 南北對調');
   MV(23.2, 'slipBack', 'MT 回正面、OT 拉刺羽回中場', () => flipAll(fp('P1-F06')), {
-    MT: '螺旋氣流結束後立刻回到 Garuda 正面（北）(0,-3.6)。',
+    MT: '螺旋氣流結束後立刻回到迦樓羅正面（北）(0,-3.6)。',
     OT: '把刺羽拉回中場約 (0.6,2)。刺羽每次攻擊你會 +1 層低氣壓。',
-    def: '原地（Garuda 背後），準備吃下行突風（MT 承受）。',
+    def: '原地（迦樓羅背後），準備吃下行突風（MT 承受）。',
   }, 'P1-F06 南北對調');
   const leave = (idx, id, ov) => (S2) => {
     const a = fp(id, ov), sp = S2.s.rains[idx] || [];
     return a.map((p) => (p ? repel(p, sp, K.RAIN_R + 0.9) : p));
   };
   MV(34.15, 'leave1', '羽毛雨 ①：離開 1 號位', leave(0, 'P1-F07'), {
-    MT: 'Garuda 上天的瞬間，場上 6 人腳下會被標羽毛雨：往南走到 (0,7)。',
+    MT: '迦樓羅上天的瞬間，場上 6 人腳下會被標羽毛雨：往南走到 (0,7)。',
     OT: '往西走到 (-9,0)，拉著刺羽（不要打死它）。',
     def: '往東離開 1 號位到約 (5,-2)，羽毛雨只有小範圍，走開 5 以上就安全。',
   }, 'P1-F07');
   MV(36.9, 'south1', '集合南側、躲刺羽爆炸', () => fp('P1-F09'), {
-    MT: 'Garuda 回來：站她正面 (0,3)。',
+    MT: '迦樓羅回來：站她正面 (0,3)。',
     OT: '拉刺羽在西側 (-4.6,-0.6) 處被打死；你站 (2.3,-4.4)。',
     def: '集合到南側 (1,3.6)：刺羽死亡處會爆炸（半徑 5），要離它 5 以上。',
   }, 'P1-F09');
@@ -1973,17 +1994,17 @@ function build(S) {
     D2: '進高氣壓圈停留 1.4 秒：2 層 → 充能 +1。',
     def: '留在南側。',
   }, 'P1-F14');
-  MV(63.8, 'stack3', '全員 1 號位集中', () => all([0, 2.0]), { def: '全員回中心 1 號位集合（Garuda 即將上天）。' }, 'P1-F14', { spread: true });
+  MV(63.8, 'stack3', '全員 1 號位集中', () => all([0, 2.0]), { def: '全員回中心 1 號位集合（迦樓羅即將上天）。' }, 'P1-F14', { spread: true });
   MV(69.05, 'leave2', '羽毛雨 ②：往東離開', leave(1, 'P1-F15'), {
-    def: 'Garuda 上天的瞬間按圖往東散開（約 x=4~9），離開 1 號位 5 以上。',
+    def: '迦樓羅上天的瞬間按圖往東散開（約 x=4~9），離開 1 號位 5 以上。',
   }, 'P1-F15');
   MV(72.4, 'stack4', '集中、大氣爆發', () => all([0, 2.0]), { def: '回 1 號位集合，準備大氣爆發（全體攻擊）。' }, 'P1-F16', { spread: true });
   MV(90.05, 'leave3', '分身羽毛雨：離開', leave(2, 'P1-F17'), {
-    MT: '把 Garuda 往東北（A、B 之間）拉。',
+    MT: '把迦樓羅往東北（A、B 之間）拉。',
     def: '分身上天瞬間按圖往東側散開，離開 1 號位。',
   }, 'P1-F17');
   MV(92.3, 'apart', '分身登場、點名出現', () => fp('P1-F18'), {
-    MT: '移動到 Garuda 背後（東北邊緣）。',
+    MT: '移動到迦樓羅背後（東北邊緣）。',
     OT: '準備擋歌，先往東北靠近。',
     def: 'H1/H2/D3/D4 回中心 1 號位集合；D1/D2 稍後也進來。',
   }, 'P1-F18');
@@ -2024,18 +2045,18 @@ function build(S) {
     return out;
   }, {
     def: '分身上天瞬間，往「遠離兩顆龍捲」的方向散開（約 6~9，圖示不唯一）；坦克腳下會生成大龍卷風（半徑 6.5）。',
-    T: '沿外圈繞開中心走（不要穿過人群原本的位置），MT 去 Garuda 旁、OT 跟人群。',
+    T: '沿外圈繞開中心走（不要穿過人群原本的位置），MT 去迦樓羅旁、OT 跟人群。',
   }, 'P1-F22');
   MV(103.3, 'leave4b', '坦克就位', (S2) => { const { fin } = leave4Plan(S2); const a = Array(8).fill(null); a[MT] = fin[MT]; a[OT] = fin[OT]; return a; }, {
-    T: '繞到定位：MT 站 Garuda 旁（東北），OT 與人群會合。', def: '留在原位。',
+    T: '繞到定位：MT 站迦樓羅旁（東北），OT 與人群會合。', def: '留在原位。',
   }, 'P1-F22', { preview: false });
-  MV(108.0, 'pull2', 'MT 把 Garuda 拉回 1 號位', () => fp('P1-F24'), {
-    MT: '把 Garuda 拉到 1 號位，就近面向 B 或 D（東/西），你站在她面前。',
-    def: '除 MT 外全員集中在 Garuda 背後（西側）。柔羽會自動集中，用 AOE 打掉。',
+  MV(108.0, 'pull2', 'MT 把迦樓羅拉回 1 號位', () => fp('P1-F24'), {
+    MT: '把迦樓羅拉到 1 號位，就近面向 B 或 D（東/西），你站在她面前。',
+    def: '除 MT 外全員集中在迦樓羅背後（西側）。柔羽會自動集中，用 AOE 打掉。',
   }, 'P1-F24');
   MV(118.9, 'mtBehind', 'MT 繞到背後躲螺旋氣流', () => fp('P1-F26'), {
-    MT: '螺旋氣流讀條：移動到 Garuda 背後（西側）躲開。',
-    def: '全員在 Garuda 背後集合，等待中高壓連線。',
+    MT: '螺旋氣流讀條：移動到迦樓羅背後（西側）躲開。',
+    def: '全員在迦樓羅背後集合，等待中高壓連線。',
   }, 'P1-F26');
   for (let t = 119.7; t < 123.95; t += 0.3) {
     MV(Math.round(t * 100) / 100, 'meso', '中高壓擋線', (S2) => {
@@ -2054,39 +2075,39 @@ function build(S) {
     }, {
       MT: '等螺旋氣流結束，站到東側連線上（約離東側分身 14）擋線；你有 2 層低氣壓 → 第 4 次充能。',
       D3: '站到西側連線上（約離西側分身 8.6）擋線；你有 1 層低氣壓，只消除不充能。',
-      def: '留在 Garuda 背後的人群，離擋線者 3 以上。',
+      def: '留在迦樓羅背後的人群，離擋線者 3 以上。',
     }, 'P1-F28', { jitter: false, preview: false });
   }
   MV(126.9, 'leave5', '分身羽毛雨：離開', leave(4, 'P1-F31'), {
-    MT: '把 Garuda 往東拉到 (6.3,0)，你站她東側 (10.8,0)。',
+    MT: '把迦樓羅往東拉到 (6.3,0)，你站她東側 (10.8,0)。',
     def: '分身上天瞬間按圖小幅散開（約 3~4）：不要留在原位。',
   }, 'P1-F31');
   MV(138.7, 'mtBehind2', 'MT 繞背躲螺旋氣流', () => only(MT, [3.0, -0.4]), {
-    MT: '螺旋氣流讀條：繞到 Garuda 背後（西側）。', def: '留在原位。',
+    MT: '螺旋氣流讀條：繞到迦樓羅背後（西側）。', def: '留在原位。',
   }, 'P1-F32');
   MV(146.5, 'wheelWait', '覺醒邪輪旋風：先在外面', () => fp('P1-F33'), {
-    def: '邪輪旋風（覺醒）讀條：第 1 段是 Garuda 腳下圓形（半徑 8.4），先站在圈外。',
+    def: '邪輪旋風（覺醒）讀條：第 1 段是迦樓羅腳下圓形（半徑 8.4），先站在圈外。',
   }, 'P1-F33');
-  MV(149.4, 'wheelIn', '圈消失後立刻貼近 Garuda', () => fp('P1-F34'), {
-    def: '第 1 段圈消失的瞬間立刻跑向 Garuda（6.5 以內）：第 2 段是無預警的環形範圍。',
+  MV(149.4, 'wheelIn', '圈消失後立刻貼近迦樓羅', () => fp('P1-F34'), {
+    def: '第 1 段圈消失的瞬間立刻跑向迦樓羅（6.5 以內）：第 2 段是無預警的環形範圍。',
   }, 'P1-F34');
-  MV(151.0, 'wheelIn2', '待在 Garuda 身邊', () => fp('P1-F35'), { def: '待在 Garuda 6.5 以內，等第 2 段結束。' }, 'P1-F35');
+  MV(151.0, 'wheelIn2', '待在迦樓羅身邊', () => fp('P1-F35'), { def: '待在迦樓羅 6.5 以內，等第 2 段結束。' }, 'P1-F35');
   MV(152.3, 'share', '覺醒下行突風：8 人分攤', () => {
     const a = all([10.8, 0]);
     a[MT] = [10.8, -0.4]; a[OT] = [9.0, 0.4]; a[H1] = [9.4, -1.6]; a[H2] = [9.8, 1.4]; a[D1] = [11.6, -2.0]; a[D2] = [11.8, 1.6]; a[D3] = [12.6, 0]; a[D4] = [13.0, -1.2];
     return a;
   }, {
-    MT: '站 Garuda 東側前方 (10.8,0)，全員要站進她的正面扇形一起分攤（8 人，各約 30000）。',
-    def: '站進 Garuda 正面扇形（跟 MT 站一起）分攤。少於 8 人分攤會很痛，少於 4 人會死。',
+    MT: '站迦樓羅東側前方 (10.8,0)，全員要站進她的正面扇形一起分攤（8 人，各約 30000）。',
+    def: '站進迦樓羅正面扇形（跟 MT 站一起）分攤。少於 8 人分攤會很痛，少於 4 人會死。',
   }, 'P1-F36');
-  MV(154.8, 'mtThrough', 'MT 穿過 Garuda', () => only(MT, [-3.0, -0.4]), {
-    MT: '分攤後穿過 Garuda 到西側，讓人群（東側）在她背後。', def: '留在原位（Garuda 背後）。',
+  MV(154.8, 'mtThrough', 'MT 穿過迦樓羅', () => only(MT, [-3.0, -0.4]), {
+    MT: '分攤後穿過迦樓羅到西側，讓人群（東側）在她背後。', def: '留在原位（迦樓羅背後）。',
   }, 'P1-F36');
   MV(158.7, 'mtBehind3', 'MT 繞背躲螺旋氣流', () => only(MT, [9.0, -0.4]), {
-    MT: '螺旋氣流讀條：繞到 Garuda 背後（東側）。', def: '留在 Garuda 背後（東側）。',
+    MT: '螺旋氣流讀條：繞到迦樓羅背後（東側）。', def: '留在迦樓羅背後（東側）。',
   }, 'P1-F37');
   MV(164.0, 'shard', 'D2 撿碎片', () => (S.s.shard ? only(D2, [S.s.shard.pos.x, S.s.shard.pos.z]) : Array(8).fill(null)), {
-    D2: 'Garuda 被擊殺後掉落突破極限碎片：D2 去拾起（P4 過渡用）。', def: '原地。',
+    D2: '迦樓羅被擊殺後掉落突破極限碎片：D2 去拾起（P4 過渡用）。', def: '原地。',
   }, 'P1-F37', { preview: false });
 }
 
@@ -2129,7 +2150,7 @@ function objectives(S, slot) {
   }
   if (k === D2) out.push({ ok: !!st.shard, text: '拾起突破極限碎片' });
   out.push({ ok: !st.shareMiss, text: '覺醒下行突風：站進扇形分攤' });
-  out.push({ ok: !!s.woken, text: `Garuda 覺醒（充能 ${s.charges || 0}/${K.CHARGES}）` });
+  out.push({ ok: !!s.woken, text: `迦樓羅覺醒（充能 ${s.charges || 0}/${K.CHARGES}）` });
   return out;
 }
 
@@ -2145,42 +2166,42 @@ const CHECKPOINTS = [
 ];
 
 const CUES = [
-  [0, '開怪：MT 在東邊（B）把 Garuda 拉到 B 邊緣、臉朝外；補師去正中間'],
+  [0, '開怪：MT 在東邊（B）把迦樓羅拉到 B 邊緣、臉朝外；補師去正中間'],
   [5.2, '寒風之歌點名補師：直線，MT 要站在線上最前方'],
   [5.3, '螺旋氣流：正面扇形，只有坦克能吃（MT 開減傷）'],
   [10.3, '寒風之歌判定 → MT 腳下生成大龍卷風（連續 3 輪）'],
-  [13.4, '大龍卷風：整隊貼邊離開，MT 把 Garuda 拉到中心'],
+  [13.4, '大龍卷風：整隊貼邊離開，MT 把迦樓羅拉到中心'],
   [20.3, '刺羽 ×1（OT 拉）與柔羽 ×4（連線 D1/D2/D3/D4）出現'],
   [20.6, '螺旋氣流：MT 離開正面，結束後回正面'],
   [26.6, '下行突風：正面扇形，MT 承受'],
-  [33.9, 'Garuda 上天瞬間，6 人腳下標羽毛雨 → 立刻離開 1 號位'],
+  [33.9, '迦樓羅上天瞬間，6 人腳下標羽毛雨 → 立刻離開 1 號位'],
   [38.2, '刺羽死亡處爆炸（半徑 5）＋寒風之嘯全體攻擊'],
   [43.5, '高氣壓圈出現：OT 帶 2 層低氣壓進去充能'],
   [48.7, '烈風刃 ①：集合吃，OT 先離開'],
   [52.0, 'H1/H2/D3/D4 進圈消除 1 層（不充能）'],
   [54.8, '烈風刃 ②：全員集合，MT/D1/D2 疊到 2 層'],
   [59.0, 'D1 先進圈、D2 後進，各充能 +1'],
-  [68.9, '羽毛雨 ②：Garuda 上天瞬間離開'],
+  [68.9, '羽毛雨 ②：迦樓羅上天瞬間離開'],
   [73.2, '大氣爆發：全體攻擊'],
   [89.9, '分身上天 → 羽毛雨（4 人）立刻離開'],
   [94.0, '分身寒風之歌點名 2 名非坦克：MT/OT 依方位擋線'],
-  [96.6, '台風眼（外環 12+）＋邪輪旋風（Garuda 腳下）：人群在中心'],
+  [96.6, '台風眼（外環 12+）＋邪輪旋風（迦樓羅腳下）：人群在中心'],
   [101.3, '分身羽毛雨（4 人）→ 離開 1 號位'],
-  [110.8, '第二批柔羽：MT 把 Garuda 拉到中心，人群在她背後'],
+  [110.8, '第二批柔羽：MT 把迦樓羅拉到中心，人群在她背後'],
   [118.8, '螺旋氣流：MT 繞背'],
   [119.6, '中高壓連線：MT 擋東側、D3 擋西側（需有低氣壓）'],
   [124.7, '下行突風＋中高壓判定：MT 的 2 層是第 4 次充能 → 覺醒'],
   [126.7, '分身羽毛雨（4 人）→ 小幅散開'],
   [138.6, '螺旋氣流：MT 繞背'],
-  [146.6, '覺醒邪輪旋風：圈消失立刻貼近 Garuda 躲環形'],
-  [152.1, '覺醒下行突風：8 人站進扇形分攤；之後 MT 穿過 Garuda'],
+  [146.6, '覺醒邪輪旋風：圈消失立刻貼近迦樓羅躲環形'],
+  [152.1, '覺醒下行突風：8 人站進扇形分攤；之後 MT 穿過迦樓羅'],
   [158.6, '螺旋氣流：MT 繞背'],
-  [163.5, '擊殺 Garuda：D2 拾起突破極限碎片'],
+  [163.5, '擊殺迦樓羅：D2 拾起突破極限碎片'],
 ];
 
 const ROLE_DESC = [
-  '開怪前站東邊（B）；0:00 開怪，把 Garuda 拉到 B（東）邊緣、臉朝外，吃第一次螺旋氣流與寒風之歌（站在線最前方，龍捲生在你腳下）。之後負責拉 Garuda 位置、躲螺旋氣流、承受下行突風。分身階段依分身方位擋一條歌；中高壓連線你擋東側（你有 2 層低氣壓，是第 4 次充能）。',
-  '開怪前站東邊（B）集合，開怪後站 Garuda 背後。搶刺羽仇恨並把它拉到西側打死；你有 2 層低氣壓，高氣壓圈出現後第一個進去（第 1 次充能）。分身階段依方位擋另一條寒風之歌。',
+  '開怪前站東邊（B）；0:00 開怪，把迦樓羅拉到 B（東）邊緣、臉朝外，吃第一次螺旋氣流與寒風之歌（站在線最前方，龍捲生在你腳下）。之後負責拉迦樓羅位置、躲螺旋氣流、承受下行突風。分身階段依分身方位擋一條歌；中高壓連線你擋東側（你有 2 層低氣壓，是第 4 次充能）。',
+  '開怪前站東邊（B）集合，開怪後站迦樓羅背後。搶刺羽仇恨並把它拉到西側打死；你有 2 層低氣壓，高氣壓圈出現後第一個進去（第 1 次充能）。分身階段依方位擋另一條寒風之歌。',
   '開怪前站南邊（C），開怪後去正中間（1 號位）集合；之後跟隊伍站位、躲羽毛雨；第一次烈風刃後進高氣壓圈消除 1 層（不充能）。開場可能被點寒風之歌。',
   '開怪前站南邊（C），開怪後去正中間（1 號位）集合；之後跟隊伍站位、躲羽毛雨；第一次烈風刃後進高氣壓圈消除 1 層（不充能）。開場可能被點寒風之歌。',
   '開怪前東邊（B）集合。兩次烈風刃都吃（2 層），第 59 秒左右第一個進高氣壓圈消除（第 2 次充能）。柔羽會連線你。',
@@ -3626,7 +3647,7 @@ function build(S) {
   at(tb(27), () => { ult.targetable = false; s.faceTank = false; });
   at(tb(29), () => {
     const g = atBearing(R.pg, 5.5), i = atBearing(R.pi, 20.2), ti = atBearing(R.pt, 19.7), u = atBearing(R.pu, 20.6);
-    s.garuda = S.actor('garuda', 'Garuda', g.x, g.z, 0); s.garuda.targetable = false;
+    s.garuda = S.actor('garuda', '迦樓羅', g.x, g.z, 0); s.garuda.targetable = false;
     s.ifrit = S.actor('ifrit', '伊弗利特', i.x, i.z, 0); s.ifrit.targetable = false;
     s.titan = S.actor('titan', '泰坦', ti.x, ti.z, 0); s.titan.targetable = false;
     ult.pos.x = u.x; ult.pos.z = u.z;
@@ -3635,7 +3656,7 @@ function build(S) {
   });
   const plan = () => s.plan || (s.plan = predationPlan(S));
   // 迦樓羅：邪輪旋風（覺醒）第 1 段圓形、第 2 段大環形（無預警）
-  S.hazard({ t0: tb(34), tRes: tb(38), snap: tb(37), kind: 'circle', label: '邪輪旋風（覺醒）第 1 段', castBy: ['Garuda', '邪輪旋風（覺醒）', 3.0],
+  S.hazard({ t0: tb(34), tRes: tb(38), snap: tb(37), kind: 'circle', label: '邪輪旋風（覺醒）第 1 段', castBy: ['迦樓羅', '邪輪旋風（覺醒）', 3.0],
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, r: K.WHEEL_R }), killMsg: '被邪輪旋風第 1 段（迦樓羅腳下）擊中' });
   S.hazard({ t0: tb(38), omen: tb(39.85), assistFrom: tb(38), tRes: tb(40), kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）',
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, inner: K.WHEEL_IN2, r: K.WHEEL_OUT2 }), killMsg: '被邪輪旋風第 2 段（環形）擊中：要站在離迦樓羅很遠的場邊' });
@@ -3679,7 +3700,7 @@ function build(S) {
       S.sound('eagle');
       S.log(`${who}上天：飛翎雨鎖定在此刻腳下，立刻離開`, -1, true);
     });
-    at(tCast, () => S.cast('Garuda', '飛翎雨', tCast, tHit - tCast));
+    at(tCast, () => S.cast('迦樓羅', '飛翎雨', tCast, tHit - tCast));
     at(tHit, () => { for (const c of S.alive()) if (spots.some((p) => inCircle(c.pos, p, K.RAIN_R))) S.kill(c, '被飛翎雨命中（沒有離開鎖定位置）'); });
   };
   at(tb(43), () => { if (s.garuda) show(s.garuda, false); });
@@ -3760,14 +3781,14 @@ function build(S) {
   at(tb(85.5), () => { S.despawn(s.titan); s.titan = null; });
   // 迦樓羅＋2 隻分身；第二次吸附以太炸彈（MT），OT 挑釁接主仇
   at(tb(81), () => {
-    s.garuda = S.actor('garuda', 'Garuda', 0, 0, 0); s.garuda.targetable = false;
+    s.garuda = S.actor('garuda', '迦樓羅', 0, 0, 0); s.garuda.targetable = false;
     s.clones = [-15.7, 15.7].map((x, k) => { const a = S.actor('sister', k ? 'Chirada' : 'Suparna', x, 0, 0); a.tint = k ? '#e0b25a' : '#56d0d0'; a.targetable = false; face(a, { x: 0, z: 0 }); return a; });
   });
   sticky(tb(81.4), tb(82), tb(92));
   at(tb(82.3), () => { s.tank = OT; S.log('OT 挑釁接主仇（MT 退避，變第 2 仇恨）'); });
   S.hazard({ t0: tb(86), tRes: tb(88.7), kind: 'circle', label: '邪輪旋風（分身）', castBy: ['Suparna', '邪輪旋風', 2.7], geom: () => ({ x: s.clones[0].pos.x, z: s.clones[0].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
   S.hazard({ t0: tb(86), tRes: tb(88.7), kind: 'circle', label: '邪輪旋風（分身）', geom: () => ({ x: s.clones[1].pos.x, z: s.clones[1].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
-  at(tb(86), () => { S.cast('Garuda', '寒風之嘯', tb(86), 2.0); S.expect('raid', tb(88)); });
+  at(tb(86), () => { S.cast('迦樓羅', '寒風之嘯', tb(86), 2.0); S.expect('raid', tb(88)); });
   at(tb(88), () => raid('寒風之嘯', 40, 0.9));
   at(tb(89), () => s.clones.forEach((a) => show(a, false)));
   featherRain(tb(90), tb(90.4), tb(91), '分身');
@@ -3810,7 +3831,7 @@ function build(S) {
       S.tethers.push(th); s.meso[key] = th; s.mesoBy[key] = th.by;
       const fx = S.addFx({ kind: 'circle', r: K.MESO_R, t0, t1: tRes, label: 'Mesohigh（中高壓）', tint: 'meso', harmless: true });
       fx.follow = (f) => { const e = th.end(); if (e) { f.x = e.pos.x; f.z = e.pos.z; f.hidden = false; } else f.hidden = true; };
-      S.cast('Garuda', '中高壓', t0, 1.0);
+      S.cast('迦樓羅', '中高壓', t0, 1.0);
       S.log(`中高壓連線：${holder.key}${th.by !== null && th.by !== holder.slot ? `（${ROLES[th.by].key} 用 P1 遺留的低氣壓擋線）` : ''}`, -1, true);
     });
     at(tRes, () => {
@@ -3900,7 +3921,7 @@ function build(S) {
   at(tb(104.5), () => show(ult, false));
   at(tb(105), () => {
     show(ult, true); ult.pos.x = 0; ult.pos.z = -10.4; ult.rot = 0; ult.goal = null;
-    s.garuda = S.actor('garuda', 'Garuda', 0, 19.6, 0); s.garuda.targetable = false;
+    s.garuda = S.actor('garuda', '迦樓羅', 0, 19.6, 0); s.garuda.targetable = false;
     s.ifrit = S.actor('ifrit', '伊弗利特', -14.8 * mx, 13.8, 0); s.ifrit.targetable = false;
     s.titan = S.actor('titan', '泰坦', 14 * mx, 13.8, 0); s.titan.targetable = false;
     for (const a of [s.garuda, s.ifrit, s.titan]) face(a, { x: 0, z: 0 });
@@ -3919,7 +3940,7 @@ function build(S) {
   };
   weight(tb(108), tb(111)); weight(tb(111), tb(114)); weight(tb(114), tb(117));
   crush(tb(108), tb(113), AN.crush, [MT, OT, H1, H2, D1, D2, D3, D4]);
-  eye(tb(111), tb(114), 'Garuda');
+  eye(tb(111), tb(114), '迦樓羅');
   meso('m1', tb(111), tb(117), AN.meso[0], [D4, H2, H1, D3, D1, D2], '第一次（D4）');
   steer(tb(114.05), tb(117), (S2) => (S2.s.meso.m1 ? S2.s.meso.m1.by : null), mesoSpot('m1', 10));
   // 以太炸彈：究極神兵左腳前，OT 撞掉（tick 判定）
@@ -3970,7 +3991,7 @@ function build(S) {
   landslideC('泰坦', () => s.titan.pos, tb(124), tb(126), tb(128));
   at(tb(128), () => { S.despawn(s.ifrit); s.ifrit = null; });
   at(tb(129), () => { S.despawn(s.titan); s.titan = null; });
-  eye(tb(128), tb(131), 'Garuda');
+  eye(tb(128), tb(131), '迦樓羅');
   meso('m2', tb(128), tb(134), AN.meso[1], () => [s.searWho], '第二次（灼熱咆哮的補師）');
   steer(tb(128.05), tb(131), (S2) => (S2.s.meso.m2 ? S2.s.meso.m2.by : null), mesoSpot('m2', 8));
   steer(tb(131), tb(134), (S2) => (S2.s.meso.m2 ? S2.s.meso.m2.by : null), mesoSpot('m2', 4.2));
@@ -4042,7 +4063,7 @@ function build(S) {
   at(tb(194), () => show(ult, false));
   at(tb(195), () => {
     show(ult, true); ult.pos.x = 14.6; ult.pos.z = -14.2; ult.goal = null; face(ult, { x: 0, z: 0 });
-    s.garuda = S.actor('garuda', 'Garuda', -14.2, -14.0, 0);
+    s.garuda = S.actor('garuda', '迦樓羅', -14.2, -14.0, 0);
     s.ifrit = S.actor('ifrit', '伊弗利特', 14.6, 13.6, 0);
     s.titan = S.actor('titan', '泰坦', -14.0, 14.2, 0);
     s.clones = [[-6.0, -6.0], [6.2, 6.0]].map((p, k) => { const a = S.actor('sister', k ? 'Chirada' : 'Suparna', p[0], p[1], 0); a.tint = k ? '#e0b25a' : '#56d0d0'; return a; });
@@ -4137,7 +4158,7 @@ function build(S) {
   at(tb(200), () => {
     s.feathers = [45, 135, 225, 315].map((b) => { const p = atBearing(b, K.FEATHER_R); const a = S.actor('feather', '羽毛', p.x, p.z, 0); a.targetable = false; a.b0 = b; return a; });
     s.featherOn = true;
-    S.cast('Garuda', '召喚羽毛（覺醒）', tb(200), 1.0);
+    S.cast('迦樓羅', '召喚羽毛（覺醒）', tb(200), 1.0);
     S.log('迦樓羅在 4 個斜點召喚羽毛：3:25 開始逆時針旋轉，碰到即死（不要靠近場邊）', -1, true);
   });
   for (let i = 0; i < 4; i++) {
@@ -4145,7 +4166,7 @@ function build(S) {
   }
   at(tb(222), () => { s.feathers.forEach((a) => S.despawn(a)); s.feathers = []; s.featherOn = false; });
   // 迦樓羅：寒風之歌（覺醒）大扇形（被關在石牢的人無敵）
-  S.hazard({ t0: tb(203), tRes: tb(205), snap: tb(204.4), kind: 'cone', label: '寒風之歌（覺醒）', castBy: ['Garuda', '寒風之歌（覺醒）', 1.4],
+  S.hazard({ t0: tb(203), tRes: tb(205), snap: tb(204.4), kind: 'cone', label: '寒風之歌（覺醒）', castBy: ['迦樓羅', '寒風之歌（覺醒）', 1.4],
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, rot: Math.atan2(-s.garuda.pos.x, -s.garuda.pos.z), half: K.GSONG_HALF, len: K.GSONG_LEN }),
     killMsg: '被迦樓羅的寒風之歌（覺醒）擊中：西北的大扇形，要離開' });
   // 究極神兵：光柱（剩下的 1 名非坦克，腳下連續 6 次小範圍，要持續移動）
@@ -5021,7 +5042,6 @@ function stackRing() {
     for (let i = 0; i < 8; i++) {
       ctx.save(); ctx.rotate(i * PI / 4);
       ctx.translate(0, -84);
-      ctx.rotate(PI);
       ctx.fillStyle = 'rgba(255,236,190,0.95)'; ctx.strokeStyle = 'rgba(160,60,0,0.9)'; ctx.lineWidth = 3;
       arrow(ctx, 34, 15); ctx.fill(); ctx.stroke();
       ctx.restore();
@@ -5072,21 +5092,13 @@ function swirl() {
     ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = v; ctx.fillRect(0, 0, 256, 256);
   });
 }
-/** 預警圈貼圖：中心淡、邊緣亮（FF14 風格）。 */
-function aoeRadial() {
-  return make('aoeRadial', 256, 256, (ctx) => {
+/** 圓形區域貼圖：中心淡、邊緣亮（高氣壓圈、污泥）。 */
+function zoneDisc() {
+  return make('zoneDisc', 256, 256, (ctx) => {
     const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
     g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(0.7, 'rgba(255,255,255,0.55)');
     g.addColorStop(0.93, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,1)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
-  });
-}
-function aoeLinear() {
-  return make('aoeLinear', 64, 256, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 64, 0);
-    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.08, 'rgba(255,255,255,0.7)'); g.addColorStop(0.5, 'rgba(255,255,255,0.4)');
-    g.addColorStop(0.92, 'rgba(255,255,255,0.7)'); g.addColorStop(1, 'rgba(255,255,255,1)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 256);
   });
 }
 /** 火柱貼圖：底部亮、往上漸淡，帶縱向火舌。 */
@@ -5118,7 +5130,112 @@ function waymark(letter, color) {
   });
 }
 
-root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, swirl, aoeRadial, aoeLinear, flame, waymark, targetRing, RING_R };
+// ------------------------------------------------------------------ 場地素材（2D 地圖與 3D 場地共用，全部程式畫的）
+const GROUND_R = 20;   // 場地半徑（yalm），貼圖邊長對應直徑
+const GROUND = {
+  grass: { base: ['#2f6456', '#163c36'], line: '190,240,220' },   // P1：深青綠草地
+  dirt: { base: ['#5e5246', '#3a3229'], line: '240,215,180' },    // P2：深褐泥地
+  amber: { base: ['#b0681f', '#84461a'], line: '60,24,8' },       // P3：亮橘熔岩石
+  hex: { base: ['#42444b', '#292b31'], line: '215,228,255' },     // P4：深灰六角石板
+};
+let groundCache = { kind: '', canvas: null };   // 只留目前階段這一張（2048×2048 很大）
+/** 場地地面貼圖（2048×2048，圓形場地內接於方形）。 */
+function ground(kind) {
+  if (groundCache.kind === kind) return groundCache.canvas;
+  const S = 2048, c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d'), R = S / 2, k = R / GROUND_R, rnd = Math.random, D = GROUND[kind];
+  const g = ctx.createRadialGradient(R, R, 0, R, R, R); g.addColorStop(0, D.base[0]); g.addColorStop(1, D.base[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  const blob = (n, r0, r1, col, a) => {
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * S, y = rnd() * S, r = r0 + rnd() * (r1 - r0), q = ctx.createRadialGradient(x, y, 0, x, y, r);
+      q.addColorStop(0, `rgba(${col},${a})`); q.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = q; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  };
+  const crack = (n, col, w, len) => {
+    ctx.strokeStyle = col; ctx.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      let x = rnd() * S, y = rnd() * S, a = rnd() * PI * 2; ctx.lineWidth = w * (0.5 + rnd()); ctx.beginPath(); ctx.moveTo(x, y);
+      for (let j = 0; j < 7; j++) { a += (rnd() - 0.5) * 1.3; x += Math.cos(a) * len; y += Math.sin(a) * len; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+  };
+  if (kind === 'grass') {
+    blob(70, 80, 240, '10,40,40', 0.35); blob(50, 60, 200, '70,140,100', 0.16);
+    for (let i = 0; i < 30000; i++) {
+      const x = rnd() * S, y = rnd() * S, h = 5 + rnd() * 11; ctx.strokeStyle = rnd() < 0.5 ? 'rgba(8,36,34,0.35)' : 'rgba(110,190,150,0.15)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - 0.5) * 7, y - h); ctx.stroke();
+    }
+  } else if (kind === 'dirt') {
+    blob(80, 60, 220, '24,18,12', 0.3); blob(50, 60, 180, '130,110,84', 0.16);
+    for (let i = 0; i < 12000; i++) { const s = 2 + rnd() * 6; ctx.fillStyle = rnd() < 0.55 ? 'rgba(20,14,8,0.22)' : 'rgba(190,170,140,0.12)'; ctx.fillRect(rnd() * S, rnd() * S, s, s * 0.7); }
+    crack(90, 'rgba(18,12,8,0.5)', 3, 34);
+  } else if (kind === 'amber') {
+    blob(60, 70, 230, '226,142,44', 0.4); blob(75, 50, 190, '58,26,14', 0.55); blob(40, 20, 70, '255,196,96', 0.28);
+    crack(130, 'rgba(48,20,8,0.5)', 5, 46); crack(50, 'rgba(255,206,110,0.35)', 2.2, 38);
+  } else {
+    const a = 34, w = a * Math.sqrt(3), h = a * 1.5; ctx.lineWidth = 4;
+    for (let row = -1; row < S / h + 1; row++) for (let q = -1; q < S / w + 1; q++) {
+      const x = q * w + (row & 1 ? w / 2 : 0), y = row * h; ctx.beginPath();
+      for (let i = 0; i < 6; i++) { const t = PI / 6 + i * PI / 3; ctx.lineTo(x + Math.cos(t) * a, y + Math.sin(t) * a); } ctx.closePath();
+      ctx.fillStyle = rnd() < 0.5 ? `rgba(0,0,0,${rnd() * 0.16})` : `rgba(190,205,225,${rnd() * 0.08})`; ctx.fill(); ctx.strokeStyle = 'rgba(12,13,16,0.6)'; ctx.stroke();
+    }
+    blob(40, 80, 220, '10,10,14', 0.3);
+  }
+  // 距離參考環（5／10／15）：練習用，刻意壓得很淡
+  ctx.lineWidth = 4; ctx.strokeStyle = `rgba(${D.line},${kind === 'amber' ? 0.32 : 0.2})`;
+  for (const r of [5, 10, 15]) { ctx.beginPath(); ctx.arc(R, R, r * k, 0, PI * 2); ctx.stroke(); }
+  groundCache = { kind, canvas: c };
+  return c;
+}
+/** 場地邊界的電網：底部亮線＋短刺（可水平重複）。 */
+function barrier() {
+  return make('barrier', 512, 64, (ctx) => {
+    for (let i = 0; i < 16; i++) {
+      const x = i * 32 + 16, h = i % 4 ? 34 : 58, g = ctx.createLinearGradient(0, 64, 0, 64 - h);
+      g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0.05)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 4, 64); ctx.lineTo(x, 64 - h); ctx.lineTo(x + 4, 64); ctx.fill();
+    }
+    const b = ctx.createLinearGradient(0, 64, 0, 34);
+    b.addColorStop(0, 'rgba(255,255,255,0.95)'); b.addColorStop(0.35, 'rgba(255,255,255,0.35)'); b.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = b; ctx.fillRect(0, 0, 512, 64);
+  });
+}
+/** 場外火牆（可水平重複）。 */
+function fireWall() {
+  return make('fireWall', 1024, 160, (ctx, W, H) => {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 230; i++) {
+      const x = Math.random() * W, w = 14 + Math.random() * 40, h = 40 + Math.pow(Math.random(), 1.6) * 118, lean = (Math.random() - 0.5) * 40;
+      for (const ox of [-W, 0, W]) {
+        const g = ctx.createLinearGradient(0, H, 0, H - h);
+        g.addColorStop(0, 'rgba(255,190,90,0.30)'); g.addColorStop(0.35, 'rgba(255,110,24,0.22)'); g.addColorStop(1, 'rgba(150,20,4,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x + ox - w / 2, H); ctx.quadraticCurveTo(x + ox - w * 0.45, H - h * 0.5, x + ox + lean, H - h);
+        ctx.quadraticCurveTo(x + ox + w * 0.5, H - h * 0.45, x + ox + w / 2, H); ctx.fill();
+      }
+    }
+  });
+}
+/** 究極神兵場外的金色刻紋環（圖樣是自己設計的；半徑 GROUND_R＋7）。 */
+function goldRing() {
+  return make('goldRing', 2048, 2048, (ctx, S) => {
+    const R = S / 2, k = R / (GROUND_R + 7);
+    ctx.strokeStyle = 'rgba(232,186,96,0.75)';
+    for (const [r, w] of [[20.8, 5], [21.4, 2], [23.6, 2], [24.2, 5]]) { ctx.lineWidth = w; ctx.beginPath(); ctx.arc(R, R, r * k, 0, PI * 2); ctx.stroke(); }
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 72; i++) {
+      const a = i / 72 * PI * 2; ctx.save(); ctx.translate(R + Math.cos(a) * 22.5 * k, R + Math.sin(a) * 22.5 * k); ctx.rotate(a);
+      if (i % 6 === 0) { ctx.beginPath(); ctx.moveTo(-34, 0); ctx.lineTo(0, -22); ctx.lineTo(34, 0); ctx.lineTo(0, 22); ctx.closePath(); ctx.stroke(); } else ctx.strokeRect(-14, -14, 28, 28);
+      ctx.restore();
+    }
+  });
+}
+
+// ------------------------------------------------------------------ 預警色（2D／3D 共用；四個階段的地面都要看得清楚）
+//   紅色系＝不能站（danger 一般、fire 灼熱、earth 岩石；偏緋紅，才不會跟 P3 的橘色地面混在一起），黃＝分攤、綠＝擋線、紫＝中高壓連線、藍＝羽毛雨
+const TINT = { danger: 0xf40046, fire: 0xff1670, earth: 0xe0004e, share: 0xffd92e, line: 0x3fe8a0, meso: 0xc47bff, rain: 0x8fd0ff, good: 0x5ab4ff };
+
+root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, swirl, zoneDisc, flame, waymark, targetRing, RING_R, ground, barrier, fireWall, goldRing, TINT };
 })(window);
 
 </script>
@@ -5135,7 +5252,9 @@ const geo = (key, make) => {
   if (!GEO[key]) { GEO[key] = make(); GEO[key].userData.shared = true; }   // 共用幾何：移除物件時不要釋放
   return GEO[key];
 };
-const std = (color, o) => new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.62, metalness: 0.05 }, o || {}));
+const RIM = { value: new T.Color(0xffffff) };
+const rimmed = (mt) => { mt.onBeforeCompile = (sh) => { sh.uniforms.uRim = RIM; sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 ) * 0.55;\n#include <opaque_fragment>'); }; mt.customProgramCacheKey = () => 'rim'; return mt; };
+const std = (color, o) => rimmed(new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.62, metalness: 0.05 }, o || {})));
 const glowMat = (color, intensity, o) => new T.MeshStandardMaterial(Object.assign({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.4 }, o || {}));
 function mesh(g, m, x, y, z) {
   const o = new T.Mesh(g, m);
@@ -5288,7 +5407,7 @@ function character(role) {
 
 // 效能：每個角色原本約 27 個網格（每個一次繪圖呼叫）。同一個不會動的部件（身體＋頭＋背上武器、每條腿、每隻手臂）
 // 依「霧面／金屬」合成一個網格，顏色寫進頂點，8 個角色共用兩個材質；會發光的零件（寶珠）維持獨立。
-const CHAR_MATTE = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.05 });
+const CHAR_MATTE = rimmed(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.05 }));
 const CHAR_METAL = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.65 });
 const TINTED = ['cloth', 'cloth2', 'skin', 'hair'];   // 倒地時變灰的材質
 const METALLIC = ['trim', 'metal'];
@@ -5371,17 +5490,17 @@ function setCharacterDead(m, dead) {
 
 // ------------------------------------------------------------------ 迦樓羅（與分身）
 function garuda(tint, scale) {
-  const main = new T.Color(tint || 0x2fae6a);
+  const main = new T.Color(tint || 0x46c0b4);
   const mats = {
     main: std(main, { roughness: 0.5, side: T.DoubleSide }),
     dark: std(main.clone().multiplyScalar(0.55), { roughness: 0.55, side: T.DoubleSide }),
     teal: std(main.clone().lerp(new T.Color(0x2a9a9a), 0.6), { roughness: 0.5, side: T.DoubleSide }),
-    white: std(0xf1f6ea, { roughness: 0.5, side: T.DoubleSide }),
+    white: std(0xcfe8dc, { roughness: 0.5, side: T.DoubleSide }),
     gold: std(0xe6c25a, { metalness: 0.6, roughness: 0.3 }),
-    skin: std(0xe3ecd8, { roughness: 0.65 }),
+    skin: std(0xa08c6e, { roughness: 0.65 }),
     claw: std(0xd9b04a, { metalness: 0.3, roughness: 0.4 }),
     eye: glowMat(0x7ff7ff, 2.2),
-    hair: std(0xd6f0c8, { roughness: 0.45 }),
+    hair: std(0x8fe4d8, { roughness: 0.45 }),
   };
   const group = new T.Group();
   const float = new T.Group(); group.add(float);
@@ -5497,10 +5616,10 @@ function ifrit(variant) {
   const flameCol = blue ? 0x4aa8ff : 0xff6a1a;
   const o = ghost ? { transparent: true, opacity: 0.62 } : {};
   const mats = {
-    skin: std(blue ? 0x2a4a8a : 0x7a1c12, Object.assign({ roughness: 0.55, emissive: blue ? 0x0a2a6a : 0x2a0602, emissiveIntensity: ghost ? 1.2 : 0.6 }, o)),
-    muscle: std(blue ? 0x3a5aa0 : 0x9a2c18, Object.assign({ roughness: 0.5 }, o)),
-    dark: std(blue ? 0x162a50 : 0x2e100a, Object.assign({ roughness: 0.65 }, o)),
-    horn: std(0xd8c8a0, Object.assign({ roughness: 0.45 }, o)),
+    skin: std(blue ? 0x2a4a8a : 0x3e2c24, Object.assign({ roughness: 0.55, emissive: blue ? 0x0a2a6a : 0x240a02, emissiveIntensity: ghost ? 1.2 : 0.6 }, o)),
+    muscle: std(blue ? 0x3a5aa0 : 0x55392a, Object.assign({ roughness: 0.5 }, o)),
+    dark: std(blue ? 0x162a50 : 0x211814, Object.assign({ roughness: 0.65 }, o)),
+    horn: std(blue ? 0xa8d0ff : 0xf08a2c, Object.assign({ roughness: 0.45, emissive: blue ? 0x2a5ac0 : 0xb84808, emissiveIntensity: 0.7 }, o)),
     hoof: std(0x1c120c, o),
     gold: std(0xb8862a, Object.assign({ metalness: 0.6, roughness: 0.35 }, o)),
     flame: glowMat(flameCol, 2.4, Object.assign({}, o)),
@@ -5663,8 +5782,8 @@ const spikeGeo = (key, r, h) => geo(key, () => { const g = new T.ConeGeometry(r,
 function titan() {
   const R = (c, o) => std(c, Object.assign({ roughness: 0.95, flatShading: true }, o || {}));
   const mats = {
-    rock: R(0x8a6c4a), dark: R(0x4e3b2a), light: R(0xb59468), gold: R(0xc8994a, { metalness: 0.55, roughness: 0.4 }),
-    crack: glowMat(0xffa63a, 2.2), eye: glowMat(0xffe27a, 3.2),
+    rock: R(0x5a4232), dark: R(0x3a2a20), light: R(0x7a5a42), gold: R(0xe6c6a4, { roughness: 0.8 }),
+    crack: glowMat(0xffa030, 1.6), eye: glowMat(0xffe27a, 3.2),
   };
   const group = new T.Group(), body = new T.Group(); group.add(body);
   // 粗短的腿＋大石塊腳
@@ -5743,7 +5862,7 @@ function animateTitan(m, t, castP, opacity, stomp) {
     fore.rotation.x = -0.3 - raise * 0.5;
   }
   m.head.rotation.x = casting ? -0.25 * raise : Math.sin(t * 0.7) * 0.03;
-  m.mats.crack.emissiveIntensity = 1.8 + Math.sin(t * 3.1) * 0.4 + raise * 1.2;
+  m.mats.crack.emissiveIntensity = 1.4 + Math.sin(t * 3.1) * 0.3 + raise * 0.8;
   for (const k of Object.keys(m.mats)) { m.mats[k].transparent = opacity < 1; m.mats[k].opacity = opacity; }
 }
 /** 爆破岩石：岩球＋發光的裂口（讀條爆炸時越來越亮）。 */
@@ -5776,8 +5895,8 @@ function gaol() {
 // ------------------------------------------------------------------ P4
 /** 究極神兵：深灰藍的機械巨人，胸口與背翼有紫色發光核心。 */
 function ultima() {
-  const M = (c, o) => std(c, Object.assign({ roughness: 0.35, metalness: 0.75 }, o || {}));
-  const mats = { armor: M(0x4a5468), dark: M(0x262b38), trim: M(0x8a7ab8, { metalness: 0.85, roughness: 0.25 }), core: glowMat(0xb46cff, 2.6), eye: glowMat(0x7af0ff, 3.2), wing: glowMat(0x9a6cff, 1.2, { transparent: true, opacity: 0.55, side: T.DoubleSide }) };
+  const M = (c, o) => std(c, Object.assign({ roughness: 0.42, metalness: 0.2, flatShading: true }, o || {}));
+  const mats = { armor: M(0x6a7282), dark: M(0x363b47), trim: M(0xa02a30), core: glowMat(0x7ad8ff, 1.5), eye: glowMat(0xff4030, 3.0), wing: glowMat(0xb02a34, 0.6, { transparent: true, opacity: 0.8, side: T.DoubleSide }) };
   const group = new T.Group(), body = new T.Group(); group.add(body);
   const legs = [];
   for (const sx of [-1, 1]) {
@@ -5826,13 +5945,13 @@ function animateUltima(m, t, castP, opacity) {
   m.body.position.y = Math.sin(t * 1.2) * 0.08;
   for (const { arm, fore, sx } of m.arms) { arm.rotation.x = -raise * 1.8 + Math.sin(t * 0.9 + sx) * 0.04; arm.rotation.z = sx * (0.2 + raise * 0.4); fore.rotation.x = -raise * 0.6; }
   for (const { w, sx, k } of m.wings) w.rotation.z = sx * (0.55 - k * 0.45) + Math.sin(t * 1.4 + k) * 0.06 * sx + raise * 0.25 * sx;
-  m.mats.core.emissiveIntensity = 2.2 + Math.sin(t * 3) * 0.6 + raise * 2;
+  m.mats.core.emissiveIntensity = 1.4 + Math.sin(t * 3) * 0.3 + raise * 0.8;
   m.mats.wing.opacity = (0.4 + 0.2 * Math.sin(t * 2)) * opacity;
   for (const k of Object.keys(m.mats)) { if (k === 'wing') continue; m.mats[k].transparent = opacity < 1; m.mats[k].opacity = opacity; }
 }
 /** 拉哈布雷亞：黑色長袍、白色面具、紅色紋飾，飄在空中。 */
 function lahabrea() {
-  const mats = { robe: std(0x1a1a22, { roughness: 0.8 }), red: std(0x9a1a1a, { roughness: 0.5 }), mask: std(0xe8e2d6, { roughness: 0.35 }), glow: glowMat(0xff3a3a, 2.4) };
+  const mats = { robe: std(0x3a3448, { roughness: 0.8 }), red: std(0x9a1a1a, { roughness: 0.5 }), mask: std(0xe8e2d6, { roughness: 0.35 }), glow: glowMat(0xff3a3a, 2.4) };
   const group = new T.Group(), float = new T.Group(); group.add(float);
   float.add(mesh(geo('lRobe', () => { const g = new T.ConeGeometry(0.75, 2.0, 12, 1, true); g.translate(0, 1.0, 0); return g; }), mats.robe, 0, 0.35, 0));
   float.add(mesh(geo('lChest', () => new T.CylinderGeometry(0.42, 0.5, 0.8, 10)), mats.robe, 0, 2.2, 0));
@@ -5859,7 +5978,7 @@ function orb() {
 }
 /** 魔導浮游炮：浮空的三角錐砲台，紅色感應眼。 */
 function bit() {
-  const mats = { body: std(0x5a6070, { metalness: 0.7, roughness: 0.3 }), fin: std(0x343a48, { metalness: 0.7, roughness: 0.35 }), eye: glowMat(0xff4a3a, 2.4) };
+  const mats = { body: std(0x8a92a6, { metalness: 0.2, roughness: 0.4 }), fin: std(0x565e72, { metalness: 0.2, roughness: 0.4 }), eye: glowMat(0xff4a3a, 2.4) };
   const group = new T.Group(), float = new T.Group(); group.add(float);
   const core = mesh(geo('bCore', () => new T.OctahedronGeometry(0.55, 0)), mats.body, 0, 0, 0); core.scale.set(1, 1.3, 1); float.add(core);
   for (let i = 0; i < 3; i++) {
@@ -5870,7 +5989,7 @@ function bit() {
   return { group, float, mats, kind: 'bit' };
 }
 
-root.UWU_MODELS = { character, animateCharacter, setCharacterDead, garuda, animateGaruda, ifrit, animateIfrit, titan, animateTitan, bomb, gaol, spiny, plume, nail, shard, ultima, animateUltima, lahabrea, bit, orb };
+root.UWU_MODELS = { RIM, character, animateCharacter, setCharacterDead, garuda, animateGaruda, ifrit, animateIfrit, titan, animateTitan, bomb, gaol, spiny, plume, nail, shard, ultima, animateUltima, lahabrea, bit, orb };
 })(window);
 
 </script>
@@ -5883,17 +6002,17 @@ const { C, ROLES, WM_COLOR, ipos, irot } = U;
 const IC = root.UWU_ICONS;
 const PI = Math.PI;
 
-const TINTS = {
-  danger: [255, 122, 36], line: [63, 232, 160], rain: [143, 208, 255], share: [255, 194, 58], meso: [196, 123, 255], good: [90, 180, 255], fire: [255, 90, 30], earth: [232, 160, 74],
-};
+// 預警色與 3D 共用（icons.js），2D 用的是 [r,g,b]
+const TINTS = Object.fromEntries(Object.entries(IC.TINT).map(([k, v]) => [k, [v >> 16, (v >> 8) & 255, v & 255]]));
 const FIRE_RE = /Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|Crush|碎擊|地火|炎柱/;
-const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風/;
-const TETHER = { plume: '#e6d8ff', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#ffb060' };
-const THEME = {
-  p1: { bg0: '#16324a', bg1: '#070d16', f0: '#7b919c', f1: '#3a4c57', line: 'rgba(30,50,60,0.25)', hi: 'rgba(255,255,255,0.5)' },
-  p2: { bg0: '#3a0e05', bg1: '#0a0302', f0: '#4a3a34', f1: '#1e1513', line: 'rgba(0,0,0,0.4)', hi: 'rgba(255,140,80,0.3)' },
-  p3: { bg0: '#3a2a16', bg1: '#0c0804', f0: '#8e7a5c', f1: '#4e3e2a', line: 'rgba(40,24,8,0.3)', hi: 'rgba(255,225,170,0.35)' },
-  p4: { bg0: '#1e1838', bg1: '#06040e', f0: '#6e6a8c', f1: '#36324e', line: 'rgba(20,16,40,0.35)', hi: 'rgba(200,180,255,0.35)' },
+const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風|龍[捲卷]風/;
+const TORNADO_RE = /Whirlwind|大龍[捲卷]風/;
+const TETHER = { plume: '#e6d8ff', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#fff0a8' };
+const THEME = {   // bg0／bg1：場外；floor：地面貼圖（跟 3D 同一張）；fire：場外火牆
+  p1: { bg0: '#2b6c86', bg1: '#0d2a3c', floor: 'grass' },
+  p2: { bg0: '#4a2412', bg1: '#0a0604', floor: 'dirt', fire: true },
+  p3: { bg0: '#4a140a', bg1: '#0c0403', floor: 'amber' },
+  p4: { bg0: '#2a2430', bg1: '#080a12', floor: 'hex', fire: true },
 };
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
@@ -5934,7 +6053,7 @@ class Renderer2D {
   background(pid, mini, scale, cx, cz) {
     const key = [this.W, this.H, pid, mini].join('|');
     if (key === this.bgKey) return this.bg;
-    const th = THEME[pid] || THEME.p1;
+    const th = THEME[pid];
     const c = document.createElement('canvas');
     c.width = Math.round(this.W * this.dpr); c.height = Math.round(this.H * this.dpr);
     const ctx = c.getContext('2d');
@@ -5943,27 +6062,16 @@ class Renderer2D {
     const bg = ctx.createRadialGradient(cx, cz, R * 0.5, cx, cz, Math.max(this.W, this.H) * 0.8);
     bg.addColorStop(0, th.bg0); bg.addColorStop(1, th.bg1);
     ctx.fillStyle = bg; ctx.fillRect(0, 0, this.W, this.H);
-    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 30;
-    const fg = ctx.createRadialGradient(cx, cz, 0, cx, cz, R);
-    fg.addColorStop(0, th.f0); fg.addColorStop(1, th.f1);
-    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.fill(); ctx.restore();
+    if (th.fire) {   // 場外火牆：貼著邊界的一圈火光
+      const f = ctx.createRadialGradient(cx, cz, R, cx, cz, R + 2.2 * scale);
+      f.addColorStop(0, 'rgba(255,214,130,0.95)'); f.addColorStop(0.35, 'rgba(255,120,30,0.75)'); f.addColorStop(1, 'rgba(140,24,6,0)');
+      ctx.fillStyle = f; ctx.beginPath(); ctx.arc(cx, cz, R + 2.2 * scale, 0, PI * 2); ctx.fill();
+    }
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.clip();
-    for (let i = 0; i < (mini ? 300 : 2500); i++) {
-      const a = Math.random() * PI * 2, r = Math.sqrt(Math.random()) * R, s = 1 + Math.random() * 2.5;
-      ctx.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
-      ctx.fillRect(cx + Math.cos(a) * r, cz + Math.sin(a) * r, s, s);
-    }
-    ctx.strokeStyle = th.line; ctx.lineWidth = 1;
-    for (let r = 2.5; r < C.ARENA_R; r += 2.5) { ctx.beginPath(); ctx.arc(cx, cz, r * scale, 0, PI * 2); ctx.stroke(); }
-    for (const r of [5, 10, 15]) {
-      ctx.lineWidth = 3; ctx.strokeStyle = th.line; ctx.beginPath(); ctx.arc(cx, cz, r * scale, 0, PI * 2); ctx.stroke();
-      ctx.lineWidth = 1; ctx.strokeStyle = th.hi; ctx.beginPath(); ctx.arc(cx, cz, r * scale + 2, 0, PI * 2); ctx.stroke();
-    }
-    ctx.strokeStyle = th.line; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(cx - R, cz); ctx.lineTo(cx + R, cz); ctx.moveTo(cx, cz - R); ctx.lineTo(cx, cz + R); ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.arc(cx, cz, 18.7 * scale, 0, PI * 2, true); ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.stroke();
+    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(IC.ground(th.floor), cx - R, cz - R, R * 2, R * 2); ctx.restore();
+    // 邊界：紫色電網（碰到會死）
+    ctx.strokeStyle = 'rgba(180,140,255,0.35)'; ctx.lineWidth = mini ? 4 : 7; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#d9c4ff'; ctx.lineWidth = mini ? 1.5 : 2; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.stroke();
     this.bg = c; this.bgKey = key;
     return c;
   }
@@ -6009,10 +6117,11 @@ class Renderer2D {
     this.ip = (e) => ipos(e, o.alpha);   // 畫面內插（高更新率螢幕不會一頓一頓）
     this.alpha = o.alpha;
     const ctx = this.ctx, W = this.W, H = this.H, t = sim.t, me = sim.pc, mini = o.mini;
-    // 畫面夠寬時，場地放在左欄（約 300px）右邊，避免被 HUD 擋住
+    // 畫面夠寬時，場地放在左欄（約 300px）右邊，避免被 HUD 擋住（門檻 860 與 style.css 的 --cx 一致）
     const inset = mini || W < 860 ? 0 : 300;
-    const scale = Math.min(W - inset, H) / (2 * (C.ARENA_R + 2.2));
-    const cx = inset + (W - inset) / 2, cz = H / 2;
+    const foot = mini ? 0 : 86;   // 下方留給技能列，場地南側（C 點）才不會被蓋住
+    const scale = Math.min(W - inset, H - foot) / (2 * (C.ARENA_R + 2.2));
+    const cx = inset + (W - inset) / 2, cz = (H - foot) / 2;
 
     // 判定 → 粒子／震動
     for (const f of sim.fx) if (t >= f.t1 && !this.bursted.has(f.id) && t - f.t1 < 0.35) { this.bursted.add(f.id); this.burst(f, me); }
@@ -6031,14 +6140,14 @@ class Renderer2D {
     this.view = { cx, cz, scale };   // 給「點地圖放標點」換算座標用
     if (!mini) this.drawWaymarks(ctx, o.wm.list, X, Z, scale, mini);   // 小地圖的標點畫在最上層（不會被人物、Boss 擋住）
 
-    // 場地縮小的危險區（預告：半透明橘；生效：深色。不閃爍）
+    // 場地縮小的危險區（預告：半透明紅；生效：深色＋紫色邊界。不閃爍）
     const sk = sim.shrink;
     if (sk && t >= sk.warn) {
       const on = t >= sk.from, band = (r0, r1, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(0), Z(0), r1 * scale, 0, PI * 2); ctx.arc(X(0), Z(0), r0 * scale, 0, PI * 2, true); ctx.fill(); };
-      // 上一次縮小的範圍已經生效（深色），這次預告的範圍（半透明橘）
-      if (sk.prev && !on) { band(sk.prev, C.ARENA_R + 0.3, 'rgba(70,24,8,0.78)'); band(sk.r, sk.prev, 'rgba(255,138,48,0.28)'); }
-      else band(sk.r, C.ARENA_R + 0.3, on ? 'rgba(70,24,8,0.78)' : 'rgba(255,138,48,0.28)');
-      ctx.strokeStyle = on ? 'rgba(255,190,110,0.95)' : 'rgba(255,190,110,0.8)'; ctx.lineWidth = 2.5;
+      // 上一次縮小的範圍已經生效（深色），這次預告的範圍（半透明紅）
+      if (sk.prev && !on) { band(sk.prev, C.ARENA_R + 0.3, 'rgba(24,6,4,0.9)'); band(sk.r, sk.prev, 'rgba(255,36,56,0.42)'); }
+      else band(sk.r, C.ARENA_R + 0.3, on ? 'rgba(24,6,4,0.9)' : 'rgba(255,36,56,0.42)');
+      ctx.strokeStyle = on ? '#d9c4ff' : 'rgba(255,208,212,0.95)'; ctx.lineWidth = 2.5;
       if (!on) ctx.setLineDash([8, 6]);
       ctx.beginPath(); ctx.arc(X(0), Z(0), sk.r * scale, 0, PI * 2); ctx.stroke(); ctx.setLineDash([]);
     }
@@ -6082,7 +6191,7 @@ class Renderer2D {
 
     for (const f of sim.fx) {
       this.drawFx(ctx, f, t, o.assist, scale, X, Z, tsec);
-      if (/Whirlwind/.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) {
+      if (TORNADO_RE.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) {
         const key = Math.round(f.x) + ',' + Math.round(f.z);
         const tn = this.tornados.get(key) || { x: f.x, z: f.z, born: t };
         tn.last = t; this.tornados.set(key, tn);
@@ -6213,11 +6322,11 @@ class Renderer2D {
     if (f.kind === 'rect') {
       const nx = Math.cos(f.rot) * f.w / 2 * scale, nz = -Math.sin(f.rot) * f.w / 2 * scale;
       grad = ctx.createLinearGradient(x0 - nx, z0 - nz, x0 + nx, z0 + nz);
-      grad.addColorStop(0, rgba(col, 0.75)); grad.addColorStop(0.15, rgba(col, 0.4)); grad.addColorStop(0.5, rgba(col, 0.28)); grad.addColorStop(0.85, rgba(col, 0.4)); grad.addColorStop(1, rgba(col, 0.75));
+      grad.addColorStop(0, rgba(col, 0.82)); grad.addColorStop(0.15, rgba(col, 0.66)); grad.addColorStop(0.5, rgba(col, 0.58)); grad.addColorStop(0.85, rgba(col, 0.66)); grad.addColorStop(1, rgba(col, 0.82));
     } else {
       const R = (f.kind === 'cone' ? f.len : f.r) * scale;
       grad = ctx.createRadialGradient(x0, z0, 0, x0, z0, R);
-      grad.addColorStop(0, rgba(col, 0.2)); grad.addColorStop(0.75, rgba(col, 0.38)); grad.addColorStop(0.96, rgba(col, 0.7)); grad.addColorStop(1, rgba(col, 0.85));
+      grad.addColorStop(0, rgba(col, 0.55)); grad.addColorStop(0.75, rgba(col, 0.64)); grad.addColorStop(0.96, rgba(col, 0.8)); grad.addColorStop(1, rgba(col, 0.88));
     }
     ctx.save();
     if (st.flash > 0) {
@@ -6227,10 +6336,11 @@ class Renderer2D {
     }
     ctx.globalAlpha = st.early ? 0.45 : 1;
     ctx.fillStyle = grad; path(1); ctx.fill(fillRule);
-    if (!st.early && p > 0 && f.kind !== 'ring') { ctx.fillStyle = rgba([255, 240, 210], 0.18); path(p); ctx.fill(fillRule); }
+    if (!st.early && p > 0 && f.kind !== 'ring') { ctx.fillStyle = rgba([255, 240, 210], 0.14); path(p); ctx.fill(fillRule); }
     if (!st.early && f.kind === 'ring') { ctx.fillStyle = rgba([255, 240, 210], 0.25 * p); path(1); ctx.fill(fillRule); }
-    ctx.strokeStyle = rgba(col.map((v) => Math.min(255, v + 90)), st.early ? 0.6 : 0.9 + 0.1 * Math.sin(tsec * 12));
-    ctx.lineWidth = 2;
+    // 邊線：外深內亮，任何地面顏色上都分得出來
+    ctx.strokeStyle = rgba(col.map((v) => v * 0.15), st.early ? 0.3 : 0.75); ctx.lineWidth = 5; path(1); ctx.stroke();
+    ctx.strokeStyle = rgba(col.map((v) => v + (255 - v) * 0.66), st.early ? 0.7 : 1); ctx.lineWidth = 2;
     if (st.early) ctx.setLineDash([6, 5]);
     path(1); ctx.stroke();
     ctx.setLineDash([]);
@@ -6268,17 +6378,17 @@ class Renderer2D {
     switch (a.look) {
       case 'garuda': case 'sister': {
         const r = (a.look === 'garuda' ? 1.9 : 1.3) * scale;
-        const col = a.tint || '#36c58a';
+        const col = a.tint || '#46c0b4';
         ctx.save(); ctx.translate(px, pz); ctx.rotate(-ar);
         const flap = Math.sin(tsec * 3) * 0.12;
         for (const s of [-1, 1]) {
           ctx.save(); ctx.scale(s, 1); ctx.rotate(flap);
-          ctx.fillStyle = 'rgba(230,245,225,0.9)'; ctx.strokeStyle = col; ctx.lineWidth = 2;
+          ctx.fillStyle = 'rgba(214,244,240,0.92)'; ctx.strokeStyle = col; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.moveTo(r * 0.3, -r * 0.2); ctx.quadraticCurveTo(r * 2.2, -r * 0.9, r * 2.3, r * 0.4); ctx.quadraticCurveTo(r * 1.4, r * 0.2, r * 0.3, r * 0.4); ctx.closePath(); ctx.fill(); ctx.stroke();
           ctx.restore();
         }
         ctx.restore();
-        disc(r, '#e8fff0', col, '#0f5a3d'); face(r, '#0f5a3d');
+        disc(r, '#e4fffb', col, '#0d4a46'); face(r, '#0d4a46');
         label(a.name, r); break;
       }
       case 'ifrit': case 'ifrit_clone': {
@@ -6288,12 +6398,12 @@ class Renderer2D {
         ga.addColorStop(0, blue ? 'rgba(90,180,255,0.5)' : 'rgba(255,120,40,0.5)'); ga.addColorStop(1, 'rgba(255,80,20,0)');
         ctx.fillStyle = ga; ctx.beginPath(); ctx.arc(px, pz, r * (1.8 + Math.sin(tsec * 8) * 0.06), 0, PI * 2); ctx.fill();
         ctx.save(); if (a.look === 'ifrit_clone') ctx.globalAlpha *= 0.75;
-        disc(r, blue ? '#9fd0ff' : '#ff9a6a', blue ? '#2a5ab8' : '#b8281a', blue ? '#0a2a6a' : '#4a0a05');
+        disc(r, blue ? '#9fd0ff' : '#8a5638', blue ? '#2a5ab8' : '#3e2c24', blue ? '#0a2a6a' : '#ffa050');
         ctx.translate(px, pz); ctx.rotate(-ar);
-        ctx.fillStyle = '#efe2bc';
+        ctx.fillStyle = blue ? '#d8ecff' : '#ffa838';
         for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * r * 0.45, r * 0.3); ctx.quadraticCurveTo(s * r * 1.3, r * 0.2, s * r * 1.15, -r * 0.6); ctx.quadraticCurveTo(s * r * 0.9, 0, s * r * 0.25, r * 0.55); ctx.fill(); }
         ctx.restore();
-        face(r, blue ? '#0a2a6a' : '#4a0a05');
+        face(r, blue ? '#0a2a6a' : '#ffa050');
         label(a.name, r); break;
       }
       case 'titan': {
@@ -6301,26 +6411,26 @@ class Renderer2D {
         const lift = a.lift || 0, r = 2.9 * scale;
         if (lift > 0) { ctx.fillStyle = `rgba(0,0,0,${0.35 * (1 - lift * 0.6)})`; ctx.beginPath(); ctx.arc(px, pz, r * (1 + lift * 0.6), 0, PI * 2); ctx.fill(); }
         ctx.save(); ctx.globalAlpha *= 1 - lift * 0.85; ctx.translate(px, pz); ctx.scale(1 + lift, 1 + lift); ctx.translate(-px, -pz);
-        ctx.fillStyle = '#c8a070';
+        ctx.fillStyle = '#e6c6a4';
         for (let i = 0; i < 8; i++) { const an = -ar + PI / 2 + (i / 8) * PI * 2; if (i === 0) continue; ctx.beginPath(); ctx.moveTo(px + Math.cos(an - 0.18) * r * 0.9, pz + Math.sin(an - 0.18) * r * 0.9); ctx.lineTo(px + Math.cos(an) * r * 1.3, pz + Math.sin(an) * r * 1.3); ctx.lineTo(px + Math.cos(an + 0.18) * r * 0.9, pz + Math.sin(an + 0.18) * r * 0.9); ctx.fill(); }
-        disc(r, '#c8a77a', '#5e4630', '#2e2010');
+        disc(r, '#8a6a52', '#3a2a22', '#1c120c');
         ctx.strokeStyle = 'rgba(255,170,70,0.85)'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(px - r * 0.5, pz - r * 0.1); ctx.lineTo(px - r * 0.1, pz + r * 0.15); ctx.lineTo(px + r * 0.35, pz - r * 0.2); ctx.stroke();
-        face(r, '#2e2010');
+        face(r, '#1c120c');
         ctx.restore();
         label(a.name, r); break;
       }
       case 'ultima': {
         const r = 2.6 * scale;
         ctx.save(); ctx.translate(px, pz); ctx.rotate(-ar);
-        ctx.fillStyle = 'rgba(160,120,255,0.45)';
+        ctx.fillStyle = 'rgba(190,40,48,0.6)';
         for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * r * 0.5, -r * 0.3); ctx.lineTo(sx * r * 2.1, -r * 0.9); ctx.lineTo(sx * r * 1.9, -r * 0.2); ctx.lineTo(sx * r * 0.6, r * 0.2); ctx.closePath(); ctx.fill(); }
         ctx.restore();
-        disc(r, '#9aa4c4', '#3a4058', '#1a1830');
+        disc(r, '#7a8290', '#2e323c', '#0e1014');
         const gl = ctx.createRadialGradient(px, pz, 0, px, pz, r * 0.5);
-        gl.addColorStop(0, 'rgba(200,140,255,0.95)'); gl.addColorStop(1, 'rgba(160,100,255,0)');
+        gl.addColorStop(0, 'rgba(255,90,80,0.95)'); gl.addColorStop(1, 'rgba(220,40,40,0)');
         ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(px, pz, r * 0.5 * (1 + 0.1 * Math.sin(tsec * 4)), 0, PI * 2); ctx.fill();
-        face(r, '#1a1830');
+        face(r, '#0e1014');
         label(a.name, r); break;
       }
       case 'lahabrea': {
@@ -6533,18 +6643,20 @@ const fxState = root.fxState;
 const PI = Math.PI;
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
 
-const TINT = { danger: 0xff7a24, line: 0x3fe8a0, rain: 0x8fd0ff, share: 0xffc23a, meso: 0xc47bff, good: 0x5ab4ff, fire: 0xff5a1e, earth: 0xe8a04a };
-const TETHER = { plume: 0xe6d8ff, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff3b2a, chain: 0xffb060 };
-const MARK_TYPES = ['song', 'friction', 'crush', 'gaol'];
+const TINT = IC.TINT;
+const TETHER = { plume: 0xe6d8ff, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff3b2a, chain: 0xfff0a8 };
+const MARK_TYPES = ['song', 'friction', 'crush', 'gaol', 'erupt', 'pillar'];
 const FIRE_RE = /Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|Crush|碎擊|地火|炎柱/;
-const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風/;
+const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風|龍[捲卷]風/;
+const TORNADO_RE = /Whirlwind|大龍[捲卷]風/;
+const BARRIER = 0xb48cff;   // 場地邊界（碰到會死）：四個階段都是紫色電網
 const WHITE = new T.Color(0xffffff);
 
 const THEMES = {
-  p1: { sky: ['#3f86c8', '#9fcbe6', '#dcecf4'], fog: 0x9fc6de, fogNear: 70, fogFar: 260, hemi: [0xdff0ff, 0x46564c, 1.15], sun: [0xfff1d8, 2.1], floor: 'wind', wall: 0x9ff2ff, below: 'clouds' },
-  p2: { sky: ['#140302', '#5a1405', '#ff6a1a'], fog: 0x3a0e05, fogNear: 55, fogFar: 200, hemi: [0xffb08a, 0x2a0805, 1.25], sun: [0xffb070, 2.5], floor: 'lava', wall: 0xff7a2a, below: 'lava' },
-  p3: { sky: ['#3a2a18', '#a4834e', '#e6cfa2'], fog: 0xb89a70, fogNear: 70, fogFar: 240, hemi: [0xffe8c4, 0x4a3a28, 1.15], sun: [0xffe2b4, 2.3], floor: 'earth', wall: 0xffc070, below: 'dust' },
-  p4: { sky: ['#0c0a1e', '#2e2456', '#8a78c0'], fog: 0x3a3060, fogNear: 60, fogFar: 230, hemi: [0xd8ccff, 0x2a2440, 1.1], sun: [0xe0d8ff, 2.0], floor: 'wind', wall: 0xb08aff, below: 'clouds' },
+  p1: { sky: ['#123a56', '#3b86ae', '#1a4a5e'], fog: 0x2b6c86, fogNear: 45, fogFar: 170, hemi: [0xc8ecf6, 0x2a4a44, 1.9], sun: [0xe2f4ff, 2.4], floor: 'grass', below: 'clouds', belowCol: 0x2f7390, stone: 0x3c5a56, apron: 0x1d4a42, pines: true, rim: 0x8ff4ff },
+  p2: { sky: ['#07090f', '#1b1a22', '#240f0a'], fog: 0x1a1216, fogNear: 55, fogFar: 200, hemi: [0xe8d8cc, 0x3a2218, 1.9], sun: [0xffcfa0, 2.9], floor: 'dirt', below: 'lava', belowCol: 0x3a2620, stone: 0x4a3c30, apron: 0x4a3426, flames: true, rim: 0xffa050 },
+  p3: { sky: ['#0c0504', '#3a130a', '#6a1e08'], fog: 0x3a150c, fogNear: 60, fogFar: 210, hemi: [0xf2dcc0, 0x4a2414, 1.9], sun: [0xffd8a0, 3.0], floor: 'amber', below: 'lava', belowCol: 0x4a2a20, stone: 0x4a2c1c, falls: true, rim: 0xffc070 },
+  p4: { sky: ['#05070d', '#141c2a', '#0c1018'], fog: 0x121826, fogNear: 55, fogFar: 200, hemi: [0xd0dcf0, 0x2a2e3a, 1.9], sun: [0xf0f4ff, 2.8], floor: 'hex', below: 'clouds', belowCol: 0x1c2434, stone: 0x3a3d46, apron: 0x2c2e36, flames: true, gold: true, rim: 0x8fe8ff },
 };
 
 const canvasTex = (c, repeat) => {
@@ -6573,7 +6685,7 @@ function textSprite(text, opt) {
   ctx.fillText(text, w / 2, h / 2 + 2);
   const tex = canvasTex(c);
   tex.minFilter = T.LinearFilter;
-  const s = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+  const s = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
   const k = opt.scale || 0.0092;
   s.scale.set(w * k, h * k, 1);
   s.renderOrder = 20;
@@ -6593,88 +6705,7 @@ function iconSprite(canvas, size) {
   return s;
 }
 
-// ------------------------------------------------------------------ 場地貼圖
-function floorCanvas(kind) {
-  const S = 2048, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const ctx = c.getContext('2d');
-  const R = S / 2, k = S / (2 * C.ARENA_R);
-  const lava = kind === 'lava', earth = kind === 'earth';
-  const g = ctx.createRadialGradient(R, R, 0, R, R, R);
-  if (lava) { g.addColorStop(0, '#463430'); g.addColorStop(1, '#231916'); }
-  else if (earth) { g.addColorStop(0, '#a88e66'); g.addColorStop(1, '#6e5a40'); }
-  else { g.addColorStop(0, '#9fb0b8'); g.addColorStop(1, '#5e707b'); }
-  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
-  // 石材雜點
-  for (let i = 0; i < 9000; i++) {
-    const x = Math.random() * S, y = Math.random() * S, s = 2 + Math.random() * 7;
-    ctx.fillStyle = Math.random() < 0.5 ? `rgba(0,0,0,${0.03 + Math.random() * 0.05})` : `rgba(255,255,255,${0.03 + Math.random() * 0.05})`;
-    ctx.fillRect(x, y, s, s);
-  }
-  // 地磚：同心環＋放射線
-  if (earth) {   // 乾裂的地面
-    ctx.strokeStyle = 'rgba(60,38,16,0.35)'; ctx.lineCap = 'round';
-    for (let i = 0; i < 60; i++) {
-      let x = Math.random() * S, y = Math.random() * S, a = Math.random() * PI * 2;
-      ctx.lineWidth = 2 + Math.random() * 3; ctx.beginPath(); ctx.moveTo(x, y);
-      for (let j = 0; j < 6; j++) { a += (Math.random() - 0.5) * 1.2; x += Math.cos(a) * 40; y += Math.sin(a) * 40; ctx.lineTo(x, y); }
-      ctx.stroke();
-    }
-  }
-  ctx.strokeStyle = lava ? 'rgba(0,0,0,0.35)' : earth ? 'rgba(60,38,16,0.28)' : 'rgba(40,60,70,0.22)'; ctx.lineWidth = 3;
-  for (let r = 2.5; r < C.ARENA_R; r += 2.5) { ctx.beginPath(); ctx.arc(R, R, r * k, 0, PI * 2); ctx.stroke(); }
-  for (let ring = 0; ring < 8; ring++) {
-    const r0 = ring * 2.5, r1 = r0 + 2.5, n = Math.max(6, Math.round((r0 + 1) * 3.2));
-    for (let i = 0; i < n; i++) {
-      const a = (i + (ring % 2) * 0.5) / n * PI * 2;
-      ctx.beginPath(); ctx.moveTo(R + Math.cos(a) * r0 * k, R + Math.sin(a) * r0 * k); ctx.lineTo(R + Math.cos(a) * r1 * k, R + Math.sin(a) * r1 * k); ctx.stroke();
-    }
-  }
-  // 雕刻環（5/10/15）
-  for (const r of [5, 10, 15]) {
-    ctx.lineWidth = 10; ctx.strokeStyle = lava ? 'rgba(0,0,0,0.5)' : earth ? 'rgba(50,30,10,0.4)' : 'rgba(30,50,60,0.35)'; ctx.beginPath(); ctx.arc(R, R, r * k, 0, PI * 2); ctx.stroke();
-    ctx.lineWidth = 3; ctx.strokeStyle = lava ? 'rgba(255,140,80,0.25)' : earth ? 'rgba(255,230,180,0.45)' : 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(R, R, r * k + 6, 0, PI * 2); ctx.stroke();
-  }
-  // 中央紋章
-  ctx.save(); ctx.translate(R, R);
-  ctx.strokeStyle = lava ? 'rgba(255,150,80,0.35)' : earth ? 'rgba(110,70,30,0.5)' : 'rgba(70,140,160,0.45)'; ctx.lineWidth = 7;
-  const arms = lava ? 8 : earth ? 4 : 3;
-  for (let arm = 0; arm < arms; arm++) {
-    ctx.save(); ctx.rotate(arm * PI * 2 / arms);
-    ctx.beginPath();
-    for (let i = 0; i <= 60; i++) {
-      const a = i / 60 * (lava ? 0.6 : 3.2), r = (lava ? 1.5 + i / 60 * 2.6 : 0.4 + i / 60 * 3.6) * k;
-      const x = Math.cos(a) * r, y = Math.sin(a) * r;
-      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    }
-    ctx.stroke(); ctx.restore();
-  }
-  ctx.restore();
-  // 外圈符文帶
-  ctx.fillStyle = lava ? 'rgba(10,4,2,0.55)' : earth ? 'rgba(50,32,14,0.4)' : 'rgba(40,60,75,0.35)';
-  ctx.beginPath(); ctx.arc(R, R, C.ARENA_R * k, 0, PI * 2); ctx.arc(R, R, 18.7 * k, 0, PI * 2, true); ctx.fill();
-  ctx.strokeStyle = lava ? 'rgba(255,120,60,0.6)' : earth ? 'rgba(255,215,150,0.6)' : 'rgba(230,250,255,0.65)'; ctx.lineWidth = 4;
-  for (let i = 0; i < 96; i++) {
-    const a = i / 96 * PI * 2, r0 = 19.0 * k, r1 = 19.6 * k;
-    ctx.beginPath(); ctx.moveTo(R + Math.cos(a) * r0, R + Math.sin(a) * r0); ctx.lineTo(R + Math.cos(a + (i % 3 === 0 ? 0.03 : 0)) * r1, R + Math.sin(a) * r1); ctx.stroke();
-  }
-  return c;
-}
-function lavaCracks() {
-  const S = 1024, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
-  ctx.strokeStyle = '#ff7a2a'; ctx.shadowColor = '#ff5a10'; ctx.shadowBlur = 12; ctx.lineCap = 'round';
-  for (let i = 0; i < 30; i++) {
-    let x = Math.random() * S, y = Math.random() * S, a = Math.random() * PI * 2;
-    ctx.lineWidth = 1 + Math.random() * 2;
-    ctx.beginPath(); ctx.moveTo(x, y);
-    for (let j = 0; j < 7; j++) { a += (Math.random() - 0.5) * 1.4; x += Math.cos(a) * 30; y += Math.sin(a) * 30; ctx.lineTo(x, y); }
-    ctx.stroke();
-  }
-  return c;
-}
+// ------------------------------------------------------------------ 場地貼圖（地面、電網、火牆在 icons.js）
 function gradientStrip(stops) {
   const c = document.createElement('canvas'); c.width = 4; c.height = 256;
   const ctx = c.getContext('2d'), g = ctx.createLinearGradient(0, 0, 0, 256);
@@ -6682,21 +6713,8 @@ function gradientStrip(stops) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, 4, 256);
   return c;
 }
-function wallCanvas() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
-  const ctx = c.getContext('2d');
-  for (let i = 0; i < 70; i++) {
-    const x = Math.random() * 512, w = 2 + Math.random() * 10, h = 40 + Math.random() * 88;
-    const g = ctx.createLinearGradient(0, 128, 0, 128 - h);
-    g.addColorStop(0, 'rgba(255,255,255,0.8)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g; ctx.fillRect(x, 128 - h, w, h);
-  }
-  const g2 = ctx.createLinearGradient(0, 128, 0, 0);
-  g2.addColorStop(0, 'rgba(255,255,255,0.55)'); g2.addColorStop(0.5, 'rgba(255,255,255,0.12)'); g2.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g2; ctx.fillRect(0, 0, 512, 128);
-  return c;
-}
 function cloudCanvas(kind) {
+  const wrapFill = (ctx, x, y, r, S, mk) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { if (x + ox + r < 0 || x + ox - r > S || y + oy + r < 0 || y + oy - r > S) continue; ctx.fillStyle = mk(x + ox, y + oy); ctx.fillRect(x + ox - r, y + oy - r, r * 2, r * 2); } };
   const lava = kind === 'lava', dust = kind === 'dust';
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
   const ctx = c.getContext('2d');
@@ -6704,17 +6722,13 @@ function cloudCanvas(kind) {
     ctx.fillStyle = '#ff6a10'; ctx.fillRect(0, 0, S, S);
     for (let i = 0; i < 260; i++) {
       const x = Math.random() * S, y = Math.random() * S, r = 20 + Math.random() * 70;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, 'rgba(40,8,2,0.9)'); g.addColorStop(1, 'rgba(40,8,2,0)');
-      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      wrapFill(ctx, x, y, r, S, (X, Y) => { const g = ctx.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, 'rgba(40,8,2,0.9)'); g.addColorStop(1, 'rgba(40,8,2,0)'); return g; });
     }
   } else {
     for (let i = 0; i < 220; i++) {
       const x = Math.random() * S, y = Math.random() * S, r = 30 + Math.random() * 110;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
       const c0 = dust ? 'rgba(235,205,160,0.6)' : 'rgba(255,255,255,0.55)', c1 = dust ? 'rgba(235,205,160,0)' : 'rgba(255,255,255,0)';
-      g.addColorStop(0, c0); g.addColorStop(1, c1);
-      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      wrapFill(ctx, x, y, r, S, (X, Y) => { const g = ctx.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, c0); g.addColorStop(1, c1); return g; });
     }
   }
   return c;
@@ -6781,9 +6795,9 @@ class Particles {
 const MIN_DIST = 2, MIN_PITCH = 0.09;
 /** 畫質：dpr＝解析度上限；shadows＝即時陰影（否則用腳下圓形影子，便宜很多）；particles＝粒子保留比例；wall＝邊緣光牆；fireLight＝伊弗利特火光。 */
 const QUALITY = {
-  high: { dpr: 2, shadows: true, particles: 1, wall: true, fireLight: true },
-  normal: { dpr: 1.5, shadows: false, particles: 1, wall: true, fireLight: false },
-  smooth: { dpr: 1, shadows: false, particles: 0.5, wall: false, fireLight: false },
+  high: { dpr: 2, shadows: true, particles: 1, scenery: true, fireLight: true },
+  normal: { dpr: 1.5, shadows: false, particles: 1, scenery: true, fireLight: false },
+  smooth: { dpr: 1, shadows: false, particles: 0.5, scenery: false, fireLight: false },
 };
 const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.6, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 2.8, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
 const SH = (g) => { g.userData.shared = true; return g; };
@@ -6811,7 +6825,7 @@ class Renderer3D {
     this.scene.add(sun);
     this.fireLight = new T.PointLight(0xff5a1a, 0, 14, 2); this.scene.add(this.fireLight);
 
-    this.texRadial = canvasTex(IC.aoeRadial()); this.texLinear = canvasTex(IC.aoeLinear());
+    this.texZone = canvasTex(IC.zoneDisc());
     this.texFlame = canvasTex(IC.flame()); this.texSwirl = canvasTex(IC.swirl(), true);
     this.texStack = canvasTex(IC.stackRing()); this.texChev = canvasTex(IC.chevrons(), true);
     this.texBlob = canvasTex(IC.softDot());
@@ -6865,9 +6879,14 @@ class Renderer3D {
       this.scene.traverse((n) => { if (n.material) n.material.needsUpdate = true; });
     }
     for (const p of [this.sparks, this.glows, this.feathers]) p.keep = Q.particles;
-    if (this.wall) this.wall.visible = Q.wall;
     this.fireLight.visible = Q.fireLight && this.themeId === 'p2';
-    if (this.themeId) this.prewarm();
+    if (this.themeId) { this.showScenery(THEMES[this.themeId]); this.prewarm(); }
+  }
+  /** 場外景物（火牆、金色刻紋、松樹、岩漿瀑布）：依階段開關，流暢畫質不畫。 */
+  showScenery(th) {
+    const on = this.Q.scenery;
+    this.flames.visible = on && !!th.flames; this.goldRing.visible = on && !!th.gold;
+    this.pines.visible = on && !!th.pines; this.falls.visible = on && !!th.falls;
   }
   blob(r) {
     const m = new T.Mesh(this.blobGeo, new T.MeshBasicMaterial({ color: 0x000000, map: this.texBlob, transparent: true, opacity: 0.5, depthWrite: false }));
@@ -6916,12 +6935,24 @@ class Renderer3D {
     // 場地標點（玩家可自訂，render 時依版本號重建）
     this.wmGroup = new T.Group(); this.arena.add(this.wmGroup); this.wmVer = -1;
     this.wmBeamTex = canvasTex(gradientStrip([[0, 'rgba(255,255,255,0)'], [0.6, 'rgba(255,255,255,0.35)'], [1, 'rgba(255,255,255,0.9)']]));
+    this.ringGeo = SH(new T.RingGeometry(0.86, 1, 64)); this.ringThin = SH(new T.RingGeometry(0.955, 1, 96));
     this.wmGeo = { let: SH(new T.PlaneGeometry(3.2, 3.2)), num: SH(new T.PlaneGeometry(2.6, 2.6)), beam: SH(new T.CylinderGeometry(1.25, 1.25, 3.2, 24, 1, true)), beamNum: SH(new T.CylinderGeometry(1.0, 1.0, 3.2, 24, 1, true)) };
     // 邊緣（碰到會死）：外圈發光牆（不閃爍、不流動）
-    this.wallTex = canvasTex(wallCanvas(), true); this.wallTex.repeat.set(10, 1);
-    this.wallMat = new T.MeshBasicMaterial({ map: this.wallTex, transparent: true, opacity: 0.7, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
-    const wall = this.wall = new T.Mesh(new T.CylinderGeometry(C.ARENA_R + 0.05, C.ARENA_R + 0.05, 4.5, 128, 1, true), this.wallMat); wall.position.y = 2.25;
+    this.wallTex = canvasTex(IC.barrier(), true); this.wallTex.wrapT = T.ClampToEdgeWrapping; this.wallTex.repeat.set(12, 1);
+    this.wallMat = new T.MeshBasicMaterial({ color: BARRIER, map: this.wallTex, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, toneMapped: false });
+    const wall = this.wall = new T.Mesh(new T.CylinderGeometry(C.ARENA_R + 0.05, C.ARENA_R + 0.05, 1.15, 128, 1, true), this.wallMat); wall.position.y = 0.57;
     this.arena.add(wall);
+    const glow = this.edgeGlow = new T.Mesh(new T.RingGeometry(C.ARENA_R - 0.18, C.ARENA_R + 0.2, 128), new T.MeshBasicMaterial({ color: 0xc9a6ff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })); glow.rotation.x = -PI / 2; glow.position.y = 0.02; this.arena.add(glow);
+    this.apron = new T.Mesh(new T.RingGeometry(C.ARENA_R + 0.9, C.ARENA_R + 7, 96), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 })); this.apron.rotation.x = -PI / 2; this.apron.position.y = -0.02; this.arena.add(this.apron);
+    this.flameTex = canvasTex(IC.fireWall(), true); this.flameTex.wrapT = T.ClampToEdgeWrapping; this.flameTex.repeat.set(5, 1);
+    this.flames = new T.Mesh(new T.CylinderGeometry(C.ARENA_R + 4.2, C.ARENA_R + 2.6, 4.2, 96, 1, true), new T.MeshBasicMaterial({ map: this.flameTex, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false })); this.flames.position.y = 2.0; this.arena.add(this.flames);
+    this.goldRing = new T.Mesh(new T.CircleGeometry(C.ARENA_R + 7, 96), new T.MeshBasicMaterial({ map: canvasTex(IC.goldRing()), transparent: true, opacity: 0.6, depthWrite: false })); this.goldRing.rotation.x = -PI / 2; this.goldRing.position.y = 0.0; this.arena.add(this.goldRing);
+    const pg = new T.ConeGeometry(2.6, 11, 7); this.pines = new T.InstancedMesh(pg, new T.MeshBasicMaterial({ color: 0x0f2f3a }), 46); const mt = new T.Matrix4();
+    for (let i = 0; i < 46; i++) { const a = i / 46 * PI * 2 + Math.sin(i * 7.3) * 0.08, r = 46 + (Math.sin(i * 12.9) * 0.5 + 0.5) * 46, sc = 0.7 + (Math.sin(i * 3.7) * 0.5 + 0.5) * 0.9; mt.makeScale(sc, sc, sc); mt.setPosition(Math.cos(a) * r, -9 + sc * 5, Math.sin(a) * r); this.pines.setMatrixAt(i, mt); }
+    this.pines.frustumCulled = false; this.scene.add(this.pines);
+    this.falls = new T.Group(); const ft = canvasTex(gradientStrip([[0, 'rgba(255,60,16,0.95)'], [0.6, 'rgba(255,96,20,0.95)'], [1, 'rgba(255,190,80,1)']]));
+    for (let i = 0; i < 7; i++) { const a = i / 7 * PI * 2 + 0.4, w = 7 + (i % 3) * 4; const m = new T.Mesh(new T.PlaneGeometry(w, 70), new T.MeshBasicMaterial({ map: ft, transparent: true, opacity: 0.75, fog: false })); m.position.set(Math.cos(a) * 62, 18, Math.sin(a) * 62); m.lookAt(0, 18, 0); this.falls.add(m); }
+    this.scene.add(this.falls);
     // 場外：雲海／岩漿
     this.belowMat = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: true });
     this.below = new T.Mesh(new T.PlaneGeometry(900, 900), this.belowMat); this.below.rotation.x = -PI / 2;
@@ -6929,7 +6960,7 @@ class Renderer3D {
   }
 
   applyTheme(id) {
-    const th = THEMES[id] || THEMES.p1;
+    const th = THEMES[id];
     this.themeId = id;
     const cols = th.sky.map((s) => new T.Color(s));
     const g = this.sky.geometry, pos = g.attributes.position, col = g.attributes.color;
@@ -6941,19 +6972,16 @@ class Renderer3D {
     col.needsUpdate = true;
     this.scene.fog = new T.Fog(th.fog, th.fogNear, th.fogFar);
     this.hemi.color.set(th.hemi[0]); this.hemi.groundColor.set(th.hemi[1]); this.hemi.intensity = th.hemi[2];
-    this.sun.color.set(th.sun[0]); this.sun.intensity = th.sun[1];
+    MD.RIM.value.set(th.rim); this.sun.color.set(th.sun[0]); this.sun.intensity = th.sun[1];
     if (this.floorMat.map) this.floorMat.map.dispose();
-    this.floorMat.map = canvasTex(floorCanvas(th.floor)); this.floorMat.map.anisotropy = 8;
-    if (th.floor === 'lava') {
-      this.floorMat.emissiveMap = canvasTex(lavaCracks()); this.floorMat.emissive = new T.Color(0xff6a20); this.floorMat.emissiveIntensity = 0.75;
-    } else { this.floorMat.emissiveMap = null; this.floorMat.emissive = new T.Color(0x000000); }
+    this.floorMat.map = canvasTex(IC.ground(th.floor)); this.floorMat.map.anisotropy = 8;
+    { this.floorMat.emissiveMap = null; this.floorMat.emissive = new T.Color(0x000000); }
     this.floorMat.needsUpdate = true;
-    this.platformMat.color.set(th.floor === 'lava' ? 0x3a2a24 : th.floor === 'earth' ? 0x6a5440 : 0x8a96a0);
-    this.wallMat.color.set(th.wall);
+    this.platformMat.color.set(th.stone); this.apron.visible = !!th.apron; if (th.apron) this.apron.material.color.set(th.apron); this.showScenery(th);
     if (this.belowMat.map) this.belowMat.map.dispose();
     const lava = th.below === 'lava';
     this.belowMat.map = canvasTex(cloudCanvas(th.below), true); this.belowMat.map.repeat.set(lava ? 6 : 3, lava ? 6 : 3);
-    this.belowMat.color.set(lava ? 0x9a8a80 : th.below === 'dust' ? 0xd8c0a0 : 0xffffff); this.belowMat.opacity = lava ? 1 : 0.85;
+    this.belowMat.color.set(th.belowCol); this.belowMat.opacity = lava ? 1 : 0.85;
     this.belowMat.needsUpdate = true;
     this.below.position.y = lava ? -9 : -26;
     this.fireLight.visible = this.Q.fireLight && id === 'p2';
@@ -6968,7 +6996,7 @@ class Renderer3D {
     for (const { k, x, z } of list) {
       const col = WM_COLOR[k], num = /\d/.test(k);
       const m = new T.Mesh(num ? this.wmGeo.num : this.wmGeo.let, new T.MeshBasicMaterial({ map: iconTex('wm' + k, () => IC.waymark(k, col)), transparent: true, depthWrite: false, opacity: num ? 0.75 : 0.95 }));
-      m.rotation.x = -PI / 2; m.position.set(x, 0.025, z); m.renderOrder = 1;
+      m.rotation.x = -PI / 2; m.position.set(x, 0.025, z); m.renderOrder = -1;
       this.wmGroup.add(m);
       // 光柱：數字標點細一點、淡一點
       const beam = new T.Mesh(num ? this.wmGeo.beamNum : this.wmGeo.beam, new T.MeshBasicMaterial({ color: col, map: this.wmBeamTex, transparent: true, opacity: num ? 0.28 : 0.35, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
@@ -6989,9 +7017,9 @@ class Renderer3D {
   makeChar(role) {
     const m = MD.character(role);
     m.group.rotation.order = 'YXZ';
-    const ring = new T.Mesh(SH(new T.RingGeometry(0.7, 0.9, 40)), new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false }));
+    const ring = new T.Mesh(SH(new T.RingGeometry(0.7, 0.9, 40)), new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false }));
     ring.rotation.x = -PI / 2; ring.position.y = 0.04; ring.visible = false;
-    const lab = textSprite(role.key, { fg: '#fff', bg: role.color, size: 42 });
+    const lab = textSprite(role.key, { fg: role.ink, bg: role.color, size: 42 }); lab.userData.base = lab.scale.clone();
     lab.position.y = 2.6;
     const markers = {};
     for (const k of MARK_TYPES) { const s = iconSprite(IC.marker(k), 1.25); s.visible = false; m.group.add(s); markers[k] = s; }
@@ -6999,7 +7027,7 @@ class Renderer3D {
     this.scene.add(m.group);
     const blob = this.blob(0.6); this.scene.add(blob);
     // 讀條光圈（腳下，藍：攻擊、金：復活）與倒地者的「已收到復活」標記：放在場景上（倒地時角色群組會躺平）
-    const castRing = new T.Mesh(SH(new T.RingGeometry(0.95, 1.2, 48)), new T.MeshBasicMaterial({ color: 0x7fc4ff, side: T.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false, blending: T.AdditiveBlending }));
+    const castRing = new T.Mesh(SH(new T.RingGeometry(0.62, 0.7, 48)), new T.MeshBasicMaterial({ color: 0x7fc4ff, side: T.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }));
     castRing.rotation.x = -PI / 2; castRing.visible = false; this.scene.add(castRing);
     const raiseMark = textSprite('✚ 復活', { fg: '#2a1d00', bg: '#ffd866', size: 34 }); raiseMark.visible = false; this.scene.add(raiseMark);
     return { m, ring, lab, markers, blob, castRing, raiseMark, kbRef: null, kbT0: 0, kbDur: 1, deadT: -1, fallY: 0, spin: 0, walkSm: 0 };
@@ -7037,7 +7065,7 @@ class Renderer3D {
   makeBubble(z) {
     const group = new T.Group();
     const dome = new T.Mesh(new T.SphereGeometry(z.r, 40, 16, 0, PI * 2, 0, PI / 2), new T.MeshBasicMaterial({ color: 0x66c4ff, transparent: true, opacity: 0.16, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
-    const disc = new T.Mesh(new T.CircleGeometry(z.r, 64), new T.MeshBasicMaterial({ color: 0x66c4ff, map: this.texRadial, transparent: true, opacity: 0.4, depthWrite: false }));
+    const disc = new T.Mesh(new T.CircleGeometry(z.r, 64), new T.MeshBasicMaterial({ color: 0x66c4ff, map: this.texZone, transparent: true, opacity: 0.4, depthWrite: false }));
     disc.rotation.x = -PI / 2; disc.position.y = 0.04;
     const lab = textSprite(z.label || '', { size: 36 }); lab.position.y = z.r + 0.8;
     group.add(dome, disc, lab); group.userData = { dome, disc };
@@ -7047,7 +7075,7 @@ class Renderer3D {
   /** 污泥：石牢被炸開後留下的地面（踩到會死）。 */
   makeSludge(z) {
     const group = new T.Group();
-    const disc = new T.Mesh(new T.CircleGeometry(z.r, 40), new T.MeshBasicMaterial({ color: 0x3a2418, map: this.texRadial, transparent: true, opacity: 0.85, depthWrite: false }));
+    const disc = new T.Mesh(new T.CircleGeometry(z.r, 40), new T.MeshBasicMaterial({ color: 0x3a2418, map: this.texZone, transparent: true, opacity: 0.85, depthWrite: false }));
     disc.rotation.x = -PI / 2; disc.position.y = 0.045;
     const rim = new T.Mesh(new T.RingGeometry(z.r - 0.18, z.r, 48), new T.MeshBasicMaterial({ color: 0xb06ab0, transparent: true, opacity: 0.8, depthWrite: false, side: T.DoubleSide, toneMapped: false }));
     rim.rotation.x = -PI / 2; rim.position.y = 0.05;
@@ -7056,28 +7084,28 @@ class Renderer3D {
     this.scene.add(group);
     return group;
   }
-  /** 場地縮小：外圈危險區（預告時半透明橘色，生效後變成深色碎地＋內緣光牆；不閃爍）。 */
+  /** 場地縮小：外圈危險區（預告＝半透明紅色，生效＝掉下去的深色＋新的紫色電網；不閃爍）。 */
   updateShrink(sk, t) {
     if (!sk || t < sk.warn) { if (this.shrinkObj) this.shrinkObj.visible = false; return; }
     if (!this.shrinkObj || this.shrinkObj.userData.sk !== sk) {
       if (this.shrinkObj) { this.scene.remove(this.shrinkObj); disposeTree(this.shrinkObj); }
       const g = new T.Group();
-      const band = new T.Mesh(new T.RingGeometry(sk.r, sk.prev || C.ARENA_R + 1.0, 128, 1), new T.MeshBasicMaterial({ color: 0xff8a30, transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false }));
+      const band = new T.Mesh(new T.RingGeometry(sk.r, sk.prev || C.ARENA_R + 1.0, 128, 1), new T.MeshBasicMaterial({ color: TINT.danger, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false }));
       band.rotation.x = -PI / 2; band.position.y = 0.036;
       // 上一次縮小已生效的外圈（深色）
-      const old = new T.Mesh(new T.RingGeometry(sk.prev || C.ARENA_R, C.ARENA_R + 1.0, 128, 1), new T.MeshBasicMaterial({ color: 0x4a1c0c, transparent: true, opacity: 0.82, depthWrite: false, toneMapped: false }));
+      const old = new T.Mesh(new T.RingGeometry(sk.prev || C.ARENA_R, C.ARENA_R + 1.0, 128, 1), new T.MeshBasicMaterial({ color: 0x180604, transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false }));
       old.rotation.x = -PI / 2; old.position.y = 0.035; old.visible = !!sk.prev;
-      const edge = new T.Mesh(new T.RingGeometry(sk.r - 0.15, sk.r + 0.15, 128), new T.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide, toneMapped: false }));
+      const edge = new T.Mesh(new T.RingGeometry(sk.r - 0.15, sk.r + 0.15, 128), new T.MeshBasicMaterial({ color: 0xffd0d4, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide, toneMapped: false }));
       edge.rotation.x = -PI / 2; edge.position.y = 0.04;
-      const wall = new T.Mesh(new T.CylinderGeometry(sk.r, sk.r, 1.8, 128, 1, true), new T.MeshBasicMaterial({ color: 0xffa040, map: this.wallTex, transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
-      wall.position.y = 0.9;
+      const wall = new T.Mesh(new T.CylinderGeometry(sk.r, sk.r, 1.15, 128, 1, true), new T.MeshBasicMaterial({ color: BARRIER, map: this.wallTex, transparent: true, opacity: 0.95, toneMapped: false, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      wall.position.y = 0.57;
       g.add(band, old, edge, wall); g.userData = { sk, band, edge, wall };
       this.scene.add(g); this.shrinkObj = g;
     }
     const u = this.shrinkObj.userData, on = t >= sk.from;
     this.shrinkObj.visible = true;
-    u.band.material.color.set(on ? 0x4a1c0c : 0xff8a30); u.band.material.opacity = on ? 0.82 : 0.32;
-    u.wall.visible = on;
+    u.band.material.color.set(on ? 0x180604 : TINT.danger); u.band.material.opacity = on ? 0.92 : 0.45;
+    u.wall.visible = on; u.edge.material.color.set(on ? 0xc9a6ff : 0xffd0d4);
   }
   /** 泰坦落地：塵土與衝擊波。 */
   landing(x, z) {
@@ -7105,81 +7133,60 @@ class Renderer3D {
   // ---------------------------------------------------------------- 預警圈
   buildFx(f) {
     const tint = /Searing/.test(f.label) ? TINT.fire : (TINT[f.tint] || TINT.danger);
-    const col = new T.Color(tint);
     const g = new T.Group(), flat = new T.Group(); flat.rotation.x = -PI / 2; g.add(flat);
-    // 預警圈不做色調映射，顏色才會跟 FF14 一樣鮮明
-    const fillMat = new T.MeshBasicMaterial({ color: col, map: f.kind === 'rect' ? this.texLinear : this.texRadial, transparent: true, opacity: 0.5, depthWrite: false, side: T.DoubleSide, toneMapped: false });
-    const progMat = new T.MeshBasicMaterial({ color: col.clone().lerp(WHITE, 0.45), transparent: true, opacity: 0.2, depthWrite: false, side: T.DoubleSide, toneMapped: false });
-    const edgeMat = new T.MeshBasicMaterial({ color: col.clone().lerp(WHITE, 0.55), transparent: true, opacity: 1, depthWrite: false, side: T.DoubleSide, toneMapped: false });
-    const add = (geom, mat) => { const m = new T.Mesh(geom, mat); flat.add(m); return m; };
-    let prog = null;
-    const E = 0.16;
-    if (f.kind === 'circle') {
-      add(new T.CircleGeometry(f.r, 64), fillMat);
-      prog = add(new T.CircleGeometry(f.r, 64), progMat);
-      add(new T.RingGeometry(Math.max(0, f.r - E), f.r, 64), edgeMat);
-    } else if (f.kind === 'ring') {
-      add(new T.RingGeometry(f.inner, f.r, 96), fillMat);
-      prog = add(new T.RingGeometry(f.inner, f.r, 96), progMat);
-      add(new T.RingGeometry(f.inner, f.inner + E, 96), edgeMat);
-      add(new T.RingGeometry(Math.max(f.inner, f.r - E), f.r, 96), edgeMat);
-    } else if (f.kind === 'cone') {
-      add(new T.CircleGeometry(f.len, 48, -f.half, f.half * 2), fillMat);
-      prog = add(new T.CircleGeometry(f.len, 48, -f.half, f.half * 2), progMat);
-      add(new T.RingGeometry(f.len - E, f.len, 48, 1, -f.half, f.half * 2), edgeMat);
-      for (const s of [-1, 1]) {
-        const bg = new T.PlaneGeometry(f.len, E); bg.translate(f.len / 2, 0, 0);
-        const b = add(bg, edgeMat); b.rotation.z = s * f.half;
-      }
-    } else {
-      const fg = new T.PlaneGeometry(f.len, f.w); fg.translate(f.len / 2, 0, 0);
-      add(fg, fillMat);
-      const pg = new T.PlaneGeometry(f.len, f.w); pg.translate(f.len / 2, 0, 0);
-      prog = add(pg, progMat);
-      for (const s of [-1, 1]) {
-        const bg = new T.PlaneGeometry(f.len, E); bg.translate(f.len / 2, s * (f.w / 2 - E / 2), 0); add(bg, edgeMat);
-      }
-      const end = new T.PlaneGeometry(E, f.w); end.translate(f.len - E / 2, 0, 0); add(end, edgeMat);
-      const st = new T.PlaneGeometry(E, f.w); st.translate(E / 2, 0, 0); add(st, edgeMat);
-    }
+    const kind = { circle: 0, ring: 1, cone: 2, rect: 3 }[f.kind];
+    const mat = new T.ShaderMaterial({
+      uniforms: { uCol: { value: new T.Color(tint) }, uKind: { value: kind }, uR: { value: f.r || f.len || 0 }, uIn: { value: f.inner || 0 }, uLen: { value: f.len || 0 }, uW: { value: f.w || 0 }, uHalf: { value: f.half || 0 }, uP: { value: 0 }, uA: { value: 1 }, uFlash: { value: 0 }, uEarly: { value: 0 } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `varying vec2 vP; uniform vec3 uCol; uniform int uKind; uniform float uR,uIn,uLen,uW,uHalf,uP,uA,uFlash,uEarly;
+      void main(){
+        float l = length(vP), d, s;
+        if (uKind==0) { d = uR - l; s = l/uR; }
+        else if (uKind==1) { d = min(uR - l, l - uIn); s = 2.0; }
+        else if (uKind==2) { float a = uHalf - abs(atan(vP.y, vP.x)); d = min(uLen - l, a > 1.5708 ? l : l*sin(a)); s = l/uLen; }
+        else { d = min(min(vP.x, uLen - vP.x), uW*0.5 - abs(vP.y)); s = vP.x/uLen; }
+        float aa = fwidth(d); if (d < -aa) discard;
+        float inside = smoothstep(-aa, aa*0.5, d);
+        float edge = 1.0 - smoothstep(0.17-aa, 0.17+aa, d);
+        float casing = (1.0 - smoothstep(0.34-aa, 0.34+aa, d)) * (1.0-edge);
+        float glow = exp(-max(d,0.0)*0.9);
+        float done = s < 1.5 ? 1.0 - smoothstep(uP - 0.004, uP + 0.004, s) : uP;
+        vec3 c = uCol; float al = mix(0.62, 0.80, glow) + 0.10*done;
+        c = mix(c, vec3(1.0), 0.10*done);
+        c = mix(c, uCol*0.12, casing*0.85); al = mix(al, 0.80, casing);
+        c = mix(c, mix(uCol, vec3(1.0), 0.62), edge); al = mix(al, 1.0, edge);
+        if (uEarly > 0.5) al *= 0.45;
+        if (uFlash > 0.0) { c = mix(c, vec3(1.0), 0.6); al = 0.85*uFlash; }
+        gl_FragColor = vec4(c, al*uA*inside);
+        #include <colorspace_fragment>
+      }`,
+      transparent: true, depthWrite: false, side: T.DoubleSide, toneMapped: false });
+    let geom;
+    if (f.kind === 'rect') { geom = new T.PlaneGeometry(f.len, f.w); geom.translate(f.len / 2, 0, 0); }
+    else { const R = f.kind === 'cone' ? f.len : f.r; geom = new T.PlaneGeometry(R * 2, R * 2); }
+    const m = new T.Mesh(geom, mat); m.renderOrder = 0; flat.add(m);
+    const add = (geo, mm) => { const x = new T.Mesh(geo, mm); flat.add(x); return x; };
     let deco = null;
     if (f.tint === 'share' && f.kind === 'circle') {
-      deco = add(new T.PlaneGeometry(f.r * 2, f.r * 2), new T.MeshBasicMaterial({ map: this.texStack, transparent: true, depthWrite: false, opacity: 0.9, color: 0xffe2a0 }));
-      deco.position.z = 0.01;
+      deco = add(new T.PlaneGeometry(f.r * 2, f.r * 2), new T.MeshBasicMaterial({ map: this.texStack, transparent: true, depthWrite: false, opacity: 0.9, color: 0xffe2a0, toneMapped: false })); deco.position.z = 0.01;
     } else if (f.tint === 'line' && f.kind === 'rect') {
       const tex = this.texChev.clone(); tex.needsUpdate = true; tex.repeat.set(f.len / (f.w * 0.9), 1);
       const dg = new T.PlaneGeometry(f.len, f.w * 0.3); dg.translate(f.len / 2, 0, 0);
-      deco = add(dg, new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.3, color: 0xe8fff4, toneMapped: false }));
-      deco.position.z = 0.01; deco.userData.tex = tex;
+      deco = add(dg, new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.3, color: 0xe8fff4, toneMapped: false })); deco.position.z = 0.01; deco.userData.tex = tex;
     }
     g.position.y = 0.03 + (f.id % 9) * 0.004;
-    g.renderOrder = 2;
-    g.userData = { fillMat, progMat, edgeMat, prog, deco, col };
+    g.userData = { mat, deco };
     this.scene.add(g);
     return g;
   }
   updateFx(obj, f, st, t, now) {
-    const u = obj.userData;
+    const u = obj.userData, q = u.mat.uniforms;
     obj.position.x = f.x; obj.position.z = f.z;
     if (f.kind === 'cone' || f.kind === 'rect') obj.rotation.y = f.rot - PI / 2;
-    const p = st.early ? 0 : Math.max(0, Math.min(1, (t - f.t0) / Math.max(0.05, f.t1 - f.t0)));
-    if (st.flash > 0) {
-      u.fillMat.color.copy(u.col).lerp(WHITE, 0.6); u.fillMat.opacity = 0.75 * st.flash;
-      u.edgeMat.opacity = st.flash; if (u.prog) u.prog.visible = false;
-    } else {
-      u.fillMat.color.copy(u.col);
-      u.fillMat.opacity = st.early ? 0.2 : 0.42 + 0.18 * p;
-      u.edgeMat.opacity = st.early ? 0.45 : 0.8 + 0.2 * Math.sin(now * 0.012);
-      if (u.prog) {
-        u.prog.visible = !st.early;
-        if (f.kind === 'circle' || f.kind === 'cone') u.prog.scale.set(Math.max(0.001, p), Math.max(0.001, p), 1);
-        else if (f.kind === 'rect') u.prog.scale.set(Math.max(0.001, p), 1, 1);
-        else u.progMat.opacity = 0.1 + 0.3 * p;
-      }
-    }
+    q.uP.value = st.early ? 0 : Math.max(0, Math.min(1, (t - f.t0) / Math.max(0.05, f.t1 - f.t0)));
+    q.uFlash.value = st.flash; q.uEarly.value = st.early ? 1 : 0;
     if (u.deco) {
-      if (u.deco.userData.tex) u.deco.userData.tex.offset.x = -now * 0.0012;
-      else u.deco.rotation.z = now * 0.0008;
+      if (u.deco.userData.tex) u.deco.userData.tex.offset.x = -now * 0.0012; else u.deco.rotation.z = now * 0.0008;
       u.deco.material.opacity = st.flash > 0 ? 0.5 * st.flash : (u.deco.userData.tex ? 0.32 : 0.85);
     }
   }
@@ -7193,7 +7200,8 @@ class Renderer3D {
     this.addEffect(m, 0.9, (k) => { m.scale.set(1 + k * 0.25, Math.min(1, k * 5) * (1 - k * 0.3), 1 + k * 0.25); m.material.opacity = (1 - k) * 0.95; m.rotation.y += 0.05; });
   }
   shockRing(x, z, r0, r1, color, y, dur) {
-    const m = new T.Mesh(SH(this.ringGeo || (this.ringGeo = new T.RingGeometry(0.86, 1, 64))), new T.MeshBasicMaterial({ color, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+    const thin = r1 > 6;   // 大圈用細環，才不會整片發白蓋住地面
+    const m = new T.Mesh(thin ? this.ringThin : this.ringGeo, new T.MeshBasicMaterial({ color, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
     m.rotation.x = -PI / 2; m.position.set(x, y || 0.15, z);
     this.addEffect(m, dur || 0.55, (k) => { const r = r0 + (r1 - r0) * (1 - Math.pow(1 - k, 2)); m.scale.set(r, r, 1); m.material.opacity = 1 - k; });
   }
@@ -7370,6 +7378,29 @@ class Renderer3D {
     }
   }
 
+  /** 隊友名牌：遠近大小固定、互相避開。最多往上疊兩層；再擠就縮小留在本人頭上，才看得出是誰的。 */
+  placeLabels() {
+    const BASE_Y = 2.45, REF_DIST = 19, TRIES = 4;
+    const world = new T.Vector3(), scr = new T.Vector3(), placed = [];
+    const labs = this.charObjs.filter((ob) => ob.m.group.visible && ob.lab.visible).map((ob) => {
+      ob.lab.position.y = BASE_Y; ob.lab.getWorldPosition(world);
+      return { spr: ob.lab, dist: world.distanceTo(this.camera.position), x: world.x, y: world.y, z: world.z };
+    }).sort((p, q) => p.dist - q.dist);
+    const tilt = Math.max(0.35, Math.cos(this.cam.pitch));   // 俯視時往上移同樣距離，畫面上位移比較小
+    for (const L of labs) {
+      const base = L.spr.userData.base, k = Math.min(1, L.dist / REF_DIST);
+      const w = base.x * k / L.dist, h = base.y * k / L.dist;
+      let lift = 0, free = false;
+      for (let n = 0; n < TRIES && !free; n++) {
+        scr.set(L.x, L.y + lift, L.z).project(this.camera);
+        free = !placed.some((b) => Math.abs(b.x - scr.x) < b.w + w && Math.abs(b.y - scr.y) < (b.h + h) * 1.18);
+        if (free) placed.push({ x: scr.x, y: scr.y, w, h }); else lift += base.y * k * 0.63 / tilt;
+      }
+      L.spr.scale.copy(base).multiplyScalar(free ? k : k * 0.55);
+      L.spr.position.y = BASE_Y + (free ? lift : -0.25);
+    }
+  }
+
   // ---------------------------------------------------------------- 每幀
   render(sim, o) {
     const now = o.now;
@@ -7480,7 +7511,7 @@ class Renderer3D {
         info.prevLift = a.lift || 0;
       }
       if (!a.visible) continue;
-      const who = a.look === 'garuda' ? 'Garuda' : a.look === 'ifrit' ? '伊弗利特' : a.name;
+      const who = a.look === 'garuda' ? '迦樓羅' : a.look === 'ifrit' ? '伊弗利特' : a.name;
       const cast = sim.activeCasts().find((c) => c.who === who && t <= c.t1);
       const castP = cast ? Math.max(0.01, (t - cast.t0) / Math.max(0.1, cast.t1 - cast.t0)) : 0;
       const op = a.targetable === false && (a.look === 'garuda' || a.look === 'ifrit' || a.look === 'titan' || a.look === 'ultima') ? 0.45 : 1;
@@ -7569,7 +7600,7 @@ class Renderer3D {
     // 預警圈與判定特效
     const live = new Set();
     for (const f of sim.fx) {
-      if (/Whirlwind/.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) this.tornado(f, t);
+      if (TORNADO_RE.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) this.tornado(f, t);
       if (/Feather Rain/.test(f.label) && t >= f.t0 && t < f.t1 && dts > 0 && Math.random() < 0.5) {
         const [x, z] = this.samplePoint(f);
         this.feathers.spawn(x, 9 + Math.random() * 3, z, (Math.random() - 0.5), -11, (Math.random() - 0.5), 0.9, WHITE, 0, 1);
@@ -7660,8 +7691,10 @@ class Renderer3D {
     const jx = sh * Math.sin(tsec * 47), jy = sh * 0.6 * Math.sin(tsec * 61 + 1.3), jz = sh * Math.sin(tsec * 53 + 2.1);
     const fy = me.alive ? 1.3 : 0.6;
     this.camera.position.set(mp.x + Math.sin(cam.yaw) * cp * cam.dist + jx, fy + sp * cam.dist + jy, mp.z + Math.cos(cam.yaw) * cp * cam.dist + jz);
-    this.camera.lookAt(mp.x + jx * 0.5, fy, mp.z + jz * 0.5);
+    this.camera.lookAt(mp.x + jx * 0.5, fy + cam.dist * 0.1, mp.z + jz * 0.5);
     this.sky.position.copy(this.camera.position);
+    this.camera.updateMatrixWorld();
+    this.placeLabels();
     this.renderer.render(this.scene, this.camera);
   }
 }
@@ -7916,12 +7949,11 @@ function seg(id, cb) {
   const el = $(id);
   el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     if (b.disabled) return;
-    el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-    b.blur();
+    setSeg(id, b.dataset.v);
     cb(b.dataset.v);
   }));
 }
-function setSeg(id, v) { $(id).querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === String(v))); }
+function setSeg(id, v) { $(id).querySelectorAll('button').forEach((x) => { const on = x.dataset.v === String(v); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
 
 /** 起始點清單：完整體驗時把各階段的檢查點串起來。 */
 function cpList() {
@@ -7946,12 +7978,12 @@ function buildSide() {
   const roles = $('roles');
   ROLES.forEach((r) => {
     const b = document.createElement('button');
-    b.className = 'role'; b.innerHTML = `${r.key}<small></small>`; b.style.background = r.color; b.title = r.name; b.dataset.slot = r.slot;
-    b.addEventListener('click', () => { b.blur(); pickRole(r.slot); });
+    b.className = 'role'; b.innerHTML = `${r.key}<small></small>`; b.style.background = r.color; b.style.color = r.ink; b.title = r.name; b.dataset.slot = r.slot;
+    b.addEventListener('click', () => pickRole(r.slot));
     roles.appendChild(b);
   });
   rebuildCp();
-  $('cp').addEventListener('change', () => { $('cp').blur(); if (isGuest()) { $('cp').value = S.cp; return; } S.cp = +$('cp').value; newRun(S.seed); });
+  $('cp').addEventListener('change', () => { if (isGuest()) { $('cp').value = S.cp; return; } S.cp = +$('cp').value; newRun(S.seed); });
 
   seg('seg-phase', (v) => { S.pid = v; S.cp = 0; rebuildCp(); newRun(S.seed); });
   // 教學／實戰：連線時只影響自己的畫面，不重開
@@ -7972,16 +8004,16 @@ function buildSide() {
     else newRun(S.seed);
     if (isHost()) sendCfg();
   });
-  $('b-giveup').addEventListener('click', (e) => { e.currentTarget.blur(); giveUp(); });
-  $('raise').addEventListener('click', (e) => { e.currentTarget.blur(); acceptRaise(); });
+  $('b-giveup').addEventListener('click', giveUp);
+  $('raise').addEventListener('click', acceptRaise);
 
-  $('b-start').addEventListener('click', (e) => { e.currentTarget.blur(); startPause(); });
-  $('b-restart').addEventListener('click', (e) => { e.currentTarget.blur(); if (hostOk()) newRun(S.seed); });
-  $('b-new').addEventListener('click', (e) => { e.currentTarget.blur(); if (hostOk()) newRun(randSeed()); });
-  $('b-demo').addEventListener('click', (e) => { e.currentTarget.blur(); toggleDemo(); });
-  $('banner').addEventListener('click', (e) => { if (e.target.closest('[data-act="start"]')) { e.target.blur(); startPause(); } });
-  $('togglepanel').addEventListener('click', (e) => { e.currentTarget.blur(); togglePanel(); });
-  $('keys').innerHTML = '<kbd>WASD</kbd> 移動　<kbd>Space</kbd> 開始/暫停<br><kbd>R</kbd> 重來　<kbd>N</kbd> 換隨機　<kbd>V</kbd> 視角　<kbd>P</kbd> AI 代打<br><kbd>Tab</kbd> 選 Boss　點隊伍列表／角色選隊友';
+  $('b-start').addEventListener('click', startPause);
+  $('b-restart').addEventListener('click', () => { if (hostOk()) newRun(S.seed); });
+  $('b-new').addEventListener('click', () => { if (hostOk()) newRun(randSeed()); });
+  $('b-demo').addEventListener('click', toggleDemo);
+  $('banner').addEventListener('click', (e) => { if (e.target.closest('[data-act="start"]')) startPause(); });
+  $('togglepanel').addEventListener('click', togglePanel);
+  $('keys').innerHTML = '<kbd>WASD</kbd> 移動　<kbd>Space</kbd> 開始/暫停<br><kbd>R</kbd> 重來　<kbd>N</kbd> 換一組　<kbd>V</kbd> 視角　<kbd>P</kbd> AI 代打<br><kbd>Tab</kbd> 選 Boss　點隊伍列表／角色選隊友';
 }
 
 const P3V_STORE = 'uwu-trainer-p3v';
@@ -8008,7 +8040,6 @@ function buildCamSettings() {
   };
   rows.forEach(([id, key]) => { $(id).value = cur[key]; $(id).addEventListener('input', apply); });
   $('cam-reset').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     rows.forEach(([id, key]) => { $(id).value = CAM_DEFAULT[key]; });
     apply();
   });
@@ -8022,7 +8053,6 @@ function buildQualitySetting() {
   const apply = (q) => { cur.q = q; setSeg('seg-quality', q); r3d.setQuality(q); saveSetting(QUALITY_STORE, cur); };
   seg('seg-quality', apply);
   $('perf-copy').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     const text = perfText();
     navigator.clipboard.writeText(text).then(() => toast('效能資訊已複製，貼給隊友或開發者即可'), () => toast('無法存取剪貼簿：請直接截圖設定裡的效能資訊'));
   });
@@ -8043,7 +8073,7 @@ function buildAudioSettings() {
   $('vol').addEventListener('input', apply);
   $('mute').addEventListener('change', apply);
   apply();
-  $('b-test-sfx').addEventListener('click', (e) => { e.currentTarget.blur(); sfx.unlock(); setTimeout(() => sfx.play('markMe'), 30); });
+  $('b-test-sfx').addEventListener('click', () => { sfx.unlock(); setTimeout(() => sfx.play('markMe'), 30); });
 }
 
 // 場地標點：沒自訂過就用各階段的攻略預設（換階段自動切換）；自訂過就整場共用，存在瀏覽器
@@ -8105,11 +8135,11 @@ function buildWaymarks() {
     b.dataset.wm = k;
     if (k === 'del') { b.textContent = '✕'; b.title = '移除標點：選這個再點地圖上的標點'; }
     else { b.textContent = k; b.className = /\d/.test(k) ? 'num' : 'let'; b.style.setProperty('--c', WM_COLOR[k]); b.title = `放置 ${k}：選這個再點地圖`; }
-    b.addEventListener('click', (e) => { e.currentTarget.blur(); setWmTool(wm.tool === k ? null : k); });
+    b.addEventListener('click', () => { setWmTool(wm.tool === k ? null : k); });
     row.appendChild(b);
   }
-  $('wm-reset').addEventListener('click', (e) => { e.currentTarget.blur(); setWmTool(null); setWaymarks(wmDefault(curPid()), false); });
-  $('wm-clear').addEventListener('click', (e) => { e.currentTarget.blur(); setWmTool(null); setWaymarks([], true); });
+  $('wm-reset').addEventListener('click', () => { setWmTool(null); setWaymarks(wmDefault(curPid()), false); });
+  $('wm-clear').addEventListener('click', () => { setWmTool(null); setWaymarks([], true); });
   const saved = loadWaymarks();
   wm.custom = !!saved; wm.pid = curPid(); wm.list = saved || wmDefault(wm.pid); wm.ver++;
 }
@@ -8141,10 +8171,11 @@ function syncSide() {
     : '其他隊友隱藏，但他們的機制視為正確處理，只判定你的職責。';
   $('speedsec').style.display = S.mode === 'guide' ? '' : 'none';
   stage.dataset.assist = S.mode === 'guide' ? '1' : '0';
+  stage.dataset.phase = S.phase;
   $('modetag').textContent = (S.mode === 'guide' ? '教學指引' : '實戰模擬');
   $('ttl').textContent = '絕神兵 ' + (fullMode() ? '完整體驗：' + PH().name : PH().name.replace(' ', '・'));
   document.title = '絕神兵練習器・' + (fullMode() ? '完整體驗' : PH().name);
-  document.querySelectorAll('.role').forEach((b) => b.classList.toggle('on', +b.dataset.slot === S.role));
+  document.querySelectorAll('.role').forEach((b) => { const on = +b.dataset.slot === S.role; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const rd = PH().roleDescFor ? PH().roleDescFor(S.p3v) : PH().roleDesc;
   $('roledesc').textContent = ROLES[S.role].name + (fullMode() ? `（${PH().name}）` : '') + '：' + rd[S.role];
   $('cp').value = S.cp;
@@ -8153,7 +8184,7 @@ function syncSide() {
   const demo = S.sim && S.sim.pc.auto;
   $('b-demo').textContent = demo ? 'AI 代打中' : 'AI 代打';
   $('b-demo').title = demo ? '目前由 AI 代打，點一下接手（P）' : 'AI 代打（P）';
-  $('b-demo').classList.toggle('primary', !!demo);
+  $('b-demo').classList.toggle('on', !!demo);
   setSeg('seg-view', S.view);
   setSeg('seg-party', S.party);
   // 連線：隊員不能控制；連線時固定 1 倍速
@@ -8473,19 +8504,16 @@ function buildNet() {
   const q = new URLSearchParams(location.search).get('room');
   if (q) $('net-room').value = q.toUpperCase().slice(0, 4);
   $('net-create').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     let c = ''; for (let i = 0; i < 4; i++) c += ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)];
     netConnect(c);
   });
   $('net-join').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     const c = ($('net-room').value || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(c)) { $('net-msg').textContent = '房號是 4 個英數字。'; return; }
     netConnect(c);
   });
-  $('net-leave').addEventListener('click', (e) => { e.currentTarget.blur(); netLeave(); });
+  $('net-leave').addEventListener('click', () => netLeave());
   $('net-copy').addEventListener('click', (e) => {
-    e.currentTarget.blur();
     const text = served() ? `${location.origin}${location.pathname}?room=${N.room}` : N.room;
     navigator.clipboard.writeText(text).then(() => toast(served() ? '已複製邀請連結' : '已複製房號'), () => toast('房號：' + N.room));
   });
@@ -8493,15 +8521,16 @@ function buildNet() {
   syncNet();
 }
 function syncNet() {
-  const on = netOn();
+  const on = netOn(), top = on || new URLSearchParams(location.search).has('room');
+  $('netsec').classList.toggle('top', top);
+  if (top) $('netsec').open = true;
   $('net-off').style.display = on ? 'none' : '';
   $('net-on').style.display = on ? '' : 'none';
-  $('app').classList.toggle('net-guest', isGuest());
   if (!on) { syncRoleButtons(); return; }
   $('net-code').textContent = N.room;
   $('net-members').innerHTML = N.members.map((m) => {
     const slot = N.roles[m.id];
-    const role = slot === undefined ? '<span class="nk none">觀戰</span>' : `<span class="nk" style="background:${ROLES[slot].color}">${ROLES[slot].key}</span>`;
+    const role = slot === undefined ? '<span class="nk none">觀戰</span>' : `<span class="nk" style="background:${ROLES[slot].color};color:${ROLES[slot].ink}">${ROLES[slot].key}</span>`;
     const tags = (m.id === N.host ? '<em>房主</em>' : '') + (m.id === N.me ? '<em class="me">你</em>' : '');
     const xfer = isHost() && m.id !== N.me ? `<button class="btn mini" data-xfer="${m.id}">轉讓房主</button>` : '';
     return `<div class="nm-row">${role}<span class="nn">${escapeHtml(m.name)}</span>${tags}${xfer}</div>`;
@@ -8599,9 +8628,9 @@ function buildHotbar() {
     const sk = SKILLS[id];
     const b = document.createElement('button');
     b.className = 'sk' + (sk.gcd ? ' gcd' : '') + (sk.lb ? ' lbk' : '');
-    b.innerHTML = `<span class="kb">${i + 1}</span>${sk.short}<i class="cd"></i><span class="ct"></span>`;
+    b.innerHTML = `<span class="kb">${i + 1}</span><span class="sn">${sk.short}</span><i class="cd"></i><span class="ct"></span>`;
     b.title = `${sk.name}（${i + 1}）：${sk.tip}`;
-    b.addEventListener('click', (e) => { e.currentTarget.blur(); trySkill(id, true); });
+    b.addEventListener('click', () => { trySkill(id, true); });
     box.appendChild(b);
     hot.slots.push({ id, el: b, cd: b.querySelector('.cd'), ct: b.querySelector('.ct'), key: '' });
   });
@@ -8745,6 +8774,14 @@ function audioTick() {
 }
 
 // ------------------------------------------------------------------ HUD
+/** 只有英文的技能名（其餘在模擬裡寫成「English（中文）」）。 */
+const CAST_ZH = { 'Mistral Song': '寒風之歌', 'Slipstream': '螺旋氣流', 'Great Whirlwind': '大龍捲風', 'Eye of the Storm': '台風眼', 'Wicked Wheel': '邪輪旋風', 'Downburst': '下行突風', 'Gigastorm': '刺羽爆炸', 'Incinerate': '烈焰焚燒', 'Crimson Cyclone': '深紅旋風' };
+/** 詠唱名稱拆成 [中文, 英文]：中文大字、英文小字。 */
+function castName(name) {
+  const m = /^([A-Za-z' ]+)（(.+)）$/.exec(name);
+  if (!m) return CAST_ZH[name] ? [CAST_ZH[name], name] : [name, ''];
+  return CAST_ZH[m[1]] ? [`${CAST_ZH[m[1]]}（${m[2]}）`, m[1]] : [m[2], m[1]];
+}
 let partyRows = [];
 /** 左上「你」面板＋隊友列表（不含自己，自己在上方面板）。 */
 function buildParty() {
@@ -8753,7 +8790,7 @@ function buildParty() {
     if (r.slot === S.role) { partyRows.push(null); return; }
     const d = document.createElement('div'); d.className = 'pm';
     const owner = netOn() ? slotOwner(r.slot) : null;
-    d.innerHTML = `<span class="k" style="background:${r.color}">${r.key}</span><span class="hp"><i></i></span><span class="st"></span>` + (netOn() ? `<span class="who${owner ? '' : ' ai'}">${owner ? escapeHtml(memberName(owner)) : 'AI'}</span>` : '')
+    d.innerHTML = `<span class="k" style="background:${r.color};color:${r.ink}">${r.key}</span><span class="hp"><i></i></span><span class="st"></span>` + (netOn() ? `<span class="who${owner ? '' : ' ai'}">${owner ? escapeHtml(memberName(owner)) : 'AI'}</span>` : '')
       + '<span class="cb"><i></i></span>';
     d.title = '點一下選為目標（復活用），再點一次取消';
     d.addEventListener('click', () => setTarget(r.slot));
@@ -8764,7 +8801,7 @@ function buildParty() {
   if (S.target === S.role) S.target = null;
   buildHotbar();
   const me = ROLES[S.role];
-  $('me-key').textContent = me.key; $('me-key').style.background = me.color;
+  $('me-key').textContent = me.key; $('me-key').style.background = me.color; $('me-key').style.color = me.ink;
   $('me-name').textContent = me.name;
   hud.me = null; hud.meHw = ''; hud.meHc = null; hud.solo = null; lastMyHtml = null;
 }
@@ -8831,7 +8868,7 @@ function updateHotbar(sim) {
     if (key === sl.key) continue;
     sl.key = key;
     sl.cd.style.setProperty('--p', p.toFixed(3)); sl.ct.textContent = txt;
-    sl.el.classList.toggle('off', off); sl.el.classList.toggle('q', q); sl.el.classList.toggle('due', due);
+    sl.el.classList.toggle('off', off); sl.el.classList.toggle('cding', !!txt); sl.el.classList.toggle('q', q); sl.el.classList.toggle('due', due);
   }
   const k = pc.cast, ck = k ? `${k.id}|${k.tg}|${Math.min(1, (t - k.t0) / (k.t1 - k.t0)).toFixed(3)}` : '';
   if (ck !== hot.castKey) {
@@ -8919,7 +8956,8 @@ function updateHud() {
   let ch_html = '';
   for (const c of sim.activeCasts().slice(-3)) {
     const p = Math.max(0, Math.min(1, (sim.t - c.t0) / (c.t1 - c.t0)));
-    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><span>${c.who}</span><b>${c.name}</b></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
+    const [zh, en] = castName(c.name);
+    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><b>${zh}</b><small>${c.who}${en ? '・' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
   }
   if (S.phase === 'ready') ch_html = '';
   if (ch_html !== lastCastHtml) { $('casts').innerHTML = ch_html; lastCastHtml = ch_html; }
@@ -8931,6 +8969,7 @@ function updateHud() {
 
   if (assist || !pc.alive) {
     const cur = sim.guide.cur, pc = sim.pc;
+    let frame = '';
     if (!pc.alive && !pc.planned) {   // 繼續打：倒地等復活
       $('g-title').textContent = sim.keepGoing ? '倒地：等待復活' : '陣亡';
       $('g-tip').textContent = !sim.keepGoing ? '' : pc.raise ? `${ROLES[pc.raise.by].key} 已經復活你：按 F（或畫面上的按鈕）起身，起身後 5 秒無敵，先回到自己的位置。`
@@ -8941,9 +8980,11 @@ function updateHud() {
         ? `${ROLES[pc.raise.by].key} 已經復活你。${pc.slot === 6 ? '收到就按 F 起身，回到人群。' : '三顆石牢形成後（0:50）～開始踩地板前（0:55）按 F 起身，起身後先普通移動到泰坦旁集合。'}`
         : '照分配等隊友復活（H1→OT、H2→D1、D4→D2、D4 10 秒詠唱→D3）；收到後先別起身。';
     } else {
-      $('g-title').textContent = cur ? `${cur.title}${cur.frame ? '（攻略 ' + cur.frame + '）' : ''}` : '準備';
+      $('g-title').textContent = cur ? cur.title : '準備';
+      frame = cur ? cur.frame || '' : '';
       $('g-tip').textContent = cur ? (cur.tip || '') : '按 Space 開始。黃色虛線圈是建議站位；1～7 使用技能。';
     }
+    $('g-frame').textContent = frame;
     let nh = '';
     const nx = sim.guide.next;
     if (nx && nx.t > sim.t) nh += `<div><b>${(nx.t - sim.t).toFixed(1)}s</b><span>下一個站位：${nx.title}</span></div>`;
@@ -8964,7 +9005,7 @@ function updateHud() {
     bh = `<div class="mid">${ROLES[S.role].name}</div><div class="sm">${where}</div><button class="btn primary bn-start" data-act="start">開始${sim.t < 0 ? '（' + (-sim.t) + ' 秒倒數）' : ''}</button><div class="sm">或按 Space</div>`;
   } else if (S.phase === 'paused') bh = '<div class="mid">已暫停</div><div class="sm">按 Space 繼續</div>';
   else if (S.phase === 'running' && sim.t < 0) bh = `<div class="big">${Math.ceil(-sim.t)}</div>`;
-  else if (S.phase === 'ended' && S.dismissed) bh = `<div class="mid">${sim.status === 'cleared' ? '成功' : '失敗'}</div><div class="sm">按 D3 重來・N 換隨機</div>`;
+  else if (S.phase === 'ended' && S.dismissed) bh = `<div class="mid">${sim.status === 'cleared' ? '成功' : '失敗'}</div><div class="sm">按 R 同組重來・N 換一組</div>`;
   if (bh !== lastBanner) { $('banner').innerHTML = bh; lastBanner = bh; }
 }
 
@@ -9012,7 +9053,7 @@ function showResult() {
   const r = { ok, full, total: S.offset + sim.t, phaseName: sim.phase.name, pid: curPid(), fail: sim.failure, recs: S.chainLog.map((x) => x[S.role]).concat([phaseRecord(sim, S.role)]) };
   if (isHost()) sendEnd(r);
   let h = resultHtml(r, S.role);
-  h += '<div class="btns"><button class="btn primary" id="r-new">再來一次（新的隨機）</button><button class="btn" id="r-again">同一組重來</button>';
+  h += '<div class="btns"><button class="btn primary" id="r-new">換一組再來</button><button class="btn" id="r-again">同組重來</button>';
   const nextId = PHASE_ORDER[PHASE_ORDER.indexOf(S.pid) + 1];
   if (ok && !full && nextId) h += `<button class="btn" id="r-next">下一階段：${PHASES[nextId].name}</button>`;
   let retry = -1;
@@ -9023,7 +9064,7 @@ function showResult() {
   }
   h += '<button class="btn" id="r-close">看場景</button></div>';
   $('card').innerHTML = h;
-  $('overlay').classList.add('show');
+  $('overlay').classList.add('show'); $('card').focus();
   $('r-again').onclick = () => newRun(S.seed);
   $('r-new').onclick = () => newRun(randSeed());
   $('r-close').onclick = () => { S.dismissed = true; $('overlay').classList.remove('show'); };
@@ -9096,14 +9137,22 @@ function tick(now) {
 function frame(now) { tick(now); requestAnimationFrame(frame); }
 
 // ------------------------------------------------------------------ input
+// 用滑鼠點過的按鈕、滑桿不留焦點，否則 Space 會變成再按一次那顆按鈕；用鍵盤操作時保留焦點
+let viaPointer = false;
+const dropFocus = (e) => { if (viaPointer && e.target.closest('button, summary, select, input[type=range], input[type=checkbox]')) document.activeElement.blur(); };
+window.addEventListener('pointerdown', () => { viaPointer = true; }, { capture: true });
+document.addEventListener('click', dropFocus);
+document.addEventListener('change', dropFocus);
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const tag = e.target && e.target.tagName;
-  if (tag === 'SELECT' || tag === 'INPUT') return;
+  viaPointer = false;
+  const el = e.target, k = e.key.toLowerCase();
+  if (el.matches('select, input:not([type=range]):not([type=checkbox])')) return;
+  if (el.type === 'range' && k.startsWith('arrow')) return;
   sfx.unlock();
-  const k = e.key.toLowerCase();
+  if (k === ' ' && el.matches('button, summary, input')) return;
   if (k === 'escape' && wm.tool) { setWmTool(null); return; }
-  if (k === 'tab') { e.preventDefault(); if (!e.repeat) cycleBoss(e.shiftKey ? -1 : 1); return; }
+  if (k === 'tab') { if (el.closest('#side, #overlay')) return; e.preventDefault(); if (!e.repeat) cycleBoss(e.shiftKey ? -1 : 1); return; }
   if (k === 'escape') { if (S.btarget !== null) setBossTarget(null); else if (S.target !== null) setTarget(S.target); return; }
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { S.keys.add(k); e.preventDefault(); return; }
   if (k === ' ') { e.preventDefault(); if (!e.repeat) startPause(); }
@@ -9123,7 +9172,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
-  S.keys.delete(k); if (e.key === ' ') e.preventDefault();
+  S.keys.delete(k);
   if (/^[1-9]$/.test(k)) S.held = null;
 });
 window.addEventListener('blur', () => { S.keys.clear(); S.held = null; });

@@ -210,7 +210,7 @@ function build(S) {
   at(tb(27), () => { ult.targetable = false; s.faceTank = false; });
   at(tb(29), () => {
     const g = atBearing(R.pg, 5.5), i = atBearing(R.pi, 20.2), ti = atBearing(R.pt, 19.7), u = atBearing(R.pu, 20.6);
-    s.garuda = S.actor('garuda', 'Garuda', g.x, g.z, 0); s.garuda.targetable = false;
+    s.garuda = S.actor('garuda', '迦樓羅', g.x, g.z, 0); s.garuda.targetable = false;
     s.ifrit = S.actor('ifrit', '伊弗利特', i.x, i.z, 0); s.ifrit.targetable = false;
     s.titan = S.actor('titan', '泰坦', ti.x, ti.z, 0); s.titan.targetable = false;
     ult.pos.x = u.x; ult.pos.z = u.z;
@@ -219,7 +219,7 @@ function build(S) {
   });
   const plan = () => s.plan || (s.plan = predationPlan(S));
   // 迦樓羅：邪輪旋風（覺醒）第 1 段圓形、第 2 段大環形（無預警）
-  S.hazard({ t0: tb(34), tRes: tb(38), snap: tb(37), kind: 'circle', label: '邪輪旋風（覺醒）第 1 段', castBy: ['Garuda', '邪輪旋風（覺醒）', 3.0],
+  S.hazard({ t0: tb(34), tRes: tb(38), snap: tb(37), kind: 'circle', label: '邪輪旋風（覺醒）第 1 段', castBy: ['迦樓羅', '邪輪旋風（覺醒）', 3.0],
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, r: K.WHEEL_R }), killMsg: '被邪輪旋風第 1 段（迦樓羅腳下）擊中' });
   S.hazard({ t0: tb(38), omen: tb(39.85), assistFrom: tb(38), tRes: tb(40), kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）',
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, inner: K.WHEEL_IN2, r: K.WHEEL_OUT2 }), killMsg: '被邪輪旋風第 2 段（環形）擊中：要站在離迦樓羅很遠的場邊' });
@@ -263,7 +263,7 @@ function build(S) {
       S.sound('eagle');
       S.log(`${who}上天：飛翎雨鎖定在此刻腳下，立刻離開`, -1, true);
     });
-    at(tCast, () => S.cast('Garuda', '飛翎雨', tCast, tHit - tCast));
+    at(tCast, () => S.cast('迦樓羅', '飛翎雨', tCast, tHit - tCast));
     at(tHit, () => { for (const c of S.alive()) if (spots.some((p) => inCircle(c.pos, p, K.RAIN_R))) S.kill(c, '被飛翎雨命中（沒有離開鎖定位置）'); });
   };
   at(tb(43), () => { if (s.garuda) show(s.garuda, false); });
@@ -344,14 +344,14 @@ function build(S) {
   at(tb(85.5), () => { S.despawn(s.titan); s.titan = null; });
   // 迦樓羅＋2 隻分身；第二次吸附以太炸彈（MT），OT 挑釁接主仇
   at(tb(81), () => {
-    s.garuda = S.actor('garuda', 'Garuda', 0, 0, 0); s.garuda.targetable = false;
+    s.garuda = S.actor('garuda', '迦樓羅', 0, 0, 0); s.garuda.targetable = false;
     s.clones = [-15.7, 15.7].map((x, k) => { const a = S.actor('sister', k ? 'Chirada' : 'Suparna', x, 0, 0); a.tint = k ? '#e0b25a' : '#56d0d0'; a.targetable = false; face(a, { x: 0, z: 0 }); return a; });
   });
   sticky(tb(81.4), tb(82), tb(92));
   at(tb(82.3), () => { s.tank = OT; S.log('OT 挑釁接主仇（MT 退避，變第 2 仇恨）'); });
   S.hazard({ t0: tb(86), tRes: tb(88.7), kind: 'circle', label: '邪輪旋風（分身）', castBy: ['Suparna', '邪輪旋風', 2.7], geom: () => ({ x: s.clones[0].pos.x, z: s.clones[0].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
   S.hazard({ t0: tb(86), tRes: tb(88.7), kind: 'circle', label: '邪輪旋風（分身）', geom: () => ({ x: s.clones[1].pos.x, z: s.clones[1].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
-  at(tb(86), () => { S.cast('Garuda', '寒風之嘯', tb(86), 2.0); S.expect('raid', tb(88)); });
+  at(tb(86), () => { S.cast('迦樓羅', '寒風之嘯', tb(86), 2.0); S.expect('raid', tb(88)); });
   at(tb(88), () => raid('寒風之嘯', 40, 0.9));
   at(tb(89), () => s.clones.forEach((a) => show(a, false)));
   featherRain(tb(90), tb(90.4), tb(91), '分身');
@@ -394,7 +394,7 @@ function build(S) {
       S.tethers.push(th); s.meso[key] = th; s.mesoBy[key] = th.by;
       const fx = S.addFx({ kind: 'circle', r: K.MESO_R, t0, t1: tRes, label: 'Mesohigh（中高壓）', tint: 'meso', harmless: true });
       fx.follow = (f) => { const e = th.end(); if (e) { f.x = e.pos.x; f.z = e.pos.z; f.hidden = false; } else f.hidden = true; };
-      S.cast('Garuda', '中高壓', t0, 1.0);
+      S.cast('迦樓羅', '中高壓', t0, 1.0);
       S.log(`中高壓連線：${holder.key}${th.by !== null && th.by !== holder.slot ? `（${ROLES[th.by].key} 用 P1 遺留的低氣壓擋線）` : ''}`, -1, true);
     });
     at(tRes, () => {
@@ -484,7 +484,7 @@ function build(S) {
   at(tb(104.5), () => show(ult, false));
   at(tb(105), () => {
     show(ult, true); ult.pos.x = 0; ult.pos.z = -10.4; ult.rot = 0; ult.goal = null;
-    s.garuda = S.actor('garuda', 'Garuda', 0, 19.6, 0); s.garuda.targetable = false;
+    s.garuda = S.actor('garuda', '迦樓羅', 0, 19.6, 0); s.garuda.targetable = false;
     s.ifrit = S.actor('ifrit', '伊弗利特', -14.8 * mx, 13.8, 0); s.ifrit.targetable = false;
     s.titan = S.actor('titan', '泰坦', 14 * mx, 13.8, 0); s.titan.targetable = false;
     for (const a of [s.garuda, s.ifrit, s.titan]) face(a, { x: 0, z: 0 });
@@ -503,7 +503,7 @@ function build(S) {
   };
   weight(tb(108), tb(111)); weight(tb(111), tb(114)); weight(tb(114), tb(117));
   crush(tb(108), tb(113), AN.crush, [MT, OT, H1, H2, D1, D2, D3, D4]);
-  eye(tb(111), tb(114), 'Garuda');
+  eye(tb(111), tb(114), '迦樓羅');
   meso('m1', tb(111), tb(117), AN.meso[0], [D4, H2, H1, D3, D1, D2], '第一次（D4）');
   steer(tb(114.05), tb(117), (S2) => (S2.s.meso.m1 ? S2.s.meso.m1.by : null), mesoSpot('m1', 10));
   // 以太炸彈：究極神兵左腳前，OT 撞掉（tick 判定）
@@ -554,7 +554,7 @@ function build(S) {
   landslideC('泰坦', () => s.titan.pos, tb(124), tb(126), tb(128));
   at(tb(128), () => { S.despawn(s.ifrit); s.ifrit = null; });
   at(tb(129), () => { S.despawn(s.titan); s.titan = null; });
-  eye(tb(128), tb(131), 'Garuda');
+  eye(tb(128), tb(131), '迦樓羅');
   meso('m2', tb(128), tb(134), AN.meso[1], () => [s.searWho], '第二次（灼熱咆哮的補師）');
   steer(tb(128.05), tb(131), (S2) => (S2.s.meso.m2 ? S2.s.meso.m2.by : null), mesoSpot('m2', 8));
   steer(tb(131), tb(134), (S2) => (S2.s.meso.m2 ? S2.s.meso.m2.by : null), mesoSpot('m2', 4.2));
@@ -626,7 +626,7 @@ function build(S) {
   at(tb(194), () => show(ult, false));
   at(tb(195), () => {
     show(ult, true); ult.pos.x = 14.6; ult.pos.z = -14.2; ult.goal = null; face(ult, { x: 0, z: 0 });
-    s.garuda = S.actor('garuda', 'Garuda', -14.2, -14.0, 0);
+    s.garuda = S.actor('garuda', '迦樓羅', -14.2, -14.0, 0);
     s.ifrit = S.actor('ifrit', '伊弗利特', 14.6, 13.6, 0);
     s.titan = S.actor('titan', '泰坦', -14.0, 14.2, 0);
     s.clones = [[-6.0, -6.0], [6.2, 6.0]].map((p, k) => { const a = S.actor('sister', k ? 'Chirada' : 'Suparna', p[0], p[1], 0); a.tint = k ? '#e0b25a' : '#56d0d0'; return a; });
@@ -721,7 +721,7 @@ function build(S) {
   at(tb(200), () => {
     s.feathers = [45, 135, 225, 315].map((b) => { const p = atBearing(b, K.FEATHER_R); const a = S.actor('feather', '羽毛', p.x, p.z, 0); a.targetable = false; a.b0 = b; return a; });
     s.featherOn = true;
-    S.cast('Garuda', '召喚羽毛（覺醒）', tb(200), 1.0);
+    S.cast('迦樓羅', '召喚羽毛（覺醒）', tb(200), 1.0);
     S.log('迦樓羅在 4 個斜點召喚羽毛：3:25 開始逆時針旋轉，碰到即死（不要靠近場邊）', -1, true);
   });
   for (let i = 0; i < 4; i++) {
@@ -729,7 +729,7 @@ function build(S) {
   }
   at(tb(222), () => { s.feathers.forEach((a) => S.despawn(a)); s.feathers = []; s.featherOn = false; });
   // 迦樓羅：寒風之歌（覺醒）大扇形（被關在石牢的人無敵）
-  S.hazard({ t0: tb(203), tRes: tb(205), snap: tb(204.4), kind: 'cone', label: '寒風之歌（覺醒）', castBy: ['Garuda', '寒風之歌（覺醒）', 1.4],
+  S.hazard({ t0: tb(203), tRes: tb(205), snap: tb(204.4), kind: 'cone', label: '寒風之歌（覺醒）', castBy: ['迦樓羅', '寒風之歌（覺醒）', 1.4],
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, rot: Math.atan2(-s.garuda.pos.x, -s.garuda.pos.z), half: K.GSONG_HALF, len: K.GSONG_LEN }),
     killMsg: '被迦樓羅的寒風之歌（覺醒）擊中：西北的大扇形，要離開' });
   // 究極神兵：光柱（剩下的 1 名非坦克，腳下連續 6 次小範圍，要持續移動）

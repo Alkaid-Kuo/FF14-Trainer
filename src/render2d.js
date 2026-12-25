@@ -6,17 +6,17 @@ const { C, ROLES, WM_COLOR, ipos, irot } = U;
 const IC = root.UWU_ICONS;
 const PI = Math.PI;
 
-const TINTS = {
-  danger: [255, 122, 36], line: [63, 232, 160], rain: [143, 208, 255], share: [255, 194, 58], meso: [196, 123, 255], good: [90, 180, 255], fire: [255, 90, 30], earth: [232, 160, 74],
-};
+// 預警色與 3D 共用（icons.js），2D 用的是 [r,g,b]
+const TINTS = Object.fromEntries(Object.entries(IC.TINT).map(([k, v]) => [k, [v >> 16, (v >> 8) & 255, v & 255]]));
 const FIRE_RE = /Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|Crush|碎擊|地火|炎柱/;
-const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風/;
-const TETHER = { plume: '#e6d8ff', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#ffb060' };
-const THEME = {
-  p1: { bg0: '#16324a', bg1: '#070d16', f0: '#7b919c', f1: '#3a4c57', line: 'rgba(30,50,60,0.25)', hi: 'rgba(255,255,255,0.5)' },
-  p2: { bg0: '#3a0e05', bg1: '#0a0302', f0: '#4a3a34', f1: '#1e1513', line: 'rgba(0,0,0,0.4)', hi: 'rgba(255,140,80,0.3)' },
-  p3: { bg0: '#3a2a16', bg1: '#0c0804', f0: '#8e7a5c', f1: '#4e3e2a', line: 'rgba(40,24,8,0.3)', hi: 'rgba(255,225,170,0.35)' },
-  p4: { bg0: '#1e1838', bg1: '#06040e', f0: '#6e6a8c', f1: '#36324e', line: 'rgba(20,16,40,0.35)', hi: 'rgba(200,180,255,0.35)' },
+const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風|龍[捲卷]風/;
+const TORNADO_RE = /Whirlwind|大龍[捲卷]風/;
+const TETHER = { plume: '#e6d8ff', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#fff0a8' };
+const THEME = {   // bg0／bg1：場外；floor：地面貼圖（跟 3D 同一張）；fire：場外火牆
+  p1: { bg0: '#2b6c86', bg1: '#0d2a3c', floor: 'grass' },
+  p2: { bg0: '#4a2412', bg1: '#0a0604', floor: 'dirt', fire: true },
+  p3: { bg0: '#4a140a', bg1: '#0c0403', floor: 'amber' },
+  p4: { bg0: '#2a2430', bg1: '#080a12', floor: 'hex', fire: true },
 };
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
@@ -57,7 +57,7 @@ class Renderer2D {
   background(pid, mini, scale, cx, cz) {
     const key = [this.W, this.H, pid, mini].join('|');
     if (key === this.bgKey) return this.bg;
-    const th = THEME[pid] || THEME.p1;
+    const th = THEME[pid];
     const c = document.createElement('canvas');
     c.width = Math.round(this.W * this.dpr); c.height = Math.round(this.H * this.dpr);
     const ctx = c.getContext('2d');
@@ -66,27 +66,16 @@ class Renderer2D {
     const bg = ctx.createRadialGradient(cx, cz, R * 0.5, cx, cz, Math.max(this.W, this.H) * 0.8);
     bg.addColorStop(0, th.bg0); bg.addColorStop(1, th.bg1);
     ctx.fillStyle = bg; ctx.fillRect(0, 0, this.W, this.H);
-    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 30;
-    const fg = ctx.createRadialGradient(cx, cz, 0, cx, cz, R);
-    fg.addColorStop(0, th.f0); fg.addColorStop(1, th.f1);
-    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.fill(); ctx.restore();
+    if (th.fire) {   // 場外火牆：貼著邊界的一圈火光
+      const f = ctx.createRadialGradient(cx, cz, R, cx, cz, R + 2.2 * scale);
+      f.addColorStop(0, 'rgba(255,214,130,0.95)'); f.addColorStop(0.35, 'rgba(255,120,30,0.75)'); f.addColorStop(1, 'rgba(140,24,6,0)');
+      ctx.fillStyle = f; ctx.beginPath(); ctx.arc(cx, cz, R + 2.2 * scale, 0, PI * 2); ctx.fill();
+    }
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.clip();
-    for (let i = 0; i < (mini ? 300 : 2500); i++) {
-      const a = Math.random() * PI * 2, r = Math.sqrt(Math.random()) * R, s = 1 + Math.random() * 2.5;
-      ctx.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
-      ctx.fillRect(cx + Math.cos(a) * r, cz + Math.sin(a) * r, s, s);
-    }
-    ctx.strokeStyle = th.line; ctx.lineWidth = 1;
-    for (let r = 2.5; r < C.ARENA_R; r += 2.5) { ctx.beginPath(); ctx.arc(cx, cz, r * scale, 0, PI * 2); ctx.stroke(); }
-    for (const r of [5, 10, 15]) {
-      ctx.lineWidth = 3; ctx.strokeStyle = th.line; ctx.beginPath(); ctx.arc(cx, cz, r * scale, 0, PI * 2); ctx.stroke();
-      ctx.lineWidth = 1; ctx.strokeStyle = th.hi; ctx.beginPath(); ctx.arc(cx, cz, r * scale + 2, 0, PI * 2); ctx.stroke();
-    }
-    ctx.strokeStyle = th.line; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(cx - R, cz); ctx.lineTo(cx + R, cz); ctx.moveTo(cx, cz - R); ctx.lineTo(cx, cz + R); ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.arc(cx, cz, 18.7 * scale, 0, PI * 2, true); ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.stroke();
+    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(IC.ground(th.floor), cx - R, cz - R, R * 2, R * 2); ctx.restore();
+    // 邊界：紫色電網（碰到會死）
+    ctx.strokeStyle = 'rgba(180,140,255,0.35)'; ctx.lineWidth = mini ? 4 : 7; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#d9c4ff'; ctx.lineWidth = mini ? 1.5 : 2; ctx.beginPath(); ctx.arc(cx, cz, R, 0, PI * 2); ctx.stroke();
     this.bg = c; this.bgKey = key;
     return c;
   }
@@ -132,10 +121,11 @@ class Renderer2D {
     this.ip = (e) => ipos(e, o.alpha);   // 畫面內插（高更新率螢幕不會一頓一頓）
     this.alpha = o.alpha;
     const ctx = this.ctx, W = this.W, H = this.H, t = sim.t, me = sim.pc, mini = o.mini;
-    // 畫面夠寬時，場地放在左欄（約 300px）右邊，避免被 HUD 擋住
+    // 畫面夠寬時，場地放在左欄（約 300px）右邊，避免被 HUD 擋住（門檻 860 與 style.css 的 --cx 一致）
     const inset = mini || W < 860 ? 0 : 300;
-    const scale = Math.min(W - inset, H) / (2 * (C.ARENA_R + 2.2));
-    const cx = inset + (W - inset) / 2, cz = H / 2;
+    const foot = mini ? 0 : 86;   // 下方留給技能列，場地南側（C 點）才不會被蓋住
+    const scale = Math.min(W - inset, H - foot) / (2 * (C.ARENA_R + 2.2));
+    const cx = inset + (W - inset) / 2, cz = (H - foot) / 2;
 
     // 判定 → 粒子／震動
     for (const f of sim.fx) if (t >= f.t1 && !this.bursted.has(f.id) && t - f.t1 < 0.35) { this.bursted.add(f.id); this.burst(f, me); }
@@ -154,14 +144,14 @@ class Renderer2D {
     this.view = { cx, cz, scale };   // 給「點地圖放標點」換算座標用
     if (!mini) this.drawWaymarks(ctx, o.wm.list, X, Z, scale, mini);   // 小地圖的標點畫在最上層（不會被人物、Boss 擋住）
 
-    // 場地縮小的危險區（預告：半透明橘；生效：深色。不閃爍）
+    // 場地縮小的危險區（預告：半透明紅；生效：深色＋紫色邊界。不閃爍）
     const sk = sim.shrink;
     if (sk && t >= sk.warn) {
       const on = t >= sk.from, band = (r0, r1, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(0), Z(0), r1 * scale, 0, PI * 2); ctx.arc(X(0), Z(0), r0 * scale, 0, PI * 2, true); ctx.fill(); };
-      // 上一次縮小的範圍已經生效（深色），這次預告的範圍（半透明橘）
-      if (sk.prev && !on) { band(sk.prev, C.ARENA_R + 0.3, 'rgba(70,24,8,0.78)'); band(sk.r, sk.prev, 'rgba(255,138,48,0.28)'); }
-      else band(sk.r, C.ARENA_R + 0.3, on ? 'rgba(70,24,8,0.78)' : 'rgba(255,138,48,0.28)');
-      ctx.strokeStyle = on ? 'rgba(255,190,110,0.95)' : 'rgba(255,190,110,0.8)'; ctx.lineWidth = 2.5;
+      // 上一次縮小的範圍已經生效（深色），這次預告的範圍（半透明紅）
+      if (sk.prev && !on) { band(sk.prev, C.ARENA_R + 0.3, 'rgba(24,6,4,0.9)'); band(sk.r, sk.prev, 'rgba(255,36,56,0.42)'); }
+      else band(sk.r, C.ARENA_R + 0.3, on ? 'rgba(24,6,4,0.9)' : 'rgba(255,36,56,0.42)');
+      ctx.strokeStyle = on ? '#d9c4ff' : 'rgba(255,208,212,0.95)'; ctx.lineWidth = 2.5;
       if (!on) ctx.setLineDash([8, 6]);
       ctx.beginPath(); ctx.arc(X(0), Z(0), sk.r * scale, 0, PI * 2); ctx.stroke(); ctx.setLineDash([]);
     }
@@ -205,7 +195,7 @@ class Renderer2D {
 
     for (const f of sim.fx) {
       this.drawFx(ctx, f, t, o.assist, scale, X, Z, tsec);
-      if (/Whirlwind/.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) {
+      if (TORNADO_RE.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) {
         const key = Math.round(f.x) + ',' + Math.round(f.z);
         const tn = this.tornados.get(key) || { x: f.x, z: f.z, born: t };
         tn.last = t; this.tornados.set(key, tn);
@@ -336,11 +326,11 @@ class Renderer2D {
     if (f.kind === 'rect') {
       const nx = Math.cos(f.rot) * f.w / 2 * scale, nz = -Math.sin(f.rot) * f.w / 2 * scale;
       grad = ctx.createLinearGradient(x0 - nx, z0 - nz, x0 + nx, z0 + nz);
-      grad.addColorStop(0, rgba(col, 0.75)); grad.addColorStop(0.15, rgba(col, 0.4)); grad.addColorStop(0.5, rgba(col, 0.28)); grad.addColorStop(0.85, rgba(col, 0.4)); grad.addColorStop(1, rgba(col, 0.75));
+      grad.addColorStop(0, rgba(col, 0.82)); grad.addColorStop(0.15, rgba(col, 0.66)); grad.addColorStop(0.5, rgba(col, 0.58)); grad.addColorStop(0.85, rgba(col, 0.66)); grad.addColorStop(1, rgba(col, 0.82));
     } else {
       const R = (f.kind === 'cone' ? f.len : f.r) * scale;
       grad = ctx.createRadialGradient(x0, z0, 0, x0, z0, R);
-      grad.addColorStop(0, rgba(col, 0.2)); grad.addColorStop(0.75, rgba(col, 0.38)); grad.addColorStop(0.96, rgba(col, 0.7)); grad.addColorStop(1, rgba(col, 0.85));
+      grad.addColorStop(0, rgba(col, 0.55)); grad.addColorStop(0.75, rgba(col, 0.64)); grad.addColorStop(0.96, rgba(col, 0.8)); grad.addColorStop(1, rgba(col, 0.88));
     }
     ctx.save();
     if (st.flash > 0) {
@@ -350,10 +340,11 @@ class Renderer2D {
     }
     ctx.globalAlpha = st.early ? 0.45 : 1;
     ctx.fillStyle = grad; path(1); ctx.fill(fillRule);
-    if (!st.early && p > 0 && f.kind !== 'ring') { ctx.fillStyle = rgba([255, 240, 210], 0.18); path(p); ctx.fill(fillRule); }
+    if (!st.early && p > 0 && f.kind !== 'ring') { ctx.fillStyle = rgba([255, 240, 210], 0.14); path(p); ctx.fill(fillRule); }
     if (!st.early && f.kind === 'ring') { ctx.fillStyle = rgba([255, 240, 210], 0.25 * p); path(1); ctx.fill(fillRule); }
-    ctx.strokeStyle = rgba(col.map((v) => Math.min(255, v + 90)), st.early ? 0.6 : 0.9 + 0.1 * Math.sin(tsec * 12));
-    ctx.lineWidth = 2;
+    // 邊線：外深內亮，任何地面顏色上都分得出來
+    ctx.strokeStyle = rgba(col.map((v) => v * 0.15), st.early ? 0.3 : 0.75); ctx.lineWidth = 5; path(1); ctx.stroke();
+    ctx.strokeStyle = rgba(col.map((v) => v + (255 - v) * 0.66), st.early ? 0.7 : 1); ctx.lineWidth = 2;
     if (st.early) ctx.setLineDash([6, 5]);
     path(1); ctx.stroke();
     ctx.setLineDash([]);
@@ -391,17 +382,17 @@ class Renderer2D {
     switch (a.look) {
       case 'garuda': case 'sister': {
         const r = (a.look === 'garuda' ? 1.9 : 1.3) * scale;
-        const col = a.tint || '#36c58a';
+        const col = a.tint || '#46c0b4';
         ctx.save(); ctx.translate(px, pz); ctx.rotate(-ar);
         const flap = Math.sin(tsec * 3) * 0.12;
         for (const s of [-1, 1]) {
           ctx.save(); ctx.scale(s, 1); ctx.rotate(flap);
-          ctx.fillStyle = 'rgba(230,245,225,0.9)'; ctx.strokeStyle = col; ctx.lineWidth = 2;
+          ctx.fillStyle = 'rgba(214,244,240,0.92)'; ctx.strokeStyle = col; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.moveTo(r * 0.3, -r * 0.2); ctx.quadraticCurveTo(r * 2.2, -r * 0.9, r * 2.3, r * 0.4); ctx.quadraticCurveTo(r * 1.4, r * 0.2, r * 0.3, r * 0.4); ctx.closePath(); ctx.fill(); ctx.stroke();
           ctx.restore();
         }
         ctx.restore();
-        disc(r, '#e8fff0', col, '#0f5a3d'); face(r, '#0f5a3d');
+        disc(r, '#e4fffb', col, '#0d4a46'); face(r, '#0d4a46');
         label(a.name, r); break;
       }
       case 'ifrit': case 'ifrit_clone': {
@@ -411,12 +402,12 @@ class Renderer2D {
         ga.addColorStop(0, blue ? 'rgba(90,180,255,0.5)' : 'rgba(255,120,40,0.5)'); ga.addColorStop(1, 'rgba(255,80,20,0)');
         ctx.fillStyle = ga; ctx.beginPath(); ctx.arc(px, pz, r * (1.8 + Math.sin(tsec * 8) * 0.06), 0, PI * 2); ctx.fill();
         ctx.save(); if (a.look === 'ifrit_clone') ctx.globalAlpha *= 0.75;
-        disc(r, blue ? '#9fd0ff' : '#ff9a6a', blue ? '#2a5ab8' : '#b8281a', blue ? '#0a2a6a' : '#4a0a05');
+        disc(r, blue ? '#9fd0ff' : '#8a5638', blue ? '#2a5ab8' : '#3e2c24', blue ? '#0a2a6a' : '#ffa050');
         ctx.translate(px, pz); ctx.rotate(-ar);
-        ctx.fillStyle = '#efe2bc';
+        ctx.fillStyle = blue ? '#d8ecff' : '#ffa838';
         for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * r * 0.45, r * 0.3); ctx.quadraticCurveTo(s * r * 1.3, r * 0.2, s * r * 1.15, -r * 0.6); ctx.quadraticCurveTo(s * r * 0.9, 0, s * r * 0.25, r * 0.55); ctx.fill(); }
         ctx.restore();
-        face(r, blue ? '#0a2a6a' : '#4a0a05');
+        face(r, blue ? '#0a2a6a' : '#ffa050');
         label(a.name, r); break;
       }
       case 'titan': {
@@ -424,26 +415,26 @@ class Renderer2D {
         const lift = a.lift || 0, r = 2.9 * scale;
         if (lift > 0) { ctx.fillStyle = `rgba(0,0,0,${0.35 * (1 - lift * 0.6)})`; ctx.beginPath(); ctx.arc(px, pz, r * (1 + lift * 0.6), 0, PI * 2); ctx.fill(); }
         ctx.save(); ctx.globalAlpha *= 1 - lift * 0.85; ctx.translate(px, pz); ctx.scale(1 + lift, 1 + lift); ctx.translate(-px, -pz);
-        ctx.fillStyle = '#c8a070';
+        ctx.fillStyle = '#e6c6a4';
         for (let i = 0; i < 8; i++) { const an = -ar + PI / 2 + (i / 8) * PI * 2; if (i === 0) continue; ctx.beginPath(); ctx.moveTo(px + Math.cos(an - 0.18) * r * 0.9, pz + Math.sin(an - 0.18) * r * 0.9); ctx.lineTo(px + Math.cos(an) * r * 1.3, pz + Math.sin(an) * r * 1.3); ctx.lineTo(px + Math.cos(an + 0.18) * r * 0.9, pz + Math.sin(an + 0.18) * r * 0.9); ctx.fill(); }
-        disc(r, '#c8a77a', '#5e4630', '#2e2010');
+        disc(r, '#8a6a52', '#3a2a22', '#1c120c');
         ctx.strokeStyle = 'rgba(255,170,70,0.85)'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(px - r * 0.5, pz - r * 0.1); ctx.lineTo(px - r * 0.1, pz + r * 0.15); ctx.lineTo(px + r * 0.35, pz - r * 0.2); ctx.stroke();
-        face(r, '#2e2010');
+        face(r, '#1c120c');
         ctx.restore();
         label(a.name, r); break;
       }
       case 'ultima': {
         const r = 2.6 * scale;
         ctx.save(); ctx.translate(px, pz); ctx.rotate(-ar);
-        ctx.fillStyle = 'rgba(160,120,255,0.45)';
+        ctx.fillStyle = 'rgba(190,40,48,0.6)';
         for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * r * 0.5, -r * 0.3); ctx.lineTo(sx * r * 2.1, -r * 0.9); ctx.lineTo(sx * r * 1.9, -r * 0.2); ctx.lineTo(sx * r * 0.6, r * 0.2); ctx.closePath(); ctx.fill(); }
         ctx.restore();
-        disc(r, '#9aa4c4', '#3a4058', '#1a1830');
+        disc(r, '#7a8290', '#2e323c', '#0e1014');
         const gl = ctx.createRadialGradient(px, pz, 0, px, pz, r * 0.5);
-        gl.addColorStop(0, 'rgba(200,140,255,0.95)'); gl.addColorStop(1, 'rgba(160,100,255,0)');
+        gl.addColorStop(0, 'rgba(255,90,80,0.95)'); gl.addColorStop(1, 'rgba(220,40,40,0)');
         ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(px, pz, r * 0.5 * (1 + 0.1 * Math.sin(tsec * 4)), 0, PI * 2); ctx.fill();
-        face(r, '#1a1830');
+        face(r, '#0e1014');
         label(a.name, r); break;
       }
       case 'lahabrea': {

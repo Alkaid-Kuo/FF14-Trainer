@@ -10,7 +10,9 @@ const geo = (key, make) => {
   if (!GEO[key]) { GEO[key] = make(); GEO[key].userData.shared = true; }   // 共用幾何：移除物件時不要釋放
   return GEO[key];
 };
-const std = (color, o) => new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.62, metalness: 0.05 }, o || {}));
+const RIM = { value: new T.Color(0xffffff) };
+const rimmed = (mt) => { mt.onBeforeCompile = (sh) => { sh.uniforms.uRim = RIM; sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 ) * 0.55;\n#include <opaque_fragment>'); }; mt.customProgramCacheKey = () => 'rim'; return mt; };
+const std = (color, o) => rimmed(new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.62, metalness: 0.05 }, o || {})));
 const glowMat = (color, intensity, o) => new T.MeshStandardMaterial(Object.assign({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.4 }, o || {}));
 function mesh(g, m, x, y, z) {
   const o = new T.Mesh(g, m);
@@ -163,7 +165,7 @@ function character(role) {
 
 // 效能：每個角色原本約 27 個網格（每個一次繪圖呼叫）。同一個不會動的部件（身體＋頭＋背上武器、每條腿、每隻手臂）
 // 依「霧面／金屬」合成一個網格，顏色寫進頂點，8 個角色共用兩個材質；會發光的零件（寶珠）維持獨立。
-const CHAR_MATTE = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.05 });
+const CHAR_MATTE = rimmed(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.05 }));
 const CHAR_METAL = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.65 });
 const TINTED = ['cloth', 'cloth2', 'skin', 'hair'];   // 倒地時變灰的材質
 const METALLIC = ['trim', 'metal'];
@@ -246,17 +248,17 @@ function setCharacterDead(m, dead) {
 
 // ------------------------------------------------------------------ 迦樓羅（與分身）
 function garuda(tint, scale) {
-  const main = new T.Color(tint || 0x2fae6a);
+  const main = new T.Color(tint || 0x46c0b4);
   const mats = {
     main: std(main, { roughness: 0.5, side: T.DoubleSide }),
     dark: std(main.clone().multiplyScalar(0.55), { roughness: 0.55, side: T.DoubleSide }),
     teal: std(main.clone().lerp(new T.Color(0x2a9a9a), 0.6), { roughness: 0.5, side: T.DoubleSide }),
-    white: std(0xf1f6ea, { roughness: 0.5, side: T.DoubleSide }),
+    white: std(0xcfe8dc, { roughness: 0.5, side: T.DoubleSide }),
     gold: std(0xe6c25a, { metalness: 0.6, roughness: 0.3 }),
-    skin: std(0xe3ecd8, { roughness: 0.65 }),
+    skin: std(0xa08c6e, { roughness: 0.65 }),
     claw: std(0xd9b04a, { metalness: 0.3, roughness: 0.4 }),
     eye: glowMat(0x7ff7ff, 2.2),
-    hair: std(0xd6f0c8, { roughness: 0.45 }),
+    hair: std(0x8fe4d8, { roughness: 0.45 }),
   };
   const group = new T.Group();
   const float = new T.Group(); group.add(float);
@@ -372,10 +374,10 @@ function ifrit(variant) {
   const flameCol = blue ? 0x4aa8ff : 0xff6a1a;
   const o = ghost ? { transparent: true, opacity: 0.62 } : {};
   const mats = {
-    skin: std(blue ? 0x2a4a8a : 0x7a1c12, Object.assign({ roughness: 0.55, emissive: blue ? 0x0a2a6a : 0x2a0602, emissiveIntensity: ghost ? 1.2 : 0.6 }, o)),
-    muscle: std(blue ? 0x3a5aa0 : 0x9a2c18, Object.assign({ roughness: 0.5 }, o)),
-    dark: std(blue ? 0x162a50 : 0x2e100a, Object.assign({ roughness: 0.65 }, o)),
-    horn: std(0xd8c8a0, Object.assign({ roughness: 0.45 }, o)),
+    skin: std(blue ? 0x2a4a8a : 0x3e2c24, Object.assign({ roughness: 0.55, emissive: blue ? 0x0a2a6a : 0x240a02, emissiveIntensity: ghost ? 1.2 : 0.6 }, o)),
+    muscle: std(blue ? 0x3a5aa0 : 0x55392a, Object.assign({ roughness: 0.5 }, o)),
+    dark: std(blue ? 0x162a50 : 0x211814, Object.assign({ roughness: 0.65 }, o)),
+    horn: std(blue ? 0xa8d0ff : 0xf08a2c, Object.assign({ roughness: 0.45, emissive: blue ? 0x2a5ac0 : 0xb84808, emissiveIntensity: 0.7 }, o)),
     hoof: std(0x1c120c, o),
     gold: std(0xb8862a, Object.assign({ metalness: 0.6, roughness: 0.35 }, o)),
     flame: glowMat(flameCol, 2.4, Object.assign({}, o)),
@@ -538,8 +540,8 @@ const spikeGeo = (key, r, h) => geo(key, () => { const g = new T.ConeGeometry(r,
 function titan() {
   const R = (c, o) => std(c, Object.assign({ roughness: 0.95, flatShading: true }, o || {}));
   const mats = {
-    rock: R(0x8a6c4a), dark: R(0x4e3b2a), light: R(0xb59468), gold: R(0xc8994a, { metalness: 0.55, roughness: 0.4 }),
-    crack: glowMat(0xffa63a, 2.2), eye: glowMat(0xffe27a, 3.2),
+    rock: R(0x5a4232), dark: R(0x3a2a20), light: R(0x7a5a42), gold: R(0xe6c6a4, { roughness: 0.8 }),
+    crack: glowMat(0xffa030, 1.6), eye: glowMat(0xffe27a, 3.2),
   };
   const group = new T.Group(), body = new T.Group(); group.add(body);
   // 粗短的腿＋大石塊腳
@@ -618,7 +620,7 @@ function animateTitan(m, t, castP, opacity, stomp) {
     fore.rotation.x = -0.3 - raise * 0.5;
   }
   m.head.rotation.x = casting ? -0.25 * raise : Math.sin(t * 0.7) * 0.03;
-  m.mats.crack.emissiveIntensity = 1.8 + Math.sin(t * 3.1) * 0.4 + raise * 1.2;
+  m.mats.crack.emissiveIntensity = 1.4 + Math.sin(t * 3.1) * 0.3 + raise * 0.8;
   for (const k of Object.keys(m.mats)) { m.mats[k].transparent = opacity < 1; m.mats[k].opacity = opacity; }
 }
 /** 爆破岩石：岩球＋發光的裂口（讀條爆炸時越來越亮）。 */
@@ -651,8 +653,8 @@ function gaol() {
 // ------------------------------------------------------------------ P4
 /** 究極神兵：深灰藍的機械巨人，胸口與背翼有紫色發光核心。 */
 function ultima() {
-  const M = (c, o) => std(c, Object.assign({ roughness: 0.35, metalness: 0.75 }, o || {}));
-  const mats = { armor: M(0x4a5468), dark: M(0x262b38), trim: M(0x8a7ab8, { metalness: 0.85, roughness: 0.25 }), core: glowMat(0xb46cff, 2.6), eye: glowMat(0x7af0ff, 3.2), wing: glowMat(0x9a6cff, 1.2, { transparent: true, opacity: 0.55, side: T.DoubleSide }) };
+  const M = (c, o) => std(c, Object.assign({ roughness: 0.42, metalness: 0.2, flatShading: true }, o || {}));
+  const mats = { armor: M(0x6a7282), dark: M(0x363b47), trim: M(0xa02a30), core: glowMat(0x7ad8ff, 1.5), eye: glowMat(0xff4030, 3.0), wing: glowMat(0xb02a34, 0.6, { transparent: true, opacity: 0.8, side: T.DoubleSide }) };
   const group = new T.Group(), body = new T.Group(); group.add(body);
   const legs = [];
   for (const sx of [-1, 1]) {
@@ -701,13 +703,13 @@ function animateUltima(m, t, castP, opacity) {
   m.body.position.y = Math.sin(t * 1.2) * 0.08;
   for (const { arm, fore, sx } of m.arms) { arm.rotation.x = -raise * 1.8 + Math.sin(t * 0.9 + sx) * 0.04; arm.rotation.z = sx * (0.2 + raise * 0.4); fore.rotation.x = -raise * 0.6; }
   for (const { w, sx, k } of m.wings) w.rotation.z = sx * (0.55 - k * 0.45) + Math.sin(t * 1.4 + k) * 0.06 * sx + raise * 0.25 * sx;
-  m.mats.core.emissiveIntensity = 2.2 + Math.sin(t * 3) * 0.6 + raise * 2;
+  m.mats.core.emissiveIntensity = 1.4 + Math.sin(t * 3) * 0.3 + raise * 0.8;
   m.mats.wing.opacity = (0.4 + 0.2 * Math.sin(t * 2)) * opacity;
   for (const k of Object.keys(m.mats)) { if (k === 'wing') continue; m.mats[k].transparent = opacity < 1; m.mats[k].opacity = opacity; }
 }
 /** 拉哈布雷亞：黑色長袍、白色面具、紅色紋飾，飄在空中。 */
 function lahabrea() {
-  const mats = { robe: std(0x1a1a22, { roughness: 0.8 }), red: std(0x9a1a1a, { roughness: 0.5 }), mask: std(0xe8e2d6, { roughness: 0.35 }), glow: glowMat(0xff3a3a, 2.4) };
+  const mats = { robe: std(0x3a3448, { roughness: 0.8 }), red: std(0x9a1a1a, { roughness: 0.5 }), mask: std(0xe8e2d6, { roughness: 0.35 }), glow: glowMat(0xff3a3a, 2.4) };
   const group = new T.Group(), float = new T.Group(); group.add(float);
   float.add(mesh(geo('lRobe', () => { const g = new T.ConeGeometry(0.75, 2.0, 12, 1, true); g.translate(0, 1.0, 0); return g; }), mats.robe, 0, 0.35, 0));
   float.add(mesh(geo('lChest', () => new T.CylinderGeometry(0.42, 0.5, 0.8, 10)), mats.robe, 0, 2.2, 0));
@@ -734,7 +736,7 @@ function orb() {
 }
 /** 魔導浮游炮：浮空的三角錐砲台，紅色感應眼。 */
 function bit() {
-  const mats = { body: std(0x5a6070, { metalness: 0.7, roughness: 0.3 }), fin: std(0x343a48, { metalness: 0.7, roughness: 0.35 }), eye: glowMat(0xff4a3a, 2.4) };
+  const mats = { body: std(0x8a92a6, { metalness: 0.2, roughness: 0.4 }), fin: std(0x565e72, { metalness: 0.2, roughness: 0.4 }), eye: glowMat(0xff4a3a, 2.4) };
   const group = new T.Group(), float = new T.Group(); group.add(float);
   const core = mesh(geo('bCore', () => new T.OctahedronGeometry(0.55, 0)), mats.body, 0, 0, 0); core.scale.set(1, 1.3, 1); float.add(core);
   for (let i = 0; i < 3; i++) {
@@ -745,5 +747,5 @@ function bit() {
   return { group, float, mats, kind: 'bit' };
 }
 
-root.UWU_MODELS = { character, animateCharacter, setCharacterDead, garuda, animateGaruda, ifrit, animateIfrit, titan, animateTitan, bomb, gaol, spiny, plume, nail, shard, ultima, animateUltima, lahabrea, bit, orb };
+root.UWU_MODELS = { RIM, character, animateCharacter, setCharacterDead, garuda, animateGaruda, ifrit, animateIfrit, titan, animateTitan, bomb, gaol, spiny, plume, nail, shard, ultima, animateUltima, lahabrea, bit, orb };
 })(window);
