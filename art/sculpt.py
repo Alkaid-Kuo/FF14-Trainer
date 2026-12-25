@@ -1,0 +1,289 @@
+"""雕刻工具：用距離場（SDF）堆出身體，算出高模、材質顏色與骨架權重。
+座標與遊戲相同：+x 右、+y 上、+z 正面，腳底在 y = 0，單位是遊戲的「格」。"""
+import numpy as np
+from scipy.sparse import coo_matrix, diags
+from scipy.spatial import cKDTree
+from skimage import measure
+
+F = np.float32
+v3 = lambda p: np.asarray(p, dtype=np.float64)
+smooth = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+mix = lambda a, b, t: a + (b - a) * t
+
+
+def rgb(h):
+    """#rrggbb（sRGB）→ 線性 RGB。"""
+    c = np.array([(h >> 16 & 255), (h >> 8 & 255), (h & 255)], dtype=np.float64) / 255
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def euler(rx, ry, rz):
+    cx, sx, cy, sy, cz, sz = np.cos(rx), np.sin(rx), np.cos(ry), np.sin(ry), np.cos(rz), np.sin(rz)
+    return np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+
+
+def catmull(pts, n):
+    """通過所有點的平滑曲線，取 n+1 個樣本。"""
+    p = np.asarray(pts, dtype=np.float64)
+    if len(p) == 2: return p[0] + (p[1] - p[0]) * np.linspace(0, 1, n + 1)[:, None]
+    q = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for u in np.linspace(0, len(p) - 1, n + 1):
+        i = min(int(u), len(p) - 2); t = u - i
+        a, b, c, d = q[i], q[i + 1], q[i + 2], q[i + 3]
+        out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return np.array(out)
+
+
+# ---------------------------------------------------------------- 距離函式：f(X, Y, Z) → (距離, 沿長度參數 t 或 None)
+def _round_cone(X, Y, Z, a, b, r1, r2):
+    ba = b - a; l2 = float(ba @ ba); rr = r1 - r2; a2 = l2 - rr * rr; il2 = 1 / l2
+    px, py, pz = X - a[0], Y - a[1], Z - a[2]
+    y = px * ba[0] + py * ba[1] + pz * ba[2]; z = y - l2
+    x2 = (px * l2 - ba[0] * y) ** 2 + (py * l2 - ba[1] * y) ** 2 + (pz * l2 - ba[2] * y) ** 2
+    y2 = y * y * l2; z2 = z * z * l2; k = np.sign(rr) * rr * rr * x2
+    d = (np.sqrt(np.maximum(x2 * a2 * il2, 0)) + y * rr) * il2 - r1
+    d = np.where(np.sign(y) * a2 * y2 < k, np.sqrt(x2 + y2) * il2 - r1, d)
+    d = np.where(np.sign(z) * a2 * z2 > k, np.sqrt(x2 + z2) * il2 - r2, d)
+    return d, np.clip(y * il2, 0, 1)
+
+
+class Prim:
+    def __init__(self, f, lo, hi, **kw):
+        self.f, self.lo, self.hi = f, v3(lo), v3(hi)
+        self.k = kw.get('k', 0.1); self.op = kw.get('op', 'add')
+        self.bone = kw.get('bone'); self.mat = kw.get('mat', 'skin'); self.side = kw.get('side', False); self.sym = kw.get('sym', True)
+
+
+def _squash(X, Y, Z, c, n, s):
+    """沿方向 n 壓扁成 s 倍（以 c 為中心）。"""
+    g = ((X - c[0]) * n[0] + (Y - c[1]) * n[1] + (Z - c[2]) * n[2]) * (1 / s - 1)
+    return X + n[0] * g, Y + n[1] * g, Z + n[2] * g
+
+
+def limb(a, b, ra, rb, flat=None, **kw):
+    """錐形肢段；flat = (方向, 倍率) 可壓扁。"""
+    a, b = v3(a), v3(b); m = max(ra, rb)
+    if flat: n = v3(flat[0]); n = n / np.linalg.norm(n); s = flat[1]
+    def f(X, Y, Z):
+        if not flat: return _round_cone(X, Y, Z, a, b, ra, rb)
+        d, t = _round_cone(*_squash(X, Y, Z, (a + b) / 2, n, s), a, b, ra, rb)
+        return d * min(1, s), t
+    return Prim(f, np.minimum(a, b) - m, np.maximum(a, b) + m, **kw)
+
+
+def blob(c, r, rot=(0, 0, 0), **kw):
+    """橢球（肌肉塊）。"""
+    c, r = v3(c), v3(r); R = euler(*rot); e = np.sqrt(((R * r) ** 2).sum(1))
+    def f(X, Y, Z):
+        x, y, z = X - c[0], Y - c[1], Z - c[2]
+        u, v, w = (R[0, 0] * x + R[1, 0] * y + R[2, 0] * z) / r[0], (R[0, 1] * x + R[1, 1] * y + R[2, 1] * z) / r[1], (R[0, 2] * x + R[1, 2] * y + R[2, 2] * z) / r[2]
+        k0 = np.sqrt(u * u + v * v + w * w); k1 = np.sqrt((u / r[0]) ** 2 + (v / r[1]) ** 2 + (w / r[2]) ** 2)
+        return k0 * (k0 - 1) / np.maximum(k1, 1e-6), None
+    return Prim(f, c - e, c + e, **kw)
+
+
+def box(c, b, rot=(0, 0, 0), r=0.03, taper=0.0, **kw):
+    """圓角方塊（裝甲片）；taper：往 +y 端縮小的比例。"""
+    c, b = v3(c), v3(b); R = euler(*rot); e = np.sqrt(((R * b) ** 2).sum(1)) + 0.02
+    def f(X, Y, Z):
+        x, y, z = X - c[0], Y - c[1], Z - c[2]
+        u, v, w = R[0, 0] * x + R[1, 0] * y + R[2, 0] * z, R[0, 1] * x + R[1, 1] * y + R[2, 1] * z, R[0, 2] * x + R[1, 2] * y + R[2, 2] * z
+        s = 1 - taper * np.clip(v / b[1] * 0.5 + 0.5, 0, 1) if taper else 1
+        qx, qy, qz = np.abs(u) - b[0] * s + r, np.abs(v) - b[1] + r, np.abs(w) - b[2] * s + r
+        return np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2 + np.maximum(qz, 0) ** 2) + np.minimum(np.maximum(qx, np.maximum(qy, qz)), 0) - r, np.clip(v / b[1] * 0.5 + 0.5, 0, 1)
+    return Prim(f, c - e, c + e, **kw)
+
+
+def tube(pts, radii, n=14, flat=None, **kw):
+    """沿曲線的管子（角、尾巴、鬃毛）；radii 是沿長度的半徑控制點。"""
+    c = catmull(pts, n); r = np.interp(np.linspace(0, 1, n + 1), np.linspace(0, 1, len(radii)), radii); m = r.max()
+    if flat: fn = v3(flat[0]); fn = fn / np.linalg.norm(fn); s = flat[1]
+    def f(X, Y, Z):
+        best = tt = None
+        for i in range(n):
+            if flat: d, t = _round_cone(*_squash(X, Y, Z, (c[i] + c[i + 1]) / 2, fn, s), c[i], c[i + 1], r[i], r[i + 1]); d = d * min(1, s)
+            else: d, t = _round_cone(X, Y, Z, c[i], c[i + 1], r[i], r[i + 1])
+            t = (i + t) / n
+            if best is None: best, tt = d, t
+            else: near = d < best; best = np.where(near, d, best); tt = np.where(near, t, tt)
+        return best, tt
+    return Prim(f, c.min(0) - m, c.max(0) + m, **kw)
+
+
+def cyl(a, b, r1, r2=None, r=0.004, **kw):
+    """平口圓柱／圓台（護腕、束環、帽身）。"""
+    a, b = v3(a), v3(b); r2 = r1 if r2 is None else r2; L = np.linalg.norm(b - a); d = (b - a) / L; m = max(r1, r2) + 0.01
+    def f(X, Y, Z):
+        x, y, z = X - a[0], Y - a[1], Z - a[2]; u = x * d[0] + y * d[1] + z * d[2]; q = np.sqrt(np.maximum(x * x + y * y + z * z - u * u, 0)); t = np.clip(u / L, 0, 1)
+        dx, dy = q - (r1 + (r2 - r1) * t) + r, np.abs(u - L / 2) - L / 2 + r
+        return np.sqrt(np.maximum(dx, 0) ** 2 + np.maximum(dy, 0) ** 2) + np.minimum(np.maximum(dx, dy), 0) - r, t
+    return Prim(f, np.minimum(a, b) - m, np.maximum(a, b) + m, **kw)
+
+
+def custom(f, lo, hi, **kw): return Prim(f, lo, hi, **kw)
+
+
+# ---------------------------------------------------------------- 雜訊
+_perm = np.random.RandomState(7).permutation(256).astype(np.int32); _perm = np.concatenate([_perm, _perm])
+_grad = np.random.RandomState(8).normal(size=(256, 3)); _grad = (_grad / np.linalg.norm(_grad, axis=1, keepdims=True)).astype(F)
+
+
+def noise(P):
+    """3D 梯度雜訊，約 -1～1。"""
+    P = np.asarray(P, dtype=F); i = np.floor(P).astype(np.int32); f = P - i; u = f * f * f * (f * (f * 6 - 15) + 10); i &= 255
+    out = 0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                h = _perm[_perm[_perm[(i[:, 0] + dx) & 255] + ((i[:, 1] + dy) & 255)] + ((i[:, 2] + dz) & 255)]
+                g = _grad[h]; w = (u[:, 0] if dx else 1 - u[:, 0]) * (u[:, 1] if dy else 1 - u[:, 1]) * (u[:, 2] if dz else 1 - u[:, 2])
+                out = out + w * (g[:, 0] * (f[:, 0] - dx) + g[:, 1] * (f[:, 1] - dy) + g[:, 2] * (f[:, 2] - dz))
+    return out * 1.6
+
+
+def fbm(P, octaves=4, gain=0.5):
+    a, s, t = 1.0, 0, 0
+    for o in range(octaves): s = s + a * noise(P * 2 ** o + 17.3 * o); t += a; a *= gain
+    return s / t
+
+
+def cells(P, size, seed=1, jitter=0.9, ids=False):
+    """Voronoi：回傳 (到最近點距離, 到邊界的距離, 每格亂數)，都以 size 為 1。"""
+    Q = np.asarray(P, dtype=np.float64) / size; lo = np.floor(Q.min(0)) - 1; n = (np.ceil(Q.max(0)) - lo + 2).astype(int)
+    g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing='ij'), -1).reshape(-1, 3) + lo + 0.5
+    # 只留靠近表面的格子
+    used = np.unique(np.floor(Q).astype(int), axis=0); near = cKDTree(used + 0.5).query(g, distance_upper_bound=1.8)[0] < 1.8
+    r = np.random.RandomState(seed); s = g[near] + (r.rand(near.sum(), 3) - 0.5) * jitter
+    d, i = cKDTree(s).query(Q, k=2, workers=-1)
+    out = d[:, 0].astype(F), (d[:, 1] - d[:, 0]).astype(F), r.rand(len(s))[i[:, 0]].astype(F)
+    return out + (i[:, 0],) if ids else out
+
+
+def facet(V, N, ids, amount):
+    """把每一格壓成平面：圓滾滾的表面變成一片片硬邊的鋼板／岩面。amount：每頂點 0～1。"""
+    n = np.maximum(np.bincount(ids), 1); avg = lambda a: np.stack([np.bincount(ids, a[:, k]) / n for k in range(3)], 1)
+    c, m = avg(V), avg(N); m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-6); m = m[ids]
+    off = ((V - c[ids]) * m).sum(1) * np.clip(((N * m).sum(1) - 0.35) / 0.4, 0, 1)     # 轉角處（法線差太多）不壓
+    return (V - m * (off * amount)[:, None]).astype(F)
+
+
+# ---------------------------------------------------------------- 雕刻體
+class Sculpt:
+    def __init__(self): self.prims = []
+    def add(self, *ps):
+        for p in ps: self.prims.append(p)
+        return self
+
+    def _all(self):
+        """side=True 的零件左右各一份；(零件, 是否鏡射)。"""
+        for p in self.prims:
+            yield p, False
+            if p.side: yield p, True
+
+    @staticmethod
+    def _eval(p, m, X, Y, Z): return p.f(-X if m else X, Y, Z)
+
+    def mesh(self, h):
+        """整隻左右對稱時只算 x ≥ 0 再鏡射；有單邊零件（sym=False，例如手上的劍）就整個算。回傳 (頂點, 三角形)。"""
+        add = [p for p in self.prims if p.op == 'add']
+        lo = np.min([p.lo for p in add], 0) - 4 * h; hi = np.max([p.hi for p in add], 0) + 4 * h
+        sym = all(p.side or p.sym for p in self.prims); nx = int(np.ceil(max(hi[0], -lo[0]) / h)) + 1
+        ax = np.arange(nx) * h if sym else np.arange(1 - nx, nx) * h; ay = np.arange(lo[1], hi[1], h); az = np.arange(lo[2], hi[2], h)
+        D = np.full((len(ax), len(ay), len(az)), 1e3, dtype=F)
+        for p, m in self._all():
+            pl, ph = p.lo.copy(), p.hi.copy()
+            if m: pl[0], ph[0] = -p.hi[0], -p.lo[0]
+            g = p.k + 4 * h; sl = []
+            for a, l, u in zip((ax, ay, az), pl - g, ph + g): sl.append(slice(*np.searchsorted(a, (l, u))))
+            if any(s.stop <= s.start for s in sl): continue
+            d, _ = self._eval(p, m, ax[sl[0]][:, None, None].astype(F), ay[sl[1]][None, :, None].astype(F), az[sl[2]][None, None, :].astype(F))
+            cur = D[tuple(sl)]
+            if p.op == 'add': t = np.maximum(p.k - np.abs(cur - d), 0) / p.k; D[tuple(sl)] = np.minimum(cur, d) - t * t * p.k * 0.25
+            else: t = np.maximum(p.k - np.abs(cur + d), 0) / p.k; D[tuple(sl)] = np.maximum(cur, -d) + t * t * p.k * 0.25
+        full = np.concatenate([D[:0:-1], D], 0) if sym else D
+        v, f, _, _ = measure.marching_cubes(np.clip(full, -1, 1), 0)
+        v = v * h + np.array([-(nx - 1) * h, lo[1], lo[2]])
+        return v.astype(F), f.astype(np.int32)
+
+    def attribs(self, V, names, soft=0.03, bone_soft=0.07):
+        """每個頂點的：材質權重 {名稱: w}、沿長度參數 t、骨頭權重 {名稱: w}。names：所有骨頭；左右成對的骨頭是 .R（+x）／.L。"""
+        n = len(V); dmin = np.full(n, 1e3, F); rec = []
+        for p, m in self._all():
+            if p.op != 'add': continue
+            pl, ph = p.lo.copy(), p.hi.copy()
+            if m: pl[0], ph[0] = -p.hi[0], -p.lo[0]
+            idx = np.where(np.all((V > pl - 0.45) & (V < ph + 0.45), 1))[0]
+            if not len(idx): continue
+            d, t = self._eval(p, m, V[idx, 0], V[idx, 1], V[idx, 2])
+            d = d.astype(F); rec.append((p, m, idx, d, None if t is None else np.broadcast_to(t, d.shape).astype(F)))
+            dmin[idx] = np.minimum(dmin[idx], d)
+        mats, bones, T, W = {}, {}, np.zeros(n, F), np.zeros(n, F)
+        for p, m, idx, d, t in rec:
+            e = d - dmin[idx]
+            w = np.exp(-e / soft); mats.setdefault(p.mat, np.zeros(n, F))[idx] += w; W[idx] += w
+            if t is not None: T[idx] += w * t
+            if p.bone:
+                b = p.bone if p.bone in names else p.bone + ('.L' if m else '.R')
+                if b not in names: raise KeyError(b)
+                a = bones.setdefault(b, np.zeros(n, F)); a[idx] = np.maximum(a[idx], np.exp(-e / bone_soft))
+        for k in mats: mats[k] /= W
+        return mats, T / W, bones
+
+
+def normals(V, Fc):
+    a, b, c = V[Fc[:, 0]], V[Fc[:, 1]], V[Fc[:, 2]]; fn = np.cross(b - a, c - a); N = np.zeros_like(V)
+    for i in range(3):
+        for k in range(3): N[:, k] += np.bincount(Fc[:, i], fn[:, k], len(V)).astype(F)
+    return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+
+
+def smoother(n, Fc):
+    """沿網格取鄰居平均的稀疏矩陣。"""
+    e = np.vstack([Fc[:, [0, 1]], Fc[:, [1, 2]], Fc[:, [2, 0]]]); a = coo_matrix((np.ones(len(e), F), (e[:, 0], e[:, 1])), (n, n)).tocsr(); a = a + a.T
+    a = a + diags(np.full(n, 0.01, F))   # 沒有鄰居的孤立點維持原值
+    return diags(1 / np.asarray(a.sum(1)).ravel()).astype(F) @ a
+
+
+def curvature(V, Fc, it=6, S=None):
+    """凸（正）凹（負）程度，約 -1～1：拿來做邊緣磨損與縫隙髒污。"""
+    S = smoother(len(V), Fc) if S is None else S; X = V
+    for _ in range(it): X = S @ X
+    c = ((V - X) * normals(V, Fc)).sum(1); return np.clip(c / (np.percentile(np.abs(c), 97) + 1e-9), -1, 1).astype(F)
+
+
+def sharpen(V, Fc, mask, it=60, gain=1.4, limit=0.05):
+    """把大塊起伏（肌肉溝槽、眉骨）拉得更明顯：往平滑版的反方向推。mask：每頂點 0～1（尖角、爪子不要動）。"""
+    S = smoother(len(V), Fc); X = V
+    for _ in range(it): X = S @ X
+    N = normals(X.astype(F), Fc); d = ((V - X) * N).sum(1)
+    return (V + N * (np.tanh(d * gain / limit) * limit * mask)[:, None]).astype(F)
+
+
+class Skin:
+    """上色用：把常用的表面資訊算好放一起。"""
+    def __init__(self, sculpt, h, names, it=5, sharp=('skin',), gain=1.4, limit=0.05, soft=0.03, bone_soft=0.07):
+        self.V, self.F = sculpt.mesh(h); self.mats, self.T, self.bones = sculpt.attribs(self.V, names, soft, bone_soft); self.it = it
+        if sharp: self.V = sharpen(self.V, self.F, np.clip(sum(self.g(k) for k in sharp), 0, 1), gain=gain, limit=limit)
+        self.N = normals(self.V, self.F)
+    def g(self, k): return self.mats.get(k, np.zeros(len(self.V), F))
+    def push(self, d): self.V = (self.V + self.N * np.asarray(d)[:, None]).astype(F); self.cv = curvature(self.V, self.F, self.it); return self
+    def wear(self, col, hi=0.9, lo=0.72): return np.clip(col * (1 + hi * np.clip(self.cv, 0, 1) - lo * np.clip(-self.cv, 0, 1))[:, None], 0, 1)
+
+
+def ramp(t, *stops):
+    """顏色漸層：stops 平均分布在 0～1。"""
+    c = np.array([rgb(s) for s in stops]); u = np.clip(t, 0, 1) * (len(stops) - 1); i = np.minimum(u.astype(int), len(stops) - 2); f = (u - i)[:, None]
+    return c[i] * (1 - f) + c[i + 1] * f
+
+
+def pair(name, parent, p, paired=()):
+    """左右成對的骨頭（+x 為 .R）；父骨頭若也成對就接同一側。"""
+    s = parent in paired
+    return [(name + '.R', parent + '.R' if s else parent, tuple(p)), (name + '.L', parent + '.L' if s else parent, (-p[0], p[1], p[2]))]
+
+
+def chain(pts, radii, n, bone_of, **kw):
+    """一串肢段（尾巴、觸手），bone_of(i) 決定每段的骨頭。回傳 (零件, 中心線, 半徑)。"""
+    c = catmull(pts, n); r = np.interp(np.linspace(0, 1, n + 1), np.linspace(0, 1, len(radii)), radii)
+    return [limb(c[i], c[i + 1], r[i], r[i + 1], bone=bone_of(i), **kw) for i in range(n)], c, r

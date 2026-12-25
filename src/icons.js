@@ -167,22 +167,6 @@ function feather() {
     ctx.strokeStyle = 'rgba(120,150,190,0.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(0, 30); ctx.stroke();
   });
 }
-/** 龍捲紋理：斜向條紋（可水平重複）。 */
-function swirl() {
-  return make('swirl', 256, 256, (ctx) => {
-    ctx.clearRect(0, 0, 256, 256);
-    for (let i = -8; i < 16; i++) {
-      const g = ctx.createLinearGradient(0, 0, 256, 0);
-      const a = 0.25 + 0.5 * ((i * 37) % 7) / 7;
-      g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.strokeStyle = g; ctx.lineWidth = 6 + (i % 3) * 4;
-      ctx.beginPath(); ctx.moveTo(i * 32, 256); ctx.lineTo(i * 32 + 160, 0); ctx.stroke();
-    }
-    const v = ctx.createLinearGradient(0, 0, 0, 256);
-    v.addColorStop(0, 'rgba(0,0,0,1)'); v.addColorStop(0.15, 'rgba(0,0,0,0)'); v.addColorStop(0.85, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,1)');
-    ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = v; ctx.fillRect(0, 0, 256, 256);
-  });
-}
 /** 圓形區域貼圖：中心淡、邊緣亮（高氣壓圈、污泥）。 */
 function zoneDisc() {
   return make('zoneDisc', 256, 256, (ctx) => {
@@ -190,17 +174,6 @@ function zoneDisc() {
     g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(0.7, 'rgba(255,255,255,0.55)');
     g.addColorStop(0.93, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,1)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
-  });
-}
-/** 火柱貼圖：底部亮、往上漸淡，帶縱向火舌。 */
-function flame() {
-  return make('flame', 128, 256, (ctx) => {
-    for (let i = 0; i < 26; i++) {
-      const x = (i * 53) % 128, w = 10 + (i * 7) % 18, h = 120 + (i * 31) % 120;
-      const g = ctx.createLinearGradient(0, 256, 0, 256 - h);
-      g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.5, 'rgba(255,255,255,0.4)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, 256, w, h, 0, PI, 0); ctx.fill();
-    }
   });
 }
 /** 場地標點 A/B/C/D/1（FF14 風格：發光外圈＋字）。 */
@@ -326,5 +299,5 @@ function goldRing() {
 //   紅色系＝不能站（danger 一般、fire 灼熱、earth 岩石；偏緋紅，才不會跟 P3 的橘色地面混在一起），黃＝分攤、綠＝擋線、紫＝中高壓連線、藍＝羽毛雨
 const TINT = { danger: 0xf40046, fire: 0xff1670, earth: 0xe0004e, share: 0xffd92e, line: 0x3fe8a0, meso: 0xc47bff, rain: 0x8fd0ff, good: 0x5ab4ff };
 
-root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, swirl, zoneDisc, flame, waymark, targetRing, RING_R, ground, barrier, fireWall, goldRing, TINT };
+root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, zoneDisc, waymark, targetRing, RING_R, ground, barrier, fireWall, goldRing, TINT };
 })(window);

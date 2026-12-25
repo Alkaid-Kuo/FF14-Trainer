@@ -23,6 +23,8 @@ kbd { background: var(--bg2); border: 1px solid var(--ctl); border-radius: 2px; 
 /* ------------------------------------------------------------------ 舞台 */
 #stage { position: relative; overflow: hidden; background: #070b12; user-select: none; touch-action: none; container: stage / inline-size; }
 #c3d, #c2d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#loading { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: #0a0f18; color: #9fb4cc; font-size: 15px; letter-spacing: 0.08em; }
+#stage[data-view="2d"] #loading { display: none; }
 #stage[data-view="2d"] #c3d { display: none; }
 #stage[data-view="3d"] #c2d { display: none; }
 #stage[data-view="both"] #c2d { inset: 58px 14px auto auto; width: 230px; height: 230px; border-radius: 50%;

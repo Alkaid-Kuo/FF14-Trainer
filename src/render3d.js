@@ -4,6 +4,7 @@
 'use strict';
 const T = root.THREE;
 const MD = root.UWU_MODELS, IC = root.UWU_ICONS;
+const PP = root.UWU_POST, ST = root.UWU_STAGE, A = root.UWU_ASSETS, VF = root.UWU_VFX;
 const U = root.UWU;
 const { C, ROLES, zh, WM_COLOR, ipos, irot } = U;
 const fxState = root.fxState;
@@ -15,15 +16,20 @@ const TETHER = { plume: 0xe6d8ff, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff
 const MARK_TYPES = ['song', 'friction', 'crush', 'gaol', 'erupt', 'pillar'];
 const FIRE_RE = /Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|Crush|碎擊|地火|炎柱/;
 const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風|龍[捲卷]風/;
+const EARTH_RE = /Landslide|Buster|Geocrush|Land|Bomb Boulder|Burst|岩石|地裂|大地|石牢|花崗/;
 const TORNADO_RE = /Whirlwind|大龍[捲卷]風/;
 const BARRIER = 0xb48cff;   // 場地邊界（碰到會死）：四個階段都是紫色電網
 const WHITE = new T.Color(0xffffff);
 
 const THEMES = {
-  p1: { sky: ['#123a56', '#3b86ae', '#1a4a5e'], fog: 0x2b6c86, fogNear: 45, fogFar: 170, hemi: [0xc8ecf6, 0x2a4a44, 1.9], sun: [0xe2f4ff, 2.4], floor: 'grass', below: 'clouds', belowCol: 0x2f7390, stone: 0x3c5a56, apron: 0x1d4a42, pines: true, rim: 0x8ff4ff },
-  p2: { sky: ['#07090f', '#1b1a22', '#240f0a'], fog: 0x1a1216, fogNear: 55, fogFar: 200, hemi: [0xe8d8cc, 0x3a2218, 1.9], sun: [0xffcfa0, 2.9], floor: 'dirt', below: 'lava', belowCol: 0x3a2620, stone: 0x4a3c30, apron: 0x4a3426, flames: true, rim: 0xffa050 },
-  p3: { sky: ['#0c0504', '#3a130a', '#6a1e08'], fog: 0x3a150c, fogNear: 60, fogFar: 210, hemi: [0xf2dcc0, 0x4a2414, 1.9], sun: [0xffd8a0, 3.0], floor: 'amber', below: 'lava', belowCol: 0x4a2a20, stone: 0x4a2c1c, falls: true, rim: 0xffc070 },
-  p4: { sky: ['#05070d', '#141c2a', '#0c1018'], fog: 0x121826, fogNear: 55, fogFar: 200, hemi: [0xd0dcf0, 0x2a2e3a, 1.9], sun: [0xf0f4ff, 2.8], floor: 'hex', below: 'clouds', belowCol: 0x1c2434, stone: 0x3a3d46, apron: 0x2c2e36, flames: true, gold: true, rim: 0x8fe8ff },
+  p1: { fog: 0x2b6c86, fogNear: 45, fogFar: 170, hemi: [0xc8ecf6, 0x2a4a44, 0.55], sun: [0xe8f4ff, 3.4], env: { top: '#3f8fc0', mid: '#a6dcec', low: '#27483c', k: 0.8, lamps: [] }, grade: [1.0, '#eef8ff', '#ffffff'], floor: 'grass', rim: 0x8ff4ff, pines: true, land: { deep: 7, hill: 15 }, below: 'clouds', belowY: -5.5, belowCol: 0x3f7f98, motes: [0x9fe8ff, 0.8, [0.7, 0.12, 0.3], 0.035],
+    dome: { top: 0x0e2f4e, mid: 0x3f86a4, low: 0x1c4a5c, cd: 0x173a52, cl: 0x86bcd0, glow: 0x6fc0d0, glowK: 0.25, cov: 0.36, scale: 0.75, dens: 0.92, seed: 3 } },
+  p2: { fog: 0x1a1216, fogNear: 55, fogFar: 200, hemi: [0xe8d8cc, 0x3a2218, 0.5], sun: [0xffe4cc, 3.4], env: { top: '#1e2030', mid: '#7a4a34', low: '#5a2410', k: 0.9, lamps: [[-40, 4, 0, 8, 0xff5a18, 7], [30, 3, -30, 7, 0xff6a20, 6], [10, 2, 42, 7, 0xff5a18, 5]] }, grade: [1.0, '#fff4ec', '#fffaf2'], floor: 'dirt', rim: 0xffa050, flames: true, spires: 0x6a5c58, land: { deep: 16, hill: 9 }, below: 'lava', belowY: -8, motes: [0xff7a2a, 3.0, [0.5, 1.1, 0.25], 0.045],
+    dome: { top: 0x07070b, mid: 0x2a1a18, low: 0x3a1408, cd: 0x0c0b0e, cl: 0x5a3a2e, glow: 0xff5a18, glowK: 0.24, cov: 0.3, scale: 0.8, dens: 0.95, seed: 11 } },
+  p3: { fog: 0x3a150c, fogNear: 60, fogFar: 210, hemi: [0xf2dcc0, 0x4a2414, 0.5], sun: [0xffeed8, 3.5], env: { top: '#2a1810', mid: '#8a4a26', low: '#6a2a10', k: 0.9, lamps: [[-42, 6, 8, 8, 0xff6a1a, 6], [36, 6, -24, 8, 0xff6a1a, 6]] }, grade: [1.0, '#fff4ea', '#fffcf2'], floor: 'amber', rim: 0xffc070, spires: 0x7a5c4c, land: { deep: 18, hill: 7 }, below: 'lava', belowY: -8, motes: [0xffa040, 2.6, [0.3, 0.9, 0.2], 0.05],
+    dome: { top: 0x050304, mid: 0x1c0a07, low: 0x501404, cd: 0x070406, cl: 0x3a1a10, glow: 0xff4a10, glowK: 0.16, cov: 0.34, scale: 0.9, dens: 0.9, falls: 1, seed: 21 } },
+  p4: { fog: 0x121826, fogNear: 55, fogFar: 200, hemi: [0xd0dcf0, 0x2a2e3a, 0.5], sun: [0xf0f4ff, 3.4], env: { top: '#26344e', mid: '#5e7290', low: '#2a2c36', k: 0.95, lamps: [[-42, 5, 6, 7, 0xffb050, 6], [38, 5, -20, 7, 0x58d0ff, 6]] }, grade: [1.0, '#f0f4ff', '#fffdf8'], floor: 'hex', rim: 0x8fe8ff, gold: true, pylons: true, below: 'clouds', belowY: -26, belowCol: 0x1c2434, motes: [0x8fd4ff, 1.4, [0.15, 0.35, 0.1], 0.04],
+    dome: { top: 0x04060e, mid: 0x18263e, low: 0x0a0e18, cd: 0x080c18, cl: 0x3e5a86, glow: 0x3a6aa0, glowK: 0.35, cov: 0.38, scale: 0.7, dens: 0.8, stars: 1, seed: 33 } },
 };
 
 const canvasTex = (c, repeat) => {
@@ -55,7 +61,7 @@ function textSprite(text, opt) {
   const s = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
   const k = opt.scale || 0.0092;
   s.scale.set(w * k, h * k, 1);
-  s.renderOrder = 20;
+  s.renderOrder = 20; s.layers.set(PP.UI_LAYER);
   return s;
 }
 function disposeSprite(s) { if (s && s.material) { if (s.material.map) s.material.map.dispose(); s.material.dispose(); } }
@@ -68,18 +74,11 @@ function disposeTree(o) {
 }
 function iconSprite(canvas, size) {
   const s = new T.Sprite(new T.SpriteMaterial({ map: iconTex(canvas.__key || (canvas.__key = 'c' + Math.random()), () => canvas), transparent: true, depthTest: false, depthWrite: false }));
-  s.scale.set(size, size, 1); s.renderOrder = 21;
+  s.scale.set(size, size, 1); s.renderOrder = 21; s.layers.set(PP.UI_LAYER);
   return s;
 }
 
 // ------------------------------------------------------------------ 場地貼圖（地面、電網、火牆在 icons.js）
-function gradientStrip(stops) {
-  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-  const ctx = c.getContext('2d'), g = ctx.createLinearGradient(0, 0, 0, 256);
-  stops.forEach(([p, col]) => g.addColorStop(p, col));
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 4, 256);
-  return c;
-}
 function cloudCanvas(kind) {
   const wrapFill = (ctx, x, y, r, S, mk) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { if (x + ox + r < 0 || x + ox - r > S || y + oy + r < 0 || y + oy - r > S) continue; ctx.fillStyle = mk(x + ox, y + oy); ctx.fillRect(x + ox - r, y + oy - r, r * 2, r * 2); } };
   const lava = kind === 'lava', dust = kind === 'dust';
@@ -102,6 +101,8 @@ function cloudCanvas(kind) {
 }
 
 // ------------------------------------------------------------------ 粒子（CPU 更新的 Points）
+/** 這個攻擊的屬性：決定判定瞬間用哪一種特效。 */
+const elementOf = (f) => { const L = f.label || ''; return FIRE_RE.test(L) ? 'fire' : WIND_RE.test(L) ? 'wind' : EARTH_RE.test(L) || f.tint === 'earth' ? 'earth' : 'magic'; };
 class Particles {
   constructor(scene, max, size, tex, additive) {
     this.max = max; this.cursor = 0;
@@ -162,9 +163,9 @@ class Particles {
 const MIN_DIST = 2, MIN_PITCH = 0.09;
 /** 畫質：dpr＝解析度上限；shadows＝即時陰影（否則用腳下圓形影子，便宜很多）；particles＝粒子保留比例；wall＝邊緣光牆；fireLight＝伊弗利特火光。 */
 const QUALITY = {
-  high: { dpr: 2, shadows: true, particles: 1, scenery: true, fireLight: true },
-  normal: { dpr: 1.5, shadows: false, particles: 1, scenery: true, fireLight: false },
-  smooth: { dpr: 1, shadows: false, particles: 0.5, scenery: false, fireLight: false },
+  high: { dpr: 2, shadows: 2048, bloom: true, particles: 1, scenery: true, fireLight: true },
+  normal: { dpr: 1.25, shadows: 1024, bloom: true, particles: 1, scenery: true, fireLight: false },
+  smooth: { dpr: 1, shadows: 0, bloom: false, particles: 0.5, scenery: false, fireLight: false },
 };
 const HP_BAR_Y = { plume: 2.6, nail: 4.1, bit: 3.2, lahabrea: 4.0 };
 const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
@@ -175,8 +176,8 @@ const SH = (g) => { g.userData.shared = true; return g; };
 class Renderer3D {
   constructor(canvas) {
     this.canvas = canvas;
-    const r = this.renderer = new T.WebGLRenderer({ canvas, antialias: true });
-    r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
+    const r = this.renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });   // 反鋸齒在 post.js 的 HDR 畫布做
+    this.post = new PP.Post(r); this.envs = {};
     r.shadowMap.enabled = false; r.shadowMap.type = T.PCFSoftShadowMap;
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(45, 1, 0.1, 600);
@@ -196,7 +197,7 @@ class Renderer3D {
     this.fireLight = new T.PointLight(0xff5a1a, 0, 14, 2); this.scene.add(this.fireLight);
 
     this.texZone = canvasTex(IC.zoneDisc());
-    this.texFlame = canvasTex(IC.flame()); this.texSwirl = canvasTex(IC.swirl(), true);
+    
     this.texStack = canvasTex(IC.stackRing()); this.texChev = canvasTex(IC.chevrons(), true);
     this.texBlob = canvasTex(IC.softDot());
     this.blobGeo = SH(new T.CircleGeometry(1, 20));
@@ -244,19 +245,23 @@ class Renderer3D {
     this.resize();
     const pr = this.renderer.getPixelRatio();
     for (const p of [this.sparks, this.glows, this.feathers]) p.maxPx.value = (p === this.glows ? 56 : 28) * pr;
-    if (this.renderer.shadowMap.enabled !== Q.shadows) {
-      this.renderer.shadowMap.enabled = Q.shadows; this.sun.castShadow = Q.shadows;
+    const on = Q.shadows > 0;
+    if (on && this.sun.shadow.mapSize.x !== Q.shadows) { this.sun.shadow.mapSize.set(Q.shadows, Q.shadows); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+    if (this.renderer.shadowMap.enabled !== on) {
+      this.renderer.shadowMap.enabled = on; this.sun.castShadow = on;
       this.scene.traverse((n) => { if (n.material) n.material.needsUpdate = true; });
     }
     for (const p of [this.sparks, this.glows, this.feathers]) p.keep = Q.particles;
     this.fireLight.visible = Q.fireLight && this.themeId === 'p2';
     if (this.themeId) { this.showScenery(THEMES[this.themeId]); this.prewarm(); }
   }
+  /** 貼圖解碼完後一次上傳到顯示卡。 */
+  upload() { for (const t of A.textures) this.renderer.initTexture(t); }
   /** 場外景物（火牆、金色刻紋、松樹、岩漿瀑布）：依階段開關，流暢畫質不畫。 */
   showScenery(th) {
     const on = this.Q.scenery;
-    this.flames.visible = on && !!th.flames; this.goldRing.visible = on && !!th.gold;
-    this.pines.visible = on && !!th.pines; this.falls.visible = on && !!th.falls;
+    this.motes.visible = on; this.flames.visible = on && !!th.flames; this.goldRing.visible = on && !!th.gold;
+    this.pines.visible = on && !!th.pines; this.spires.visible = on && !!th.spires; this.pylons.visible = on && !!th.pylons;
   }
   blob(r) {
     const m = new T.Mesh(this.blobGeo, new T.MeshBasicMaterial({ color: 0x000000, map: this.texBlob, transparent: true, opacity: 0.5, depthWrite: false }));
@@ -275,7 +280,9 @@ class Renderer3D {
     ].map((f, i) => Object.assign({ id: 900000 + i, x: 0, z: 0, rot: 0, label: '' }, f));
     const fxObjs = fakes.map((f) => this.buildFx(f));
     const nEff = this.effects.length;
-    this.firePillar(0, 0, 1, 2, 0xffffff); this.shockRing(0, 0, 1, 2, 0xffffff); this.beam({ x: 0, z: 0, rot: 0, len: 5, w: 2 }, 0xffffff);
+    this.shockRing(0, 0, 1, 2, 0xffffff);
+    this.play(VF.column('fire', 0, 0, 1, 2), 1); this.play(VF.scorch(fakes[0], 'fire'), 1); this.play(VF.lance({ x: 0, z: 0, rot: 0, len: 5, w: 2 }, 'wind'), 1); this.rocks({ kind: 'circle', x: 0, z: 0, r: 1 }, 1, 0.1);
+    this.addEffect(VF.funnel(0, 0, 1, 1).group, 1, () => {});
     const tz = new T.Group(); this.scene.add(tz);
     this.renderer.compile(this.scene, this.camera);
     const keep = made.map((info) => info.m.group).concat(fxObjs, this.effects.splice(nEff).map((e) => e.obj));
@@ -287,73 +294,77 @@ class Renderer3D {
 
   // ---------------------------------------------------------------- 場地
   buildStatic() {
-    // 天空球（主題切換時改頂點色）
-    const sg = new T.SphereGeometry(300, 32, 20);
-    sg.setAttribute('color', new T.BufferAttribute(new Float32Array(sg.attributes.position.count * 3), 3));
-    this.sky = new T.Mesh(sg, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false }));
+    this.sky = new T.Mesh(new T.SphereGeometry(300, 48, 24), new T.MeshBasicMaterial({ side: T.BackSide, fog: false, depthWrite: false })); this.sky.renderOrder = -10;
     this.scene.add(this.sky);
-    // 平台
-    const stone = new T.MeshStandardMaterial({ color: 0x8a96a0, roughness: 0.9 });
-    this.platformMat = stone;
-    const rim = new T.Mesh(new T.RingGeometry(C.ARENA_R, C.ARENA_R + 1.0, 128), stone); rim.rotation.x = -PI / 2; rim.position.y = 0.005; rim.receiveShadow = true;
-    const side = new T.Mesh(new T.CylinderGeometry(C.ARENA_R + 1.0, C.ARENA_R - 3, 5, 96, 1, true), stone); side.position.y = -2.5;
-    this.arena.add(rim, side);
-    // 地板（主題切換時換貼圖）
-    this.floorMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.04 });
+    // 地板與場外地形共用同一種地面材質
+    ST.preload();
+    this.floorMat = ST.groundMat();
     const floor = new T.Mesh(new T.CircleGeometry(C.ARENA_R, 128), this.floorMat); floor.rotation.x = -PI / 2; floor.receiveShadow = true;
     this.arena.add(floor);
+    this.land = new T.Mesh(new T.BufferGeometry(), this.floorMat); this.land.receiveShadow = true; this.arena.add(this.land); this.lands = {};
+    // 究極神兵場地：外圈石板、下緣、金色刻紋牆
+    this.deck = new T.Group(); const rim = new T.Mesh(new T.RingGeometry(C.ARENA_R, 22.7, 128), this.floorMat); rim.rotation.x = -PI / 2; rim.receiveShadow = true; this.deck.add(rim); this.arena.add(this.deck);
     // 場地標點（玩家可自訂，render 時依版本號重建）
     this.wmGroup = new T.Group(); this.arena.add(this.wmGroup); this.wmVer = -1;
-    this.wmBeamTex = canvasTex(gradientStrip([[0, 'rgba(255,255,255,0)'], [0.6, 'rgba(255,255,255,0.35)'], [1, 'rgba(255,255,255,0.9)']]));
     this.ringGeo = SH(new T.RingGeometry(0.86, 1, 64)); this.ringThin = SH(new T.RingGeometry(0.955, 1, 96));
-    this.wmGeo = { let: SH(new T.PlaneGeometry(3.2, 3.2)), num: SH(new T.PlaneGeometry(2.6, 2.6)), beam: SH(new T.CylinderGeometry(1.25, 1.25, 3.2, 24, 1, true)), beamNum: SH(new T.CylinderGeometry(1.0, 1.0, 3.2, 24, 1, true)) };
+    this.wmGeo = { let: SH(new T.PlaneGeometry(3.2, 3.2)), num: SH(new T.PlaneGeometry(2.6, 2.6)) };
     // 邊緣（碰到會死）：外圈發光牆（不閃爍、不流動）
     this.wallTex = canvasTex(IC.barrier(), true); this.wallTex.wrapT = T.ClampToEdgeWrapping; this.wallTex.repeat.set(12, 1);
     this.wallMat = new T.MeshBasicMaterial({ color: BARRIER, map: this.wallTex, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, toneMapped: false });
     const wall = this.wall = new T.Mesh(new T.CylinderGeometry(C.ARENA_R + 0.05, C.ARENA_R + 0.05, 1.15, 128, 1, true), this.wallMat); wall.position.y = 0.57;
     this.arena.add(wall);
-    const glow = this.edgeGlow = new T.Mesh(new T.RingGeometry(C.ARENA_R - 0.18, C.ARENA_R + 0.2, 128), new T.MeshBasicMaterial({ color: 0xc9a6ff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })); glow.rotation.x = -PI / 2; glow.position.y = 0.02; this.arena.add(glow);
-    this.apron = new T.Mesh(new T.RingGeometry(C.ARENA_R + 0.9, C.ARENA_R + 7, 96), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 })); this.apron.rotation.x = -PI / 2; this.apron.position.y = -0.02; this.arena.add(this.apron);
+    const glow = new T.Mesh(new T.RingGeometry(C.ARENA_R - 0.18, C.ARENA_R + 0.2, 128), new T.MeshBasicMaterial({ color: 0xc9a6ff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })); glow.rotation.x = -PI / 2; glow.position.y = 0.02; this.arena.add(glow);
     this.flameTex = canvasTex(IC.fireWall(), true); this.flameTex.wrapT = T.ClampToEdgeWrapping; this.flameTex.repeat.set(5, 1);
-    this.flames = new T.Mesh(new T.CylinderGeometry(C.ARENA_R + 4.2, C.ARENA_R + 2.6, 4.2, 96, 1, true), new T.MeshBasicMaterial({ map: this.flameTex, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false })); this.flames.position.y = 2.0; this.arena.add(this.flames);
-    this.goldRing = new T.Mesh(new T.CircleGeometry(C.ARENA_R + 7, 96), new T.MeshBasicMaterial({ map: canvasTex(IC.goldRing()), transparent: true, opacity: 0.6, depthWrite: false })); this.goldRing.rotation.x = -PI / 2; this.goldRing.position.y = 0.0; this.arena.add(this.goldRing);
-    const pg = new T.ConeGeometry(2.6, 11, 7); this.pines = new T.InstancedMesh(pg, new T.MeshBasicMaterial({ color: 0x0f2f3a }), 46); const mt = new T.Matrix4();
-    for (let i = 0; i < 46; i++) { const a = i / 46 * PI * 2 + Math.sin(i * 7.3) * 0.08, r = 46 + (Math.sin(i * 12.9) * 0.5 + 0.5) * 46, sc = 0.7 + (Math.sin(i * 3.7) * 0.5 + 0.5) * 0.9; mt.makeScale(sc, sc, sc); mt.setPosition(Math.cos(a) * r, -9 + sc * 5, Math.sin(a) * r); this.pines.setMatrixAt(i, mt); }
-    this.pines.frustumCulled = false; this.scene.add(this.pines);
-    this.falls = new T.Group(); const ft = canvasTex(gradientStrip([[0, 'rgba(255,60,16,0.95)'], [0.6, 'rgba(255,96,20,0.95)'], [1, 'rgba(255,190,80,1)']]));
-    for (let i = 0; i < 7; i++) { const a = i / 7 * PI * 2 + 0.4, w = 7 + (i % 3) * 4; const m = new T.Mesh(new T.PlaneGeometry(w, 70), new T.MeshBasicMaterial({ map: ft, transparent: true, opacity: 0.75, fog: false })); m.position.set(Math.cos(a) * 62, 18, Math.sin(a) * 62); m.lookAt(0, 18, 0); this.falls.add(m); }
-    this.scene.add(this.falls);
+    this.flames = new T.Mesh(new T.CylinderGeometry(C.ARENA_R + 4.2, C.ARENA_R + 2.6, 4.2, 96, 1, true), new T.MeshBasicMaterial({ color: new T.Color(1.25, 1.1, 1.0), map: this.flameTex, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false })); this.flames.position.y = 2.0; this.arena.add(this.flames);
+    this.goldRing = ST.goldWall(); this.arena.add(this.goldRing);
+    // 場外景物（烘焙模型＋實例化）：每種一次繪圖呼叫
+    const ring = (name, n, place) => {
+      const im = A.instanced(name, n, (m) => { const mt = new T.MeshStandardMaterial(m.o); mt.normalScale.set(1, -1); if (m.o.emissiveMap) mt.emissiveIntensity = 4; return mt; }), o = new T.Object3D(), rnd = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+      for (let i = 0; i < n; i++) { place(o, i, (k) => rnd(i, k)); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }
+      im.frustumCulled = false; im.visible = false; this.scene.add(im); return im;
+    };
+    this.pines = ring('pine', 110, (o, i, q) => { const a = q(1) * PI * 2, r = 43 + 75 * q(2) ** 1.5, k = 1.0 + 0.9 * q(3), x = Math.cos(a) * r, z = Math.sin(a) * r; o.position.set(x, ST.height(THEMES.p1.land, x, z) - 0.4, z); o.scale.set(k, k * (0.95 + 0.3 * q(5)), k); o.rotation.set(0, q(6) * 6.3, 0); });
+    this.spires = ring('spire', 34, (o, i, q) => { const a = (i + q(1) * 0.8) / 34 * PI * 2, r = 42 + 52 * q(2) ** 1.4, k = 1.5 + 2.6 * q(3) * (0.6 + (r - 40) / 60); o.position.set(Math.cos(a) * r, -13, Math.sin(a) * r); o.scale.set(k * 1.6, k * (0.8 + 0.8 * q(4)), k * 1.6); o.rotation.set((q(7) - 0.5) * 0.24, q(6) * 6.3, (q(8) - 0.5) * 0.24); });
+    this.rockMat = this.spires.material.clone(); this.rockMat.color.set(0xc8a890); this.rockMat.userData.shared = true;   // 岩刺特效
+    this.pylons = ring('pylon', 12, (o, i) => { const a = (i + 0.5) / 12 * PI * 2; o.position.set(Math.cos(a) * 33, -3.2, Math.sin(a) * 33); o.scale.setScalar(1.15); o.rotation.set(0, -a, 0); });
     // 場外：雲海／岩漿
-    this.belowMat = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: true });
+    this.belowMat = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: true }); this.lava = ST.lavaMat();
     this.below = new T.Mesh(new T.PlaneGeometry(900, 900), this.belowMat); this.below.rotation.x = -PI / 2;
     this.scene.add(this.below);
+    this.motes = ST.motes(170); this.scene.add(this.motes);
+  }
+
+  /** 環境反射：依主題的天色、太陽與地面光做一張小環境圖（金屬、濕亮表面才有東西可以反射）。 */
+  envFor(id) {
+    if (this.envs[id]) return this.envs[id];
+    const th = THEMES[id], sc = new T.Scene(), E = th.env;
+    const g = new T.SphereGeometry(50, 48, 32), n = g.attributes.position.count, col = new Float32Array(n * 3), c = new T.Color();
+    const top = new T.Color(E.top).multiplyScalar(E.k), mid = new T.Color(E.mid).multiplyScalar(E.k), low = new T.Color(E.low).multiplyScalar(E.k);
+    for (let i = 0; i < n; i++) { const y = g.attributes.position.getY(i) / 50; c.copy(mid).lerp(y > 0 ? top : low, Math.min(1, Math.abs(y) * (y > 0 ? 1.5 : 3))); col.set([c.r, c.g, c.b], i * 3); }
+    g.setAttribute('color', new T.BufferAttribute(col, 3));
+    sc.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide })));
+    const lamp = (x, y, z, r, hex, k) => { const m = new T.Mesh(new T.SphereGeometry(r, 16, 12), new T.MeshBasicMaterial({ color: new T.Color(hex).multiplyScalar(k) })); m.position.set(x, y, z); sc.add(m); };
+    lamp(14, 30, 10, 5, th.sun[0], 26);
+    for (const [x, y, z, r2, hex, k] of E.lamps) lamp(x, y, z, r2, hex, k);
+    const pm = new T.PMREMGenerator(this.renderer), t = pm.fromScene(sc, 0.03, 0.1, 100).texture; pm.dispose();
+    return (this.envs[id] = t);
   }
 
   applyTheme(id) {
     const th = THEMES[id];
+    this.scene.environment = this.envFor(id);
+    const pu = this.post.out.uniforms; pu.uExposure.value = th.grade[0]; pu.uShadow.value.set(th.grade[1]); pu.uLight.value.set(th.grade[2]);
     this.themeId = id;
-    const cols = th.sky.map((s) => new T.Color(s));
-    const g = this.sky.geometry, pos = g.attributes.position, col = g.attributes.color;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i) / 300;
-      const c = y > 0 ? cols[1].clone().lerp(cols[0], Math.min(1, y * 1.6)) : cols[1].clone().lerp(cols[2], Math.min(1, -y * 2.5));
-      col.setXYZ(i, c.r, c.g, c.b);
-    }
-    col.needsUpdate = true;
+    this.sky.material.map = ST.paintSky(this.renderer, th.dome); this.sky.material.needsUpdate = true;
     this.scene.fog = new T.Fog(th.fog, th.fogNear, th.fogFar);
     this.hemi.color.set(th.hemi[0]); this.hemi.groundColor.set(th.hemi[1]); this.hemi.intensity = th.hemi[2];
     MD.RIM.value.set(th.rim); this.sun.color.set(th.sun[0]); this.sun.intensity = th.sun[1];
-    if (this.floorMat.map) this.floorMat.map.dispose();
-    this.floorMat.map = canvasTex(IC.ground(th.floor)); this.floorMat.map.anisotropy = 8;
-    { this.floorMat.emissiveMap = null; this.floorMat.emissive = new T.Color(0x000000); }
-    this.floorMat.needsUpdate = true;
-    this.platformMat.color.set(th.stone); this.apron.visible = !!th.apron; if (th.apron) this.apron.material.color.set(th.apron); this.showScenery(th);
-    if (this.belowMat.map) this.belowMat.map.dispose();
-    const lava = th.below === 'lava';
-    this.belowMat.map = canvasTex(cloudCanvas(th.below), true); this.belowMat.map.repeat.set(lava ? 6 : 3, lava ? 6 : 3);
-    this.belowMat.color.set(th.belowCol); this.belowMat.opacity = lava ? 1 : 0.85;
-    this.belowMat.needsUpdate = true;
-    this.below.position.y = lava ? -9 : -26;
+    ST.setGround(this.floorMat, th.floor);
+    this.land.visible = !!th.land; if (th.land) this.land.geometry = this.lands[id] || (this.lands[id] = ST.terrain(th.land));
+    this.deck.visible = !th.land; if (th.spires) this.spires.material.color.set(th.spires); this.showScenery(th);
+    const lava = th.below === 'lava'; this.below.material = lava ? this.lava : this.belowMat; this.below.position.y = th.belowY;
+    if (!lava) { if (this.belowMat.map) this.belowMat.map.dispose(); this.belowMat.map = canvasTex(cloudCanvas(th.below), true); this.belowMat.map.repeat.set(5, 5); this.belowMat.color.set(th.belowCol); this.belowMat.opacity = 0.9; this.belowMat.needsUpdate = true; }
+    const mu = this.motes.userData.u, M = th.motes; mu.uCol.value.set(M[0]).multiplyScalar(M[1]); mu.uVel.value.fromArray(M[2]); mu.uSize.value = M[3];
     this.fireLight.visible = this.Q.fireLight && id === 'p2';
     this.prewarm();
   }
@@ -361,16 +372,14 @@ class Renderer3D {
   // ---------------------------------------------------------------- 物件
   /** 重建場地標點（字母標點有光柱，數字標點只有地面圖示）。 */
   setWaymarks(list) {
-    for (const m of this.wmGroup.children) m.material.dispose();
+    this.wmGroup.traverse((m) => { if (m.material) m.material.dispose(); });
     this.wmGroup.clear();
     for (const { k, x, z } of list) {
       const col = WM_COLOR[k], num = /\d/.test(k);
       const m = new T.Mesh(num ? this.wmGeo.num : this.wmGeo.let, new T.MeshBasicMaterial({ map: iconTex('wm' + k, () => IC.waymark(k, col)), transparent: true, depthWrite: false, opacity: num ? 0.75 : 0.95 }));
       m.rotation.x = -PI / 2; m.position.set(x, 0.025, z); m.renderOrder = -1;
       this.wmGroup.add(m);
-      // 光柱：數字標點細一點、淡一點
-      const beam = new T.Mesh(num ? this.wmGeo.beamNum : this.wmGeo.beam, new T.MeshBasicMaterial({ color: col, map: this.wmBeamTex, transparent: true, opacity: num ? 0.28 : 0.35, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
-      beam.position.set(x, 1.6, z); this.wmGroup.add(beam);
+      this.wmGroup.add(ST.waymark(k, col, x, z));
     }
   }
   /** 螢幕座標 → 地面（y=0）座標；看不到地面時回傳 null。 */
@@ -400,7 +409,7 @@ class Renderer3D {
     const castRing = new T.Mesh(SH(new T.RingGeometry(0.62, 0.7, 48)), new T.MeshBasicMaterial({ color: 0x7fc4ff, side: T.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }));
     castRing.rotation.x = -PI / 2; castRing.visible = false; this.scene.add(castRing);
     const raiseMark = textSprite('✚ 復活', { fg: '#2a1d00', bg: '#ffd866', size: 34 }); raiseMark.visible = false; this.scene.add(raiseMark);
-    return { m, ring, lab, markers, blob, castRing, raiseMark, kbRef: null, kbT0: 0, kbDur: 1, deadT: -1, fallY: 0, spin: 0, walkSm: 0 };
+    return { m, ring, lab, markers, blob, castRing, raiseMark, kbRef: null, kbT0: 0, kbDur: 1, deadT: -1, fallY: 0, spin: 0, walkSm: 0, gcd: 0 };
   }
 
   makeActor(a) {
@@ -430,7 +439,7 @@ class Renderer3D {
     if (labelY) { const l = textSprite(zh(a.name), { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; l.userData.base = l.scale.clone(); m.group.add(l); info.label = l; }
     const barY = HP_BAR_Y[a.look];
     if (barY) {   // 小怪血條：掉血時才顯示
-      const part = (color, order) => { const s = new T.Sprite(new T.SpriteMaterial({ color, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); s.position.y = barY; s.renderOrder = order; s.visible = false; m.group.add(s); return s; };
+      const part = (color, order) => { const s = new T.Sprite(new T.SpriteMaterial({ color, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); s.position.y = barY; s.renderOrder = order; s.visible = false; s.layers.set(PP.UI_LAYER); m.group.add(s); return s; };
       info.bar = [part(0x0b0f16, 20), part(0x57d08a, 21)];
       info.bar[0].scale.set(1.72, 0.2, 1);
     }
@@ -478,9 +487,9 @@ class Renderer3D {
   /** 污泥：石牢被炸開後留下的地面（踩到會死）。 */
   makeSludge(z) {
     const group = new T.Group();
-    const disc = new T.Mesh(new T.CircleGeometry(z.r, 40), new T.MeshBasicMaterial({ color: 0x3a2418, map: this.texZone, transparent: true, opacity: 0.85, depthWrite: false }));
+    const disc = new T.Mesh(new T.CircleGeometry(z.r, 40), new T.MeshBasicMaterial({ color: 0x241026, map: this.texZone, transparent: true, opacity: 0.94, depthWrite: false }));
     disc.rotation.x = -PI / 2; disc.position.y = 0.045;
-    const rim = new T.Mesh(new T.RingGeometry(z.r - 0.18, z.r, 48), new T.MeshBasicMaterial({ color: 0xb06ab0, transparent: true, opacity: 0.8, depthWrite: false, side: T.DoubleSide, toneMapped: false }));
+    const rim = new T.Mesh(new T.RingGeometry(z.r - 0.18, z.r, 64), new T.MeshBasicMaterial({ color: 0xd08ae0, transparent: true, opacity: 0.8, depthWrite: false, side: T.DoubleSide, toneMapped: false }));
     rim.rotation.x = -PI / 2; rim.position.y = 0.05;
     const lab = textSprite(z.label || '污泥', { size: 34, bg: 'rgba(40,20,30,0.75)' }); lab.position.y = 1.6;
     group.add(disc, rim, lab); group.userData = { disc, rim };
@@ -537,17 +546,12 @@ class Renderer3D {
   buildFx(f) {
     const tint = /Searing/.test(f.label) ? TINT.fire : (TINT[f.tint] || TINT.danger);
     const g = new T.Group(), flat = new T.Group(); flat.rotation.x = -PI / 2; g.add(flat);
-    const kind = { circle: 0, ring: 1, cone: 2, rect: 3 }[f.kind];
     const mat = new T.ShaderMaterial({
-      uniforms: { uCol: { value: new T.Color(tint) }, uKind: { value: kind }, uR: { value: f.r || f.len || 0 }, uIn: { value: f.inner || 0 }, uLen: { value: f.len || 0 }, uW: { value: f.w || 0 }, uHalf: { value: f.half || 0 }, uP: { value: 0 }, uA: { value: 1 }, uFlash: { value: 0 }, uEarly: { value: 0 } },
-      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `varying vec2 vP; uniform vec3 uCol; uniform int uKind; uniform float uR,uIn,uLen,uW,uHalf,uP,uA,uFlash,uEarly;
+      uniforms: Object.assign(VF.shapeUniforms(f), { uCol: { value: new T.Color(tint) }, uHot: { value: new T.Vector3(...VF.EL[elementOf(f)].hot) }, uP: { value: 0 }, uA: { value: 1 }, uFlash: { value: 0 }, uEarly: { value: 0 } }),
+      vertexShader: VF.SHAPE_VERT,
+      fragmentShader: VF.SHAPE + `uniform vec3 uCol, uHot; uniform float uP,uA,uFlash,uEarly;
       void main(){
-        float l = length(vP), d, s;
-        if (uKind==0) { d = uR - l; s = l/uR; }
-        else if (uKind==1) { d = min(uR - l, l - uIn); s = 2.0; }
-        else if (uKind==2) { float a = uHalf - abs(atan(vP.y, vP.x)); d = min(uLen - l, a > 1.5708 ? l : l*sin(a)); s = l/uLen; }
-        else { d = min(min(vP.x, uLen - vP.x), uW*0.5 - abs(vP.y)); s = vP.x/uLen; }
+        float d, s; shape(d, s);
         float aa = fwidth(d); if (d < -aa) discard;
         float inside = smoothstep(-aa, aa*0.5, d);
         float edge = 1.0 - smoothstep(0.17-aa, 0.17+aa, d);
@@ -559,14 +563,12 @@ class Renderer3D {
         c = mix(c, uCol*0.12, casing*0.85); al = mix(al, 0.80, casing);
         c = mix(c, mix(uCol, vec3(1.0), 0.62), edge); al = mix(al, 1.0, edge);
         if (uEarly > 0.5) al *= 0.45;
-        if (uFlash > 0.0) { c = mix(c, vec3(1.0), 0.6); al = 0.85*uFlash; }
+        if (uFlash > 0.0) { c = uHot; al = uFlash*uFlash*(0.12 + 0.75*edge + 0.35*glow); }   // 判定瞬間：只剩發燙的外框，裡面交給特效
         gl_FragColor = vec4(c, al*uA*inside);
         #include <colorspace_fragment>
       }`,
       transparent: true, depthWrite: false, side: T.DoubleSide, toneMapped: false });
-    let geom;
-    if (f.kind === 'rect') { geom = new T.PlaneGeometry(f.len, f.w); geom.translate(f.len / 2, 0, 0); }
-    else { const R = f.kind === 'cone' ? f.len : f.r; geom = new T.PlaneGeometry(R * 2, R * 2); }
+    const geom = VF.shapeGeo(f);
     const m = new T.Mesh(geom, mat); m.renderOrder = 0; flat.add(m);
     const add = (geo, mm) => { const x = new T.Mesh(geo, mm); flat.add(x); return x; };
     let deco = null;
@@ -596,23 +598,18 @@ class Renderer3D {
 
   // ---------------------------------------------------------------- 特效
   addEffect(obj, dur, update) { this.scene.add(obj); this.effects.push({ obj, t: 0, dur, update }); }
-  firePillar(x, z, r, h, color) {
-    const geo = new T.CylinderGeometry(r, r * 0.6, h, 28, 1, true); geo.translate(0, h / 2, 0);
-    const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, map: this.texFlame, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
-    m.position.set(x, 0, z);
-    this.addEffect(m, 0.9, (k) => { m.scale.set(1 + k * 0.25, Math.min(1, k * 5) * (1 - k * 0.3), 1 + k * 0.25); m.material.opacity = (1 - k) * 0.95; m.rotation.y += 0.05; });
+  /** vfx.js 的特效：{ obj, update }。 */
+  play(e, dur) { e.update(0); this.addEffect(e.obj, dur, e.update); }
+  /** 從地面竄出的岩刺：在範圍內隨機取 n 個點。 */
+  rocks(f, n, size) {
+    const p = []; for (let i = 0; i < n; i++) { const [x, z] = this.samplePoint(f); p.push([x, z, size * (0.6 + Math.random() * 0.8)]); }
+    this.play(VF.spikes(this.spires.geometry, this.rockMat, p, 10), 1.1);
   }
   shockRing(x, z, r0, r1, color, y, dur) {
     const thin = r1 > 6;   // 大圈用細環，才不會整片發白蓋住地面
     const m = new T.Mesh(thin ? this.ringThin : this.ringGeo, new T.MeshBasicMaterial({ color, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
     m.rotation.x = -PI / 2; m.position.set(x, y || 0.15, z);
     this.addEffect(m, dur || 0.55, (k) => { const r = r0 + (r1 - r0) * (1 - Math.pow(1 - k, 2)); m.scale.set(r, r, 1); m.material.opacity = 1 - k; });
-  }
-  beam(f, color) {
-    const geo = new T.BoxGeometry(f.len, 1.2, f.w * 0.55); geo.translate(f.len / 2, 0.9, 0);
-    const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));
-    m.position.set(f.x, 0, f.z); m.rotation.y = f.rot - PI / 2;
-    this.addEffect(m, 0.5, (k) => { m.material.opacity = (1 - k) * 0.85; m.scale.set(1, 1 + k, 1 - k * 0.6); });
   }
   /** 在預警範圍內取隨機點。 */
   samplePoint(f) {
@@ -626,7 +623,7 @@ class Renderer3D {
     const L = f.label || '';
     const area = f.kind === 'circle' ? PI * f.r * f.r : f.kind === 'ring' ? PI * (f.r * f.r - f.inner * f.inner) : f.kind === 'cone' ? f.half * f.len * f.len : f.len * f.w;
     const n = Math.min(220, 18 + area * 0.5);
-    const fire = FIRE_RE.test(L), wind = !fire && WIND_RE.test(L), rain = /Rain|羽毛雨/.test(L);
+    const el = elementOf(f), fire = el === 'fire', wind = el === 'wind', rain = /Rain|羽毛雨/.test(L);
     const col = new T.Color(fire ? 0xff7a2a : wind ? 0xbff6ff : rain ? 0xbfe4ff : (TINT[f.tint] || TINT.danger));
     const col2 = new T.Color(fire ? 0xffd27a : 0xffffff);
     for (let i = 0; i < n; i++) {
@@ -643,18 +640,23 @@ class Renderer3D {
       const [x, z] = this.samplePoint(f);
       this.glows.spawn(x, 0.6 + Math.random(), z, 0, fire ? 2.5 : 1.2, 0, 0.5 + Math.random() * 0.4, col, 0, 0.5);
     }
+    this.play(VF.scorch(f, el), fire || el === 'earth' ? 1.5 : 0.9);
     if (f.kind === 'circle') {
-      if (fire) this.firePillar(f.x, f.z, f.r * 0.8, 5 + f.r * 0.5, 0xff6a1a);
+      const big = Math.min(1, f.r / 6);
+      if (el === 'earth') this.rocks(f, Math.round(5 + f.r * 1.6), 0.16 + 0.12 * big);
+      else if (!rain) this.play(VF.column(el, f.x, f.z, f.r * (fire ? 0.82 : 0.9), fire ? 4 + f.r * 0.9 : wind ? 2.6 + f.r * 0.45 : 5), fire ? 1.0 : 0.8);
       this.shockRing(f.x, f.z, f.r * 0.3, f.r * 1.15, fire ? 0xffa060 : wind ? 0xd8fbff : col.getHex());
     } else if (f.kind === 'rect') {
-      if (f.tint === 'line') this.beam(f, 0x7dffc0);
-      if (fire) {
+      if (wind || f.tint === 'line') this.play(VF.lance(f, 'wind'), 0.7);
+      else if (fire) {
         const fx = Math.sin(f.rot), fz = Math.cos(f.rot);
-        for (let l = 2; l < f.len; l += 5) this.firePillar(f.x + fx * l, f.z + fz * l, Math.min(3.2, f.w * 0.3), 4.5, 0xff5a14);
-      }
+        for (let l = 2; l < f.len; l += 5) this.play(VF.column('fire', f.x + fx * l, f.z + fz * l, Math.min(3.4, f.w * 0.34), 5.5), 0.9);
+      } else if (el === 'earth') this.rocks(f, Math.round(f.len * 0.9), 0.2);
+      else this.play(VF.lance(f, 'magic'), 0.7);
     } else if (f.kind === 'ring') this.shockRing(f.x, f.z, f.inner, f.r, 0xd8fbff, 0.2, 0.7);
-    else if (f.kind === 'cone' && fire) {
-      for (let i = 0; i < 5; i++) { const [x, z] = this.samplePoint(f); this.firePillar(x, z, 1.6, 4, 0xff5a14); }
+    else if (f.kind === 'cone') {
+      if (el === 'earth') this.rocks(f, 14, 0.24);
+      else for (let i = 0; i < 5; i++) { const [x, z] = this.samplePoint(f); this.play(VF.column(el, x, z, 1.9, 4.5), 0.9); }
     }
     // 震動：只有大範圍、而且判定點就在你附近時才震（避免畫面常常在晃）
     const cx = f.kind === 'circle' || f.kind === 'ring' ? f.x : f.x + Math.sin(f.rot) * f.len / 2;
@@ -672,7 +674,7 @@ class Renderer3D {
     this.tornados.clear();
     this.bursted = new Set(sim.fx.filter((f) => sim.t >= f.t1).map((f) => f.id));
     this.screenSeen = new WeakSet(sim.screenFx);
-    for (const ob of this.charObjs) { ob.kbRef = null; ob.deadT = -1; ob.fallY = 0; ob.spin = 0; ob.walkSm = 0; }
+    for (const ob of this.charObjs) { ob.kbRef = null; ob.deadT = -1; ob.fallY = 0; ob.spin = 0; ob.walkSm = 0; ob.gcd = 1e9; }
     if (this.shrinkObj) this.shrinkObj.visible = false;
     this.shake = 0;
   }
@@ -681,18 +683,9 @@ class Renderer3D {
     const key = Math.round(f.x) + ',' + Math.round(f.z);
     let tn = this.tornados.get(key);
     if (!tn) {
-      const group = new T.Group();
-      const pts = [];
-      for (let i = 0; i <= 12; i++) { const y = i / 12 * 10; pts.push(new T.Vector2(0.5 + Math.pow(i / 12, 1.6) * 3.6, y)); }
-      const layers = [];
-      for (let j = 0; j < 2; j++) {
-        const tex = this.texSwirl.clone(); tex.needsUpdate = true; tex.repeat.set(3, 1);
-        const m = new T.Mesh(new T.LatheGeometry(pts, 40), new T.MeshBasicMaterial({ map: tex, color: j ? 0xcff4ff : 0xffffff, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
-        m.scale.setScalar(j ? 1.12 : 1); group.add(m); layers.push(m);
-      }
-      group.position.set(f.x, 0, f.z);
-      this.scene.add(group);
-      tn = { group, layers, last: t, born: t };
+      const fn = VF.funnel(f.x, f.z, 4.6, 11);
+      this.scene.add(fn.group);
+      tn = { fn, group: fn.group, last: t, born: t };
       this.tornados.set(key, tn);
     }
     tn.last = t;
@@ -746,6 +739,7 @@ class Renderer3D {
     const r = this.canvas.getBoundingClientRect();
     const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
     this.renderer.setSize(w, h, false);
+    const s = this.renderer.getDrawingBufferSize(new T.Vector2()); this.post.resize(s.x, s.y, 4, this.Q.bloom);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -808,7 +802,7 @@ class Renderer3D {
   render(sim, o) {
     const now = o.now;
     const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000)); this.last = now;
-    const tsec = now / 1000;
+    const tsec = now / 1000; VF.TIME.value = tsec % 600;
     if (o.pid !== this.themeId) this.applyTheme(o.pid);
     if (o.wm.ver !== this.wmVer) { this.setWaymarks(o.wm.list); this.wmVer = o.wm.ver; }
     if (sim !== this.sim) { this.sim = sim; this.lastSimT = sim.t; this.resetTransient(sim); }
@@ -822,6 +816,7 @@ class Renderer3D {
 
     // 環境動畫
     if (this.belowMat.map) this.belowMat.map.offset.set(tsec * 0.004, tsec * 0.002);
+    this.lava.userData.u.uT.value = tsec; this.motes.userData.u.uT.value = tsec; this.motes.userData.u.uPx.value = this.renderer.domElement.height;
 
     // 隊員
     const marksOn = new Map();
@@ -848,14 +843,16 @@ class Renderer3D {
         ob.deadT = -1;
         g.rotation.set(0, irot(c, o.alpha), 0);
         ob.walkSm += ((running ? c.walk : 0) - ob.walkSm) * Math.min(1, dt * 12);
-        MD.animateCharacter(ob.m, dt, tsec, ob.walkSm);
       } else {
         if (ob.deadT < 0) ob.deadT = tsec;
         const k = Math.min(1, (tsec - ob.deadT) / 0.35);
         if (c.kb) ob.spin += dt * 9;
         g.rotation.set(-PI / 2 * k, c.rot, ob.spin);
-        g.position.y += 0.25 * k;
+        g.position.y += 0.18 * k;
       }
+      // 每次按下技能（公共冷卻重新開始）就揮一下
+      const swing = c.alive && !c.cast && c.gcdUntil > ob.gcd + 0.5 && c.gcdUntil > t; ob.gcd = c.gcdUntil;
+      MD.animateCharacter(ob.m, { t: tsec, dt, walk: c.alive ? ob.walkSm : 0, casting: c.alive && !!c.cast, raising: c.alive && !!c.cast && c.cast.id === 'raise', swing, dead: !c.alive, air: y > 0.1 ? 1 : 0 });
       const k = c.alive ? c.cast : null;
       ob.castRing.visible = !!k;
       if (k) {
@@ -893,7 +890,6 @@ class Renderer3D {
     });
 
     // 敵人與場上實體
-    MD.FLAME_T.value = tsec;
     const seen = new Set();
     let fireOn = null;
     for (const a of sim.actors) {
@@ -954,19 +950,19 @@ class Renderer3D {
         if (tum && stomp < 0.08 && dts > 0) for (let i = 0; i < 6; i++) { const an = Math.random() * PI * 2; this.glows.spawn(ap.x + Math.cos(an) * 3, 0.4, ap.z + Math.sin(an) * 3, Math.cos(an) * 5, 1.2, Math.sin(an) * 5, 0.7, new T.Color(0xc8a070), 0, 0.5); }
       } else if (m.kind === 'bomb') {
         const k = a.hp;
-        m.mats.vent.emissiveIntensity = 1.0 + k * (2.2 + Math.sin(tsec * (5 + 10 * k)) * 1.4);
+        m.mat.emissiveIntensity = 1.4 + k * (2.2 + Math.sin(tsec * (5 + 10 * k)) * 1.4);
         m.float.scale.setScalar(1 + k * 0.05 * Math.sin(tsec * 14));
         m.float.rotation.y = tsec * 0.25;
         if (k > 0 && dts > 0 && Math.random() < 0.3) this.sparks.spawn(a.pos.x + (Math.random() - 0.5) * 1.4, 1.2 + Math.random(), a.pos.z + (Math.random() - 0.5) * 1.4, 0, 1.6, 0, 0.5, new T.Color(0xff8a3a), -0.5, 0.8);
       } else if (m.kind === 'gaol') {
-        m.mats.glow.opacity = 0.25 + 0.1 * Math.sin(tsec * 3);
+        m.halo.material.opacity = 0.25 + 0.1 * Math.sin(tsec * 3);
       } else if (m.kind === 'spiny') { m.float.position.y = 1.4 + Math.sin(tsec * 2.5) * 0.18; m.float.rotation.y = tsec * 0.8; }
       else if (m.kind === 'plume') {
         m.float.position.y = 1.3 + Math.sin(tsec * 2 + a.pos.x) * 0.2; m.float.rotation.y = tsec * 1.4;
-        m.mats.f.opacity = 0.35 + 0.65 * a.hp;
+        m.mat.opacity = 0.35 + 0.65 * a.hp;
       } else if (m.kind === 'nail') {
         m.crystal.scale.set(1, 0.45 + 0.55 * a.hp, 1);
-        m.mats.core.emissiveIntensity = 1.8 + Math.sin(tsec * 5 + a.pos.x) * 0.6 + (a.hits || 0) * 0.6;
+        m.mat.emissiveIntensity = 2.2 + Math.sin(tsec * 5 + a.pos.x) * 0.5 + (a.hits || 0) * 0.6;
         if (Math.random() < 0.25) this.sparks.spawn(a.pos.x + (Math.random() - 0.5), 0.5 + Math.random() * 2.5, a.pos.z + (Math.random() - 0.5), 0, 1.2, 0, 0.8, new T.Color(0xff8a3a), -0.5, 0.9);
         const bk = a.badge ? '★'.repeat(Math.min(3, a.badge)) : '';
         if (bk !== info.badgeKey) {
@@ -976,14 +972,14 @@ class Renderer3D {
         }
       } else if (m.kind === 'shard') { m.float.rotation.y = tsec * 2; m.float.position.y = Math.sin(tsec * 3) * 0.2; }
       else if (m.kind === 'ultima') MD.animateUltima(m, pose);
-      else if (m.kind === 'lahabrea') { m.float.position.y = 0.6 + Math.sin(tsec * 1.6) * 0.15; m.mats.glow.emissiveIntensity = 1.8 + castP * 2.5; }
+      else if (m.kind === 'lahabrea') MD.animateLahabrea(m, pose);
       else if (m.kind === 'orb') {
         m.float.position.y = 1.4 + Math.sin(tsec * 2.2 + a.pos.x) * 0.15; m.float.rotation.y = tsec * 1.2;
         m.mats.core.emissiveIntensity = 2.0 + Math.sin(tsec * 6) * 0.8;
         if (dts > 0 && Math.random() < 0.3) this.sparks.spawn(a.pos.x + (Math.random() - 0.5) * 1.2, 1.0 + Math.random() * 0.8, a.pos.z + (Math.random() - 0.5) * 1.2, 0, 1.0, 0, 0.6, new T.Color(0xc27aff), -0.3, 0.8);
       } else if (m.kind === 'bit') {
         m.float.position.y = 2.0 + Math.sin(tsec * 2.4 + a.pos.x) * 0.25; m.float.rotation.y = tsec * 1.5;
-        m.mats.eye.emissiveIntensity = 1.5 + Math.abs(Math.sin(tsec * 6)) * 2.5 * a.hp;
+        m.mat.emissiveIntensity = 2.5 + Math.abs(Math.sin(tsec * 6)) * 5 * a.hp;
       }
       if (a.blue && Math.random() < 0.5) this.sparks.spawn(a.pos.x + (Math.random() - 0.5) * 2, 0.5 + Math.random() * 4, a.pos.z + (Math.random() - 0.5) * 2, 0, 2, 0, 0.6, new T.Color(0x5ab4ff), -1, 0.8);
     }
@@ -1006,7 +1002,7 @@ class Renderer3D {
       ob.position.set(z.x, 0, z.z);
       if (z.style === 'sludge') {
         const fade = Math.max(0, Math.min(1, (z.t1 - t) / 0.8)) * Math.min(1, (t - z.t0) / 0.5);
-        ob.userData.disc.material.opacity = 0.85 * fade; ob.userData.rim.material.opacity = 0.8 * fade;
+        ob.userData.disc.material.opacity = 0.94 * fade; ob.userData.rim.material.opacity = 0.9 * fade;
         if (dts > 0 && Math.random() < 0.35 * fade) { const an = Math.random() * PI * 2, r = Math.random() * z.r * 0.9; this.glows.spawn(z.x + Math.cos(an) * r, 0.15, z.z + Math.sin(an) * r, 0, 0.6, 0, 0.6, new T.Color(0x8a5a8a), 0, 0.6); }
         continue;
       }
@@ -1044,7 +1040,7 @@ class Renderer3D {
       const age = t - tn.last;
       const k = Math.min(1, (t - tn.born + 0.3) / 0.6) * Math.max(0, 1 - Math.max(0, age - 3) / 0.8);
       if (k <= 0 && age > 3.8) { this.scene.remove(tn.group); disposeTree(tn.group); this.tornados.delete(key); continue; }
-      tn.layers.forEach((m, j) => { m.rotation.y = tsec * (j ? -2.2 : 3.1); m.material.map.offset.y = -tsec * 0.5; m.material.opacity = (j ? 0.35 : 0.55) * k; });
+      tn.fn.a = k;
       if (dts > 0 && Math.random() < 0.8 * k) {
         const a = Math.random() * PI * 2, r = 1 + Math.random() * 3;
         this.glows.spawn(tn.group.position.x + Math.cos(a) * r, Math.random() * 8, tn.group.position.z + Math.sin(a) * r, -Math.sin(a) * 6, 2.5, Math.cos(a) * 6, 0.6, new T.Color(0xcfeeff), 0, 0.7);
@@ -1114,7 +1110,7 @@ class Renderer3D {
     this.sky.position.copy(this.camera.position);
     this.camera.updateMatrixWorld();
     this.placeLabels();
-    this.renderer.render(this.scene, this.camera);
+    this.post.render(this.scene, this.camera);
   }
 }
 

@@ -11,7 +11,9 @@ FF14 絕神兵（P1 迦樓羅、P2 伊弗利特、P3 泰坦、P4 究極神兵）
 
 | 路徑 | 內容 |
 | --- | --- |
-| `src/` | 原始碼：`core.js` 模擬核心、`skills.js` 技能（GCD、復活、極限技、AI 用技能）、`ai.js` 隊友閃避、`p1.js`～`p4.js` 各階段、`render2d.js`／`render3d.js` 畫面、`net.js` 連線同步、`ui.js` 介面 |
+| `src/` | 原始碼：`core.js` 模擬核心、`skills.js` 技能（GCD、復活、極限技、AI 用技能）、`ai.js` 隊友閃避、`p1.js`～`p4.js` 各階段、`render2d.js`／`render3d.js` 畫面（`assets.js` 讀取模型、`rigs.js` 模型動作、`stage.js` 場地與天空、`vfx.js` 判定特效、`post.js` 泛光與調色）、`net.js` 連線同步、`ui.js` 介面 |
+| `art/` | 用 Blender（Python 套件 `bpy`）產生模型與地面貼圖的腳本，見下方「美術素材」 |
+| `assets/` | `art/` 產生的成品：模型 `.glb`、地面貼圖 `.webp`，打包時內嵌進 HTML |
 | `vendor/three.min.js` | three.js r160 |
 | `build.py` | 打包成單一 HTML，輸出到 `server/public/index.html` |
 | `server/` | 連線伺服器：Cloudflare Worker＋Durable Object（`worker.js`）、自架用的 Node 版（`node-server.js`）；`public/` 是網頁本體 |
@@ -27,6 +29,28 @@ python3 build.py
 ```
 
 `server/public/index.html` 是建置產物，但要一起提交，Cloudflare 部署時直接拿它當網頁。
+
+## 美術素材
+
+模型、貼圖都是自己用程式雕刻、烘焙的，沒有使用遊戲原本的素材。要改外型才需要重新產生：
+
+```sh
+pip install bpy numpy scipy scikit-image pillow   # 需要 bpy 支援的 Python 版本
+cd art
+python make.py preview ifrit /tmp/ifrit.png        # 快速預覽
+python make.py bake ifrit                          # 寫出 assets/ifrit.glb（可一次給多個名稱）
+python ground.py grass dirt amber hex              # 四種地面
+cd .. && python3 build.py
+```
+
+| 檔案 | 內容 |
+| --- | --- |
+| `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss |
+| `chara.py` | 八個職位的角色與拉哈布雷亞 |
+| `props.py` | 火楔、爆破岩石、石牢、羽毛、浮游炮、松樹、岩柱、塔柱 |
+| `sculpt.py`、`bake.py` | 共用：雕刻、減面、展 UV、烘焙、寫 GLB |
+
+Cloudflare 單一檔案上限 25 MB，`server/public/index.html` 目前約 18 MB。
 
 ## 部署到 Cloudflare（第一次設定）
 

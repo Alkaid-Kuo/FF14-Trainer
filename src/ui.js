@@ -1315,9 +1315,11 @@ stage.addEventListener('wheel', (e) => {
 // ------------------------------------------------------------------ boot
 r2d = new window.Renderer2D($('c2d'));
 try { r3d = new window.Renderer3D($('c3d')); } catch (err) {
-  r3d = null;
+  console.error(err); r3d = null;
   document.querySelectorAll('#seg-view button').forEach((b) => { if (b.dataset.v !== '2d') { b.disabled = true; b.title = '此瀏覽器無法使用 WebGL'; } });
 }
+// 模型貼圖解碼、上傳顯示卡之前先蓋一層「載入中」（之後第一次出現的 Boss 才不會卡頓或沒有貼圖）
+if (r3d) window.UWU_ASSETS.ready().then(() => { r3d.upload(); $('loading').remove(); }); else $('loading').remove();
 buildSide();
 buildWaymarks();
 buildCamSettings();
