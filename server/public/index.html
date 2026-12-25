@@ -561,6 +561,22 @@ const STATUS_DEF = {
 /** 團隊減傷類狀態（大範圍攻擊時有沒有覆蓋）。 */
 const PARTY_MIT = ['reprisal', 'pmit', 'troub', 'feint', 'addle', 'lbtank'];
 
+// 畫面上一律顯示中文：技能的英文名只留在程式內部與詠唱條的小字。
+const ZH = {
+  'Mistral Song': '寒風之歌', 'Mistral Shriek': '寒風之嘯', Slipstream: '螺旋氣流', 'Great Whirlwind': '大龍捲風', 'Eye of the Storm': '台風眼', 'Wicked Wheel': '邪輪旋風', Downburst: '下行突風',
+  Gigastorm: '刺羽爆炸', 'Feather Rain': '飛翎雨', Friction: '烈風刃', 'Aerial Blast': '大氣爆發', Mesohigh: '中高壓', Suparna: '分身（青）', Chirada: '分身（黃）',
+  Incinerate: '烈焰焚燒', 'Crimson Cyclone': '深紅旋風', Hellfire: '地獄之火炎', 'Vulcan Burst': '火神爆裂', 'Searing Wind': '灼熱咆哮', 'Inferno Howl': '灼熱咆哮', 'Flaming Crush': '烈焰碎擊', 'Radiant Plume': '光輝炎柱', Eruption: '地火噴發',
+  Geocrush: '大地粉碎', 'Earthen Fury': '大地之怒', 'Rock Buster': '碎岩', 'Mountain Buster': '山崩', 'Weight of the Land': '大地之重', Landslide: '地裂', Upheaval: '大怒震', Tumult: '怒震', 'Granite Gaol': '花崗石牢', 'Granite Impact': '花崗岩衝擊', 'Bomb Boulder': '落地衝擊',
+};
+const EN = Object.keys(ZH).sort((a, b) => b.length - a.length).join('|');
+const EN_NOTE = new RegExp(`（(?:${EN})）`, 'g'), EN_PAIR = new RegExp(`(${EN})（([^（）]*)）`, 'g'), EN_BARE = new RegExp(EN, 'g');
+/** 顯示用：「English（中文）」→「中文」；括號裡若是補充說明（分身、覺醒…）就保留。 */
+function zh(s) {
+  const out = s.replace(EN_NOTE, '').replace(EN_PAIR, (m, en, x) => (x.slice(0, 2) === ZH[en].slice(0, 2) ? x : `${ZH[en]}（${x}）`)).replace(EN_BARE, (en) => ZH[en]).replace(/龍卷/g, '龍捲');
+  if (out === s) return s;
+  return out.replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '$1').replace(/([\u4e00-\u9fff]{3,6})\1/g, '$1');   // 「English 中文」換完會變成兩次中文，收成一次
+}
+
 const ROLES = [
   { slot: 0, key: 'MT', name: '主坦 MT', kind: 'tank', color: '#4f8dff', ink: '#0e1115' },
   { slot: 1, key: 'OT', name: '副坦 OT', kind: 'tank', color: '#2f63d8', ink: '#ffffff' },
@@ -826,7 +842,7 @@ class Sim {
     c.hp = Math.max(1, c.hp - pct);
     c.stats.damage += pct;
     this.floats.push({ slot: c.slot, t: this.t, text: `-${Math.round(pct)}%` });
-    if (!quiet && this.humans.has(c.slot) && pct >= 20) this.note('hit', `${why}（-${Math.round(pct)}%）`, c.slot);
+    if (!quiet && this.humans.has(c.slot) && pct >= 20) this.note('dmg', why, c.slot);
   }
   sound(name) { this.sounds.push({ t: this.t, name }); }
   raidwide(name, pct, tankPct) {
@@ -1108,7 +1124,7 @@ class Sim {
 }
 
 root.UWU = {
-  Sim, Actor, C, ROLES, PHASES, STATUS_DEF, PARTY_MIT, WAYMARKS, WM_COLOR, isTank, isHealer, dist, inCone, inRect, inCircle, inRing, segInfo,
+  Sim, Actor, C, ROLES, zh, PHASES, STATUS_DEF, PARTY_MIT, WAYMARKS, WM_COLOR, isTank, isHealer, dist, inCone, inRect, inCircle, inRing, segInfo,
   atBearing, bearingOf, norm360, ipos, irot, rotFromBearing, rotateXZ, mulberry32, hash01, shuffler, angDiff,
   MT, OT, H1, H2, D1, D2, D3, D4, ENMITY, NON_TANKS,
 };
@@ -5369,28 +5385,47 @@ function character(role) {
   const back = pivot(0, 1.35, -0.25);
   body.add(back);
   if (role.kind === 'tank') {
-    const shield = mesh(geo('cShield', () => { const g = new T.CylinderGeometry(0.3, 0.3, 0.05, 20); g.rotateX(PI / 2); return g; }), mats.metal, 0, 0, -0.03);
-    const boss = mesh(ball('cShieldBoss', 0.08, 10, 8), mats.trim, 0, 0, -0.07);
-    const rim = mesh(geo('cShieldRim', () => new T.TorusGeometry(0.3, 0.025, 6, 24)), mats.trim, 0, 0, -0.03);
-    back.add(shield, boss, rim);
+    // 大盾（六角、上寬下窄）＋金屬肩甲：從背後一眼看出是坦克
+    const shield = mesh(geo('cShield2', () => { const g = new T.CylinderGeometry(1, 1, 0.07, 6); g.rotateX(PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setXYZ(i, p.getX(i) * (0.4 + (y > 0 ? 0.03 : -0.06)), y * 0.62, p.getZ(i) - Math.abs(p.getX(i)) * -0.08); } g.computeVertexNormals(); return g; }), mats.metal, 0, -0.08, -0.05);
+    const face = mesh(shield.geometry, mats.cloth, 0, -0.08, -0.075); face.scale.set(0.8, 0.84, 1);
+    const boss = mesh(ball('cShieldBoss', 0.08, 10, 8), mats.trim, 0, -0.02, -0.12); boss.scale.set(1.2, 1.6, 0.6);
+    back.add(shield, face, boss);
+    for (const sx of [-1, 1]) {
+      const pad = mesh(ball('cPad', 0.11), mats.metal, sx * 0.31, 1.62, 0); pad.scale.set(1.45, 1.05, 1.55); body.add(pad);
+      const spike = mesh(geo('cPadSpike', () => new T.ConeGeometry(0.05, 0.16, 6)), mats.trim, sx * 0.42, 1.72, 0); spike.rotation.z = -sx * 0.9; body.add(spike);
+    }
     const sword = new T.Group(); sword.position.set(0.12, 0.05, 0.02); sword.rotation.z = -0.5;
     sword.add(mesh(geo('cBlade', () => { const g = new T.BoxGeometry(0.07, 0.75, 0.02); g.translate(0, -0.42, 0); return g; }), mats.metal));
     sword.add(mesh(guardGeo(), mats.trim, 0, -0.03, 0));
     sword.add(mesh(hiltGeo(), mats.wood));
     back.add(sword);
   } else if (role.kind === 'healer') {
+    // 長袍到腳踝＋淺色披帶
+    body.add(mesh(geo('cRobe', () => new T.LatheGeometry([[0.36, 0.16], [0.38, 0.19], [0.31, 0.55], [0.26, 0.9], [0.235, 1.06]].map(([q, y]) => new T.Vector2(q, y)), 18)), mats.cloth));
+    body.add(mesh(geo('cRobeHem', () => { const g = new T.TorusGeometry(0.37, 0.022, 6, 24); g.rotateX(PI / 2); return g; }), mats.trim, 0, 0.18, 0));
+    for (const sx of [-1, 1]) { const st = mesh(geo('cStole', () => { const g = new T.BoxGeometry(0.09, 0.95, 0.025); g.translate(0, -0.475, 0); return g; }), mats.trim, sx * 0.11, 1.62, 0.235); st.rotation.x = -0.1; body.add(st); }
     const staff = new T.Group(); staff.rotation.z = 0.42;
     staff.add(mesh(geo('cStaff', () => new T.CylinderGeometry(0.025, 0.03, 1.45, 8)), mats.wood));
     staff.add(mesh(geo('cStaffHead', () => new T.TorusGeometry(0.09, 0.02, 6, 14)), mats.trim, 0, 0.78, 0));
     staff.add(mesh(ball('cOrb', 0.07, 12, 10), glowMat(role.slot === 2 ? 0x9cffc0 : 0xe8ff9c, 1.8), 0, 0.78, 0));
     back.add(staff);
   } else if (role.key === 'D3') {
+    // 寬簷羽毛帽
+    head.add(mesh(geo('cBrim', () => { const g = new T.CylinderGeometry(0.4, 0.37, 0.025, 22); return g; }), mats.cloth2, 0, 0.12, -0.01));
+    head.add(mesh(geo('cCrown', () => new T.CylinderGeometry(0.17, 0.215, 0.17, 16)), mats.cloth2, 0, 0.2, -0.01));
+    head.add(mesh(geo('cHatBand', () => new T.CylinderGeometry(0.212, 0.22, 0.045, 16)), mats.trim, 0, 0.15, -0.01));
+    head.add(mesh(taper('cHatFeather', [[0.18, 0.16, 0.02], [0.3, 0.36, -0.12], [0.3, 0.42, -0.36], [0.24, 0.32, -0.56]], 0.05, 0.012, 10, 5), mats.trim));
     const bow = mesh(geo('cBow', () => new T.TorusGeometry(0.45, 0.02, 6, 24, PI)), mats.wood, 0, 0, 0);
     bow.rotation.z = PI / 2 + 0.35;
     back.add(bow);
     const quiver = mesh(geo('cQuiver', () => new T.CylinderGeometry(0.07, 0.06, 0.45, 10)), mats.cloth2, -0.12, -0.05, 0.04);
     quiver.rotation.z = -0.4; back.add(quiver);
   } else if (role.key === 'D4') {
+    // 尖頂法師帽（帽尖往後彎）＋及膝長外套
+    head.add(mesh(geo('cWizBrim', () => new T.CylinderGeometry(0.42, 0.4, 0.025, 22)), mats.cloth2, 0, 0.12, -0.01));
+    head.add(mesh(taper('cWizHat', [[0, 0.12, 0], [0, 0.34, -0.03], [0, 0.53, -0.12], [0.03, 0.62, -0.3]], 0.215, 0.02, 12, 12), mats.cloth));
+    head.add(mesh(geo('cWizBand', () => new T.CylinderGeometry(0.2, 0.225, 0.05, 16)), mats.trim, 0, 0.16, -0.005));
+    body.add(mesh(geo('cCoat', () => new T.LatheGeometry([[0.35, 0.48], [0.36, 0.5], [0.27, 0.85], [0.235, 1.06]].map(([q, y]) => new T.Vector2(q, y)), 18)), mats.cloth));
     const orb = mesh(ball('cCorb', 0.12, 14, 10), glowMat(0xc58bff, 1.8), 0.32, 1.85, -0.1);
     body.add(orb);
     mats.orb = orb;
@@ -5399,8 +5434,8 @@ function character(role) {
     const n = role.key === 'D2' ? 2 : 1;
     for (let i = 0; i < n; i++) {
       const s = new T.Group(); s.rotation.z = n === 2 ? (i ? 0.55 : -0.55) : -0.45;
-      const bl = n === 2 ? 0.55 : 0.8;
-      s.add(mesh(geo('cBlade' + n, () => { const g = new T.BoxGeometry(0.06, bl, 0.02); g.translate(0, -bl / 2 - 0.02, 0); return g; }), mats.metal));
+      const bl = n === 2 ? 0.55 : 1.05, bw = n === 2 ? 0.06 : 0.15;   // D1 大劍、D2 雙刀
+      s.add(mesh(geo('cBlade' + n, () => { const g = new T.BoxGeometry(bw, bl, 0.025); g.translate(0, -bl / 2 - 0.02, 0); return g; }), mats.metal));
       s.add(mesh(guardGeo(), mats.trim, 0, 0.02, 0));
       s.add(mesh(hiltGeo(), mats.wood, 0, 0.02, 0));
       back.add(s);
@@ -6159,7 +6194,7 @@ root.UWU_MODELS = { RIM, FLAME_T, setFade, character, animateCharacter, setChara
 (function (root) {
 'use strict';
 const U = root.UWU;
-const { C, ROLES, WM_COLOR, ipos, irot } = U;
+const { C, ROLES, zh, WM_COLOR, ipos, irot } = U;
 const IC = root.UWU_ICONS;
 const PI = Math.PI;
 
@@ -6537,7 +6572,7 @@ class Renderer2D {
       ctx.lineTo(px + fx * r * 0.7 + fz * r * 0.5, pz + fz * r * 0.7 - fx * r * 0.5);
       ctx.closePath(); ctx.fill();
     };
-    const label = (txt, r) => { if (mini || scale < 6 || !txt) return; ctx.fillStyle = '#f0f4fa'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(txt, px, pz + r + 13); };
+    const label = (txt, r) => { if (mini || scale < 6 || !txt) return; ctx.fillStyle = '#f0f4fa'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(zh(txt), px, pz + r + 13); };
     const disc = (r, c0, c1, stroke) => {
       const g = ctx.createRadialGradient(px - r * 0.3, pz - r * 0.3, r * 0.1, px, pz, r);
       g.addColorStop(0, c0); g.addColorStop(1, c1);
@@ -6774,17 +6809,17 @@ class Renderer2D {
 
   drawGuide(ctx, sim, scale, X, Z, mini, tsec) {
     const cur = sim.guide.cur, nxt = sim.guide.next, me = sim.pc;
-    const spot = (s, alpha, label) => {
+    const spot = (s, alpha, label, below) => {
       if (!s) return;
       const sx = X(s.spot.x), sz = Z(s.spot.z), rr = Math.max(8, 0.9 * scale) * (1 + Math.sin(tsec * 6) * 0.06);
       ctx.save();
       ctx.strokeStyle = `rgba(255,236,120,${alpha})`; ctx.fillStyle = `rgba(255,236,120,${alpha * 0.18})`; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.arc(sx, sz, rr, 0, PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(sx - 5, sz); ctx.lineTo(sx + 5, sz); ctx.moveTo(sx, sz - 5); ctx.lineTo(sx, sz + 5); ctx.stroke();
-      if (!mini && label) { ctx.fillStyle = `rgba(255,240,150,${Math.min(1, alpha + 0.2)})`; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(label, sx, sz - rr - 6); }
+      if (!mini && label) { ctx.fillStyle = `rgba(255,240,150,${Math.min(1, alpha + 0.2)})`; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(label, sx, below ? sz + rr + 16 : sz - rr - 6); }
       ctx.restore();
     };
-    if (nxt && (!cur || nxt.id !== cur.id || Math.hypot(nxt.spot.x - cur.spot.x, nxt.spot.z - cur.spot.z) > 0.3)) spot(nxt, 0.55, `${nxt.title}（${Math.max(0, nxt.t - sim.t).toFixed(1)}s）`);
+    if (nxt && (!cur || nxt.id !== cur.id || Math.hypot(nxt.spot.x - cur.spot.x, nxt.spot.z - cur.spot.z) > 0.3)) spot(nxt, 0.55, `${zh(nxt.title)}（${Math.max(0, nxt.t - sim.t).toFixed(1)}s）`, true);
     if (cur) {
       spot(cur, 1, '建議站位');
       const d = Math.hypot(cur.spot.x - me.pos.x, cur.spot.z - me.pos.z);
@@ -6810,7 +6845,7 @@ root.fxState = fxState;
 const T = root.THREE;
 const MD = root.UWU_MODELS, IC = root.UWU_ICONS;
 const U = root.UWU;
-const { C, ROLES, WM_COLOR, ipos, irot } = U;
+const { C, ROLES, zh, WM_COLOR, ipos, irot } = U;
 const fxState = root.fxState;
 const PI = Math.PI;
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
@@ -6971,6 +7006,7 @@ const QUALITY = {
   normal: { dpr: 1.5, shadows: false, particles: 1, scenery: true, fireLight: false },
   smooth: { dpr: 1, shadows: false, particles: 0.5, scenery: false, fireLight: false },
 };
+const HP_BAR_Y = { plume: 2.6, nail: 4.1, bit: 3.2, lahabrea: 4.0 };
 const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
 const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.4 };   // 會擋住自己時淡出的半徑
 const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.0, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
@@ -7017,7 +7053,7 @@ class Renderer3D {
     this.tornados = new Map(); this.effects = [];
     this.tetherPool = [];
     for (let i = 0; i < 14; i++) {
-      const m = new T.Mesh(SH(new T.CylinderGeometry(1, 1, 1, 8, 1, true)), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+      const m = new T.Mesh(SH(new T.CylinderGeometry(1, 1, 1, 8, 1, true)), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));   // 一般混合：亮色地面上才看得到線
       m.visible = false; this.scene.add(m); this.tetherPool.push(m);
     }
     this.guideObjs = [this.makeGuideMarker(1), this.makeGuideMarker(0.5)];
@@ -7231,7 +7267,13 @@ class Renderer3D {
     info.blob.position.y = 0.02; m.group.add(info.blob);
     const labelY = { garuda: 6.6, sister: 5.0, ifrit: 6.4, ifrit_clone: 5.6, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 8.8, lahabrea: 4.6, bit: 2.6 }[a.look];
     const bg = { garuda: 'rgba(8,40,28,0.85)', ifrit: 'rgba(60,12,8,0.85)', ifrit_clone: 'rgba(60,12,8,0.8)', nail: 'rgba(60,20,8,0.85)', titan: 'rgba(56,38,16,0.85)', ultima: 'rgba(36,24,70,0.85)', lahabrea: 'rgba(50,8,8,0.85)' }[a.look];
-    if (labelY) { const l = textSprite(a.name, { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; m.group.add(l); info.label = l; }
+    if (labelY) { const l = textSprite(zh(a.name), { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; l.userData.base = l.scale.clone(); m.group.add(l); info.label = l; }
+    const barY = HP_BAR_Y[a.look];
+    if (barY) {   // 小怪血條：掉血時才顯示
+      const part = (color, order) => { const s = new T.Sprite(new T.SpriteMaterial({ color, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); s.position.y = barY; s.renderOrder = order; s.visible = false; m.group.add(s); return s; };
+      info.bar = [part(0x0b0f16, 20), part(0x57d08a, 21)];
+      info.bar[0].scale.set(1.72, 0.2, 1);
+    }
     this.scene.add(m.group);
     return info;
   }
@@ -7716,6 +7758,12 @@ class Renderer3D {
       const who = a.look === 'garuda' ? '迦樓羅' : a.look === 'ifrit' ? '伊弗利特' : a.name;
       const cast = sim.activeCasts().find((c) => c.who === who && t <= c.t1);
       const castP = cast ? Math.max(0.01, (t - cast.t0) / Math.max(0.1, cast.t1 - cast.t0)) : 0;
+      if (info.label) info.label.scale.copy(info.label.userData.base).multiplyScalar(Math.min(1, this.camera.position.distanceTo(g.position) / 19));   // 離鏡頭近時名牌不要放大
+      if (info.bar) {
+        const hp = Math.max(0, Math.min(1, a.hp)), on = hp > 0.001 && hp < 0.999, [bg, fill] = info.bar;
+        bg.visible = on; fill.visible = on;
+        if (on) { fill.scale.set(1.6 * hp, 0.11, 1); fill.center.x = 0.5 / hp; }   // 中心點往右移，血條靠左縮短
+      }
       const pose = this.poseOf(info, a, castP > 0, dt, dts, tsec);
       // 不能選取的 Boss、擋在鏡頭與自己之間的 Boss：網點淡出
       const ghost = a.look === 'ifrit_clone' ? 0.72 : a.targetable === false && MAIN_BOSS.has(a.look) ? 0.45 : 1;
@@ -7872,7 +7920,7 @@ class Renderer3D {
         const rad = th.kind === 'fetters' ? 0.09 : th.kind === 'meso' ? 0.12 : 0.05;
         m.scale.set(rad, len, rad);
         m.material.color.set(TETHER[th.kind] || 0xffd34d);
-        m.material.opacity = th.kind === 'fetters' ? 0.75 + 0.25 * Math.sin(tsec * 10) : 0.8;
+        m.material.opacity = th.kind === 'fetters' ? 0.8 + 0.2 * Math.sin(tsec * 10) : 0.9;
         m.visible = true;
       }
     }
@@ -8123,7 +8171,7 @@ root.UWU_NET = { Link, Replicator, Mirror };
 /* UI 控制：階段（含完整體驗）、模式、職位、起始點、輸入、HUD、音效、結算。 */
 (function () {
 'use strict';
-const { Sim, C, ROLES, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget } = window.UWU;
+const { Sim, C, ROLES, zh, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget } = window.UWU;
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const PHASE_ORDER = ['p1', 'p2', 'p3', 'p4'];  // 已完成的階段（依戰鬥順序）
@@ -8785,6 +8833,7 @@ function phaseRecord(sim, slot) {
   return {
     name: sim.phase.name, objectives: sim.objectives(slot), roll: sim.phase.rollSummary(sim.roll),
     hits: sim.notes.filter((n) => n.type === 'hit' && n.slot === slot).slice(0, 6),
+    dmg: sim.notes.filter((n) => n.type === 'dmg' && n.slot === slot).slice(0, 12),
     skills: sim.skillSummary(slot),
   };
 }
@@ -8986,12 +9035,10 @@ function audioTick() {
 
 // ------------------------------------------------------------------ HUD
 /** 只有英文的技能名（其餘在模擬裡寫成「English（中文）」）。 */
-const CAST_ZH = { 'Mistral Song': '寒風之歌', 'Slipstream': '螺旋氣流', 'Great Whirlwind': '大龍捲風', 'Eye of the Storm': '台風眼', 'Wicked Wheel': '邪輪旋風', 'Downburst': '下行突風', 'Gigastorm': '刺羽爆炸', 'Incinerate': '烈焰焚燒', 'Crimson Cyclone': '深紅旋風' };
 /** 詠唱名稱拆成 [中文, 英文]：中文大字、英文小字。 */
 function castName(name) {
-  const m = /^([A-Za-z' ]+)（(.+)）$/.exec(name);
-  if (!m) return CAST_ZH[name] ? [CAST_ZH[name], name] : [name, ''];
-  return CAST_ZH[m[1]] ? [`${CAST_ZH[m[1]]}（${m[2]}）`, m[1]] : [m[2], m[1]];
+  const m = /^([A-Za-z' ]+)(?:（.+）)?$/.exec(name);
+  return m ? [zh(name), m[1]] : [zh(name), ''];
 }
 let partyRows = [];
 /** 左上「你」面板＋隊友列表（不含自己，自己在上方面板）。 */
@@ -9167,15 +9214,15 @@ function updateHud() {
   let ch_html = '';
   for (const c of sim.activeCasts().slice(-3)) {
     const p = Math.max(0, Math.min(1, (sim.t - c.t0) / (c.t1 - c.t0)));
-    const [zh, en] = castName(c.name);
-    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><b>${zh}</b><small>${c.who}${en ? '・' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
+    const [big, en] = castName(c.name);
+    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><b>${big}</b><small>${zh(c.who)}${en ? '・' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
   }
   if (S.phase === 'ready') ch_html = '';
   if (ch_html !== lastCastHtml) { $('casts').innerHTML = ch_html; lastCastHtml = ch_html; }
 
   const assist = S.mode === 'guide';
   const lines = sim.feed.filter((f) => sim.t - f.t < 7 && sim.t >= f.t && (assist || !f.hint) && (!solo || f.slot === -1 || f.slot === sim.playerSlot)).slice(-3);
-  const fh = lines.map((f) => `<div class="${f.slot === sim.playerSlot ? 'me' : ''}${/死亡/.test(f.text) ? ' bad' : ''}">${f.text}</div>`).join('');
+  const fh = lines.map((f) => `<div class="${f.slot === sim.playerSlot ? 'me' : ''}${/死亡/.test(f.text) ? ' bad' : ''}">${zh(f.text)}</div>`).join('');
   if (fh !== lastFeedHtml) { $('feed').innerHTML = fh; lastFeedHtml = fh; }
 
   if (assist || !pc.alive) {
@@ -9191,16 +9238,16 @@ function updateHud() {
         ? `${ROLES[pc.raise.by].key} 已經復活你。${pc.slot === 6 ? '收到就按 F 起身，回到人群。' : '三顆石牢形成後（0:50）～開始踩地板前（0:55）按 F 起身，起身後先普通移動到泰坦旁集合。'}`
         : '照分配等隊友復活（H1→OT、H2→D1、D4→D2、D4 10 秒詠唱→D3）；收到後先別起身。';
     } else {
-      $('g-title').textContent = cur ? cur.title : '準備';
+      $('g-title').textContent = cur ? zh(cur.title) : '準備';
       frame = cur ? cur.frame || '' : '';
-      $('g-tip').textContent = cur ? (cur.tip || '') : '按 Space 開始。黃色虛線圈是建議站位；1～7 使用技能。';
+      $('g-tip').textContent = cur ? zh(cur.tip || '') : '按 Space 開始。黃色虛線圈是建議站位；1～7 使用技能。';
     }
     $('g-frame').textContent = frame;
     let nh = '';
     const nx = sim.guide.next;
-    if (nx && nx.t > sim.t) nh += `<div><b>${(nx.t - sim.t).toFixed(1)}s</b><span>下一個站位：${nx.title}</span></div>`;
+    if (nx && nx.t > sim.t) nh += `<div><b>${(nx.t - sim.t).toFixed(1)}s</b><span>下一個站位：${zh(nx.title)}</span></div>`;
     const cues = (sim.phase.cuesFor ? sim.phase.cuesFor(sim.variant) : sim.phase.cues).filter((c) => c[0] > sim.t - 0.3 && c[0] < sim.t + 14).slice(0, 3);
-    for (const c of cues) nh += `<div><b>${Math.max(0, c[0] - sim.t).toFixed(1)}s</b><span class="cue">${c[1]}</span></div>`;
+    for (const c of cues) nh += `<div><b>${Math.max(0, c[0] - sim.t).toFixed(1)}s</b><span class="cue">${zh(c[1])}</span></div>`;
     if (nh !== lastNextHtml) { $('g-next').innerHTML = nh; lastNextHtml = nh; }
   }
 
@@ -9227,7 +9274,7 @@ function skillHtml(k) {
   if (k.uptime !== null) li.push(`<li class="info">GCD 使用率 ${k.uptime}%${k.interrupts ? `（讀條被打斷 ${k.interrupts} 次）` : ''}</li>`);
   else if (k.interrupts) li.push(`<li class="info">讀條被打斷 ${k.interrupts} 次</li>`);
   if (k.busters.length) {
-    const miss = k.busters.filter((x) => !x.ok).map((x) => `${fmtTime(x.t)} ${x.name.replace(/（.*/, '')}`);
+    const miss = k.busters.filter((x) => !x.ok).map((x) => `${fmtTime(x.t)} ${zh(x.name)}`);
     li.push(`<li class="${miss.length ? 'no' : ''}">死刑有開減傷／無敵：${cnt(k.busters)}/${k.busters.length}${miss.length ? `（沒開：${miss.join('、')}）` : ''}</li>`);
   }
   if (k.raids.length) li.push(`<li class="info">大範圍攻擊有團隊減傷覆蓋（全隊）：${cnt(k.raids)}/${k.raids.length}</li>`);
@@ -9237,10 +9284,11 @@ function skillHtml(k) {
   return li.length ? '<h5>技能</h5><ul>' + li.join('') + '</ul>' : '';
 }
 function recordHtml(rec, rl, heading) {
-  let h = `<h5>${heading}</h5><ul>` + rec.objectives.map((o) => `<li class="${o.ok ? '' : 'no'}">${o.text}</li>`).join('') + '</ul>';
+  let h = `<h5>${heading}</h5><ul>` + rec.objectives.map((o) => `<li class="${o.ok ? '' : 'no'}">${zh(o.text)}</li>`).join('') + '</ul>';
   if (rec.skills) h += skillHtml(rec.skills);
-  if (rec.hits.length) h += '<h5>受到的傷害／失誤</h5><ul>' + rec.hits.map((n) => `<li class="no">${fmtTime(n.t)}　${n.text}</li>`).join('') + '</ul>';
-  h += '<h5>本局隨機</h5><p class="note">' + rec.roll.join('<br>') + '</p>';
+  if (rec.hits.length) h += '<h5>失誤</h5><ul>' + rec.hits.map((n) => `<li class="no">${fmtTime(n.t)}　${zh(n.text)}</li>`).join('') + '</ul>';
+  if (rec.dmg.length) h += '<h5>受到的大傷害</h5><p class="note">' + rec.dmg.map((n) => `${fmtTime(n.t)} ${zh(n.text)}`).join('、') + '</p>';
+  h += '<h5>本局隨機</h5><p class="note">' + rec.roll.map(zh).join('<br>') + '</p>';
   return h;
 }
 /** 結算卡片（單機、房主、隊員共用）。r：{ ok, full, total, phaseName, pid, fail, recs }；slot：看誰的檢查。 */
@@ -9253,7 +9301,7 @@ function resultHtml(r, slot) {
   else h = `<h2 class="${r.ok ? 'ok' : 'bad'}">${r.ok ? `成功：${r.phaseName} 通過${dn}` : '失敗'}</h2>`;
   if (!r.ok && r.fail) {
     const f = r.fail, who = f.slot < 0 ? '隊伍' : (f.slot === slot ? '你（' + rl.key + '）' : '隊友 ' + ROLES[f.slot].key + (netOn() && slotOwner(f.slot) ? `（${escapeHtml(memberName(slotOwner(f.slot)))}）` : ''));
-    h += `<p class="why">${r.full ? phaseTag(r.pid) + ' ' : ''}${fmtTime(Math.max(0, f.t))}・${who}：${f.cause}</p>`;
+    h += `<p class="why">${r.full ? phaseTag(r.pid) + ' ' : ''}${fmtTime(Math.max(0, f.t))}・${who}：${zh(f.cause)}</p>`;
   }
   for (const rec of r.recs) h += recordHtml(rec, rl, r.full ? `${rec.name}：${rl.name} 的檢查` : `${rl.name} 的檢查`);
   return h;
@@ -9264,15 +9312,13 @@ function showResult() {
   const r = { ok, full, total: S.offset + sim.t, phaseName: sim.phase.name, pid: curPid(), fail: sim.failure, recs: S.chainLog.map((x) => x[S.role]).concat([phaseRecord(sim, S.role)]) };
   if (isHost()) sendEnd(r);
   let h = resultHtml(r, S.role);
-  h += '<div class="btns"><button class="btn primary" id="r-new">換一組再來</button><button class="btn" id="r-again">同組重來</button>';
+  let retry = -1;   // 失敗時：最近的檢查點（和這次的起點不同才有意義）→ 當主按鈕，少跑一段路
+  if (!ok && sim.failure) cpList().forEach((c, i) => { if (c.ci === S.ci && c.t <= sim.failure.t - 1) retry = i; });
+  if (retry === S.cp) retry = -1;
+  h += '<div class="btns">' + (retry >= 0 ? '<button class="btn primary" id="r-cp">從失敗前的檢查點重試</button>' : '')
+    + `<button class="btn${retry >= 0 ? '' : ' primary'}" id="r-new">換一組再來</button><button class="btn" id="r-again">同組重來</button>`;
   const nextId = PHASE_ORDER[PHASE_ORDER.indexOf(S.pid) + 1];
   if (ok && !full && nextId) h += `<button class="btn" id="r-next">下一階段：${PHASES[nextId].name}</button>`;
-  let retry = -1;
-  if (!ok && sim.failure) {
-    cpList().forEach((c, i) => { if (c.ci === S.ci && c.t <= sim.failure.t - 1) retry = i; });
-    if (retry >= 0 && retry !== S.cp) h += `<button class="btn" id="r-cp">從失敗前的檢查點重試</button>`;
-    else retry = -1;
-  }
   h += '<button class="btn" id="r-close">看場景</button></div>';
   $('card').innerHTML = h;
   $('overlay').classList.add('show'); $('card').focus();

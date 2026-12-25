@@ -1,7 +1,7 @@
 /* UI 控制：階段（含完整體驗）、模式、職位、起始點、輸入、HUD、音效、結算。 */
 (function () {
 'use strict';
-const { Sim, C, ROLES, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget } = window.UWU;
+const { Sim, C, ROLES, zh, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget } = window.UWU;
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const PHASE_ORDER = ['p1', 'p2', 'p3', 'p4'];  // 已完成的階段（依戰鬥順序）
@@ -663,6 +663,7 @@ function phaseRecord(sim, slot) {
   return {
     name: sim.phase.name, objectives: sim.objectives(slot), roll: sim.phase.rollSummary(sim.roll),
     hits: sim.notes.filter((n) => n.type === 'hit' && n.slot === slot).slice(0, 6),
+    dmg: sim.notes.filter((n) => n.type === 'dmg' && n.slot === slot).slice(0, 12),
     skills: sim.skillSummary(slot),
   };
 }
@@ -864,12 +865,10 @@ function audioTick() {
 
 // ------------------------------------------------------------------ HUD
 /** 只有英文的技能名（其餘在模擬裡寫成「English（中文）」）。 */
-const CAST_ZH = { 'Mistral Song': '寒風之歌', 'Slipstream': '螺旋氣流', 'Great Whirlwind': '大龍捲風', 'Eye of the Storm': '台風眼', 'Wicked Wheel': '邪輪旋風', 'Downburst': '下行突風', 'Gigastorm': '刺羽爆炸', 'Incinerate': '烈焰焚燒', 'Crimson Cyclone': '深紅旋風' };
 /** 詠唱名稱拆成 [中文, 英文]：中文大字、英文小字。 */
 function castName(name) {
-  const m = /^([A-Za-z' ]+)（(.+)）$/.exec(name);
-  if (!m) return CAST_ZH[name] ? [CAST_ZH[name], name] : [name, ''];
-  return CAST_ZH[m[1]] ? [`${CAST_ZH[m[1]]}（${m[2]}）`, m[1]] : [m[2], m[1]];
+  const m = /^([A-Za-z' ]+)(?:（.+）)?$/.exec(name);
+  return m ? [zh(name), m[1]] : [zh(name), ''];
 }
 let partyRows = [];
 /** 左上「你」面板＋隊友列表（不含自己，自己在上方面板）。 */
@@ -1045,15 +1044,15 @@ function updateHud() {
   let ch_html = '';
   for (const c of sim.activeCasts().slice(-3)) {
     const p = Math.max(0, Math.min(1, (sim.t - c.t0) / (c.t1 - c.t0)));
-    const [zh, en] = castName(c.name);
-    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><b>${zh}</b><small>${c.who}${en ? '・' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
+    const [big, en] = castName(c.name);
+    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><b>${big}</b><small>${zh(c.who)}${en ? '・' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
   }
   if (S.phase === 'ready') ch_html = '';
   if (ch_html !== lastCastHtml) { $('casts').innerHTML = ch_html; lastCastHtml = ch_html; }
 
   const assist = S.mode === 'guide';
   const lines = sim.feed.filter((f) => sim.t - f.t < 7 && sim.t >= f.t && (assist || !f.hint) && (!solo || f.slot === -1 || f.slot === sim.playerSlot)).slice(-3);
-  const fh = lines.map((f) => `<div class="${f.slot === sim.playerSlot ? 'me' : ''}${/死亡/.test(f.text) ? ' bad' : ''}">${f.text}</div>`).join('');
+  const fh = lines.map((f) => `<div class="${f.slot === sim.playerSlot ? 'me' : ''}${/死亡/.test(f.text) ? ' bad' : ''}">${zh(f.text)}</div>`).join('');
   if (fh !== lastFeedHtml) { $('feed').innerHTML = fh; lastFeedHtml = fh; }
 
   if (assist || !pc.alive) {
@@ -1069,16 +1068,16 @@ function updateHud() {
         ? `${ROLES[pc.raise.by].key} 已經復活你。${pc.slot === 6 ? '收到就按 F 起身，回到人群。' : '三顆石牢形成後（0:50）～開始踩地板前（0:55）按 F 起身，起身後先普通移動到泰坦旁集合。'}`
         : '照分配等隊友復活（H1→OT、H2→D1、D4→D2、D4 10 秒詠唱→D3）；收到後先別起身。';
     } else {
-      $('g-title').textContent = cur ? cur.title : '準備';
+      $('g-title').textContent = cur ? zh(cur.title) : '準備';
       frame = cur ? cur.frame || '' : '';
-      $('g-tip').textContent = cur ? (cur.tip || '') : '按 Space 開始。黃色虛線圈是建議站位；1～7 使用技能。';
+      $('g-tip').textContent = cur ? zh(cur.tip || '') : '按 Space 開始。黃色虛線圈是建議站位；1～7 使用技能。';
     }
     $('g-frame').textContent = frame;
     let nh = '';
     const nx = sim.guide.next;
-    if (nx && nx.t > sim.t) nh += `<div><b>${(nx.t - sim.t).toFixed(1)}s</b><span>下一個站位：${nx.title}</span></div>`;
+    if (nx && nx.t > sim.t) nh += `<div><b>${(nx.t - sim.t).toFixed(1)}s</b><span>下一個站位：${zh(nx.title)}</span></div>`;
     const cues = (sim.phase.cuesFor ? sim.phase.cuesFor(sim.variant) : sim.phase.cues).filter((c) => c[0] > sim.t - 0.3 && c[0] < sim.t + 14).slice(0, 3);
-    for (const c of cues) nh += `<div><b>${Math.max(0, c[0] - sim.t).toFixed(1)}s</b><span class="cue">${c[1]}</span></div>`;
+    for (const c of cues) nh += `<div><b>${Math.max(0, c[0] - sim.t).toFixed(1)}s</b><span class="cue">${zh(c[1])}</span></div>`;
     if (nh !== lastNextHtml) { $('g-next').innerHTML = nh; lastNextHtml = nh; }
   }
 
@@ -1105,7 +1104,7 @@ function skillHtml(k) {
   if (k.uptime !== null) li.push(`<li class="info">GCD 使用率 ${k.uptime}%${k.interrupts ? `（讀條被打斷 ${k.interrupts} 次）` : ''}</li>`);
   else if (k.interrupts) li.push(`<li class="info">讀條被打斷 ${k.interrupts} 次</li>`);
   if (k.busters.length) {
-    const miss = k.busters.filter((x) => !x.ok).map((x) => `${fmtTime(x.t)} ${x.name.replace(/（.*/, '')}`);
+    const miss = k.busters.filter((x) => !x.ok).map((x) => `${fmtTime(x.t)} ${zh(x.name)}`);
     li.push(`<li class="${miss.length ? 'no' : ''}">死刑有開減傷／無敵：${cnt(k.busters)}/${k.busters.length}${miss.length ? `（沒開：${miss.join('、')}）` : ''}</li>`);
   }
   if (k.raids.length) li.push(`<li class="info">大範圍攻擊有團隊減傷覆蓋（全隊）：${cnt(k.raids)}/${k.raids.length}</li>`);
@@ -1115,10 +1114,11 @@ function skillHtml(k) {
   return li.length ? '<h5>技能</h5><ul>' + li.join('') + '</ul>' : '';
 }
 function recordHtml(rec, rl, heading) {
-  let h = `<h5>${heading}</h5><ul>` + rec.objectives.map((o) => `<li class="${o.ok ? '' : 'no'}">${o.text}</li>`).join('') + '</ul>';
+  let h = `<h5>${heading}</h5><ul>` + rec.objectives.map((o) => `<li class="${o.ok ? '' : 'no'}">${zh(o.text)}</li>`).join('') + '</ul>';
   if (rec.skills) h += skillHtml(rec.skills);
-  if (rec.hits.length) h += '<h5>受到的傷害／失誤</h5><ul>' + rec.hits.map((n) => `<li class="no">${fmtTime(n.t)}　${n.text}</li>`).join('') + '</ul>';
-  h += '<h5>本局隨機</h5><p class="note">' + rec.roll.join('<br>') + '</p>';
+  if (rec.hits.length) h += '<h5>失誤</h5><ul>' + rec.hits.map((n) => `<li class="no">${fmtTime(n.t)}　${zh(n.text)}</li>`).join('') + '</ul>';
+  if (rec.dmg.length) h += '<h5>受到的大傷害</h5><p class="note">' + rec.dmg.map((n) => `${fmtTime(n.t)} ${zh(n.text)}`).join('、') + '</p>';
+  h += '<h5>本局隨機</h5><p class="note">' + rec.roll.map(zh).join('<br>') + '</p>';
   return h;
 }
 /** 結算卡片（單機、房主、隊員共用）。r：{ ok, full, total, phaseName, pid, fail, recs }；slot：看誰的檢查。 */
@@ -1131,7 +1131,7 @@ function resultHtml(r, slot) {
   else h = `<h2 class="${r.ok ? 'ok' : 'bad'}">${r.ok ? `成功：${r.phaseName} 通過${dn}` : '失敗'}</h2>`;
   if (!r.ok && r.fail) {
     const f = r.fail, who = f.slot < 0 ? '隊伍' : (f.slot === slot ? '你（' + rl.key + '）' : '隊友 ' + ROLES[f.slot].key + (netOn() && slotOwner(f.slot) ? `（${escapeHtml(memberName(slotOwner(f.slot)))}）` : ''));
-    h += `<p class="why">${r.full ? phaseTag(r.pid) + ' ' : ''}${fmtTime(Math.max(0, f.t))}・${who}：${f.cause}</p>`;
+    h += `<p class="why">${r.full ? phaseTag(r.pid) + ' ' : ''}${fmtTime(Math.max(0, f.t))}・${who}：${zh(f.cause)}</p>`;
   }
   for (const rec of r.recs) h += recordHtml(rec, rl, r.full ? `${rec.name}：${rl.name} 的檢查` : `${rl.name} 的檢查`);
   return h;
@@ -1142,15 +1142,13 @@ function showResult() {
   const r = { ok, full, total: S.offset + sim.t, phaseName: sim.phase.name, pid: curPid(), fail: sim.failure, recs: S.chainLog.map((x) => x[S.role]).concat([phaseRecord(sim, S.role)]) };
   if (isHost()) sendEnd(r);
   let h = resultHtml(r, S.role);
-  h += '<div class="btns"><button class="btn primary" id="r-new">換一組再來</button><button class="btn" id="r-again">同組重來</button>';
+  let retry = -1;   // 失敗時：最近的檢查點（和這次的起點不同才有意義）→ 當主按鈕，少跑一段路
+  if (!ok && sim.failure) cpList().forEach((c, i) => { if (c.ci === S.ci && c.t <= sim.failure.t - 1) retry = i; });
+  if (retry === S.cp) retry = -1;
+  h += '<div class="btns">' + (retry >= 0 ? '<button class="btn primary" id="r-cp">從失敗前的檢查點重試</button>' : '')
+    + `<button class="btn${retry >= 0 ? '' : ' primary'}" id="r-new">換一組再來</button><button class="btn" id="r-again">同組重來</button>`;
   const nextId = PHASE_ORDER[PHASE_ORDER.indexOf(S.pid) + 1];
   if (ok && !full && nextId) h += `<button class="btn" id="r-next">下一階段：${PHASES[nextId].name}</button>`;
-  let retry = -1;
-  if (!ok && sim.failure) {
-    cpList().forEach((c, i) => { if (c.ci === S.ci && c.t <= sim.failure.t - 1) retry = i; });
-    if (retry >= 0 && retry !== S.cp) h += `<button class="btn" id="r-cp">從失敗前的檢查點重試</button>`;
-    else retry = -1;
-  }
   h += '<button class="btn" id="r-close">看場景</button></div>';
   $('card').innerHTML = h;
   $('overlay').classList.add('show'); $('card').focus();

@@ -5,7 +5,7 @@
 const T = root.THREE;
 const MD = root.UWU_MODELS, IC = root.UWU_ICONS;
 const U = root.UWU;
-const { C, ROLES, WM_COLOR, ipos, irot } = U;
+const { C, ROLES, zh, WM_COLOR, ipos, irot } = U;
 const fxState = root.fxState;
 const PI = Math.PI;
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
@@ -166,6 +166,7 @@ const QUALITY = {
   normal: { dpr: 1.5, shadows: false, particles: 1, scenery: true, fireLight: false },
   smooth: { dpr: 1, shadows: false, particles: 0.5, scenery: false, fireLight: false },
 };
+const HP_BAR_Y = { plume: 2.6, nail: 4.1, bit: 3.2, lahabrea: 4.0 };
 const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
 const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.4 };   // 會擋住自己時淡出的半徑
 const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.0, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
@@ -212,7 +213,7 @@ class Renderer3D {
     this.tornados = new Map(); this.effects = [];
     this.tetherPool = [];
     for (let i = 0; i < 14; i++) {
-      const m = new T.Mesh(SH(new T.CylinderGeometry(1, 1, 1, 8, 1, true)), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+      const m = new T.Mesh(SH(new T.CylinderGeometry(1, 1, 1, 8, 1, true)), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));   // 一般混合：亮色地面上才看得到線
       m.visible = false; this.scene.add(m); this.tetherPool.push(m);
     }
     this.guideObjs = [this.makeGuideMarker(1), this.makeGuideMarker(0.5)];
@@ -426,7 +427,13 @@ class Renderer3D {
     info.blob.position.y = 0.02; m.group.add(info.blob);
     const labelY = { garuda: 6.6, sister: 5.0, ifrit: 6.4, ifrit_clone: 5.6, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 8.8, lahabrea: 4.6, bit: 2.6 }[a.look];
     const bg = { garuda: 'rgba(8,40,28,0.85)', ifrit: 'rgba(60,12,8,0.85)', ifrit_clone: 'rgba(60,12,8,0.8)', nail: 'rgba(60,20,8,0.85)', titan: 'rgba(56,38,16,0.85)', ultima: 'rgba(36,24,70,0.85)', lahabrea: 'rgba(50,8,8,0.85)' }[a.look];
-    if (labelY) { const l = textSprite(a.name, { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; m.group.add(l); info.label = l; }
+    if (labelY) { const l = textSprite(zh(a.name), { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; l.userData.base = l.scale.clone(); m.group.add(l); info.label = l; }
+    const barY = HP_BAR_Y[a.look];
+    if (barY) {   // 小怪血條：掉血時才顯示
+      const part = (color, order) => { const s = new T.Sprite(new T.SpriteMaterial({ color, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); s.position.y = barY; s.renderOrder = order; s.visible = false; m.group.add(s); return s; };
+      info.bar = [part(0x0b0f16, 20), part(0x57d08a, 21)];
+      info.bar[0].scale.set(1.72, 0.2, 1);
+    }
     this.scene.add(m.group);
     return info;
   }
@@ -911,6 +918,12 @@ class Renderer3D {
       const who = a.look === 'garuda' ? '迦樓羅' : a.look === 'ifrit' ? '伊弗利特' : a.name;
       const cast = sim.activeCasts().find((c) => c.who === who && t <= c.t1);
       const castP = cast ? Math.max(0.01, (t - cast.t0) / Math.max(0.1, cast.t1 - cast.t0)) : 0;
+      if (info.label) info.label.scale.copy(info.label.userData.base).multiplyScalar(Math.min(1, this.camera.position.distanceTo(g.position) / 19));   // 離鏡頭近時名牌不要放大
+      if (info.bar) {
+        const hp = Math.max(0, Math.min(1, a.hp)), on = hp > 0.001 && hp < 0.999, [bg, fill] = info.bar;
+        bg.visible = on; fill.visible = on;
+        if (on) { fill.scale.set(1.6 * hp, 0.11, 1); fill.center.x = 0.5 / hp; }   // 中心點往右移，血條靠左縮短
+      }
       const pose = this.poseOf(info, a, castP > 0, dt, dts, tsec);
       // 不能選取的 Boss、擋在鏡頭與自己之間的 Boss：網點淡出
       const ghost = a.look === 'ifrit_clone' ? 0.72 : a.targetable === false && MAIN_BOSS.has(a.look) ? 0.45 : 1;
@@ -1067,7 +1080,7 @@ class Renderer3D {
         const rad = th.kind === 'fetters' ? 0.09 : th.kind === 'meso' ? 0.12 : 0.05;
         m.scale.set(rad, len, rad);
         m.material.color.set(TETHER[th.kind] || 0xffd34d);
-        m.material.opacity = th.kind === 'fetters' ? 0.75 + 0.25 * Math.sin(tsec * 10) : 0.8;
+        m.material.opacity = th.kind === 'fetters' ? 0.8 + 0.2 * Math.sin(tsec * 10) : 0.9;
         m.visible = true;
       }
     }

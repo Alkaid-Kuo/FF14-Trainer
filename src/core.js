@@ -45,6 +45,22 @@ const STATUS_DEF = {
 /** 團隊減傷類狀態（大範圍攻擊時有沒有覆蓋）。 */
 const PARTY_MIT = ['reprisal', 'pmit', 'troub', 'feint', 'addle', 'lbtank'];
 
+// 畫面上一律顯示中文：技能的英文名只留在程式內部與詠唱條的小字。
+const ZH = {
+  'Mistral Song': '寒風之歌', 'Mistral Shriek': '寒風之嘯', Slipstream: '螺旋氣流', 'Great Whirlwind': '大龍捲風', 'Eye of the Storm': '台風眼', 'Wicked Wheel': '邪輪旋風', Downburst: '下行突風',
+  Gigastorm: '刺羽爆炸', 'Feather Rain': '飛翎雨', Friction: '烈風刃', 'Aerial Blast': '大氣爆發', Mesohigh: '中高壓', Suparna: '分身（青）', Chirada: '分身（黃）',
+  Incinerate: '烈焰焚燒', 'Crimson Cyclone': '深紅旋風', Hellfire: '地獄之火炎', 'Vulcan Burst': '火神爆裂', 'Searing Wind': '灼熱咆哮', 'Inferno Howl': '灼熱咆哮', 'Flaming Crush': '烈焰碎擊', 'Radiant Plume': '光輝炎柱', Eruption: '地火噴發',
+  Geocrush: '大地粉碎', 'Earthen Fury': '大地之怒', 'Rock Buster': '碎岩', 'Mountain Buster': '山崩', 'Weight of the Land': '大地之重', Landslide: '地裂', Upheaval: '大怒震', Tumult: '怒震', 'Granite Gaol': '花崗石牢', 'Granite Impact': '花崗岩衝擊', 'Bomb Boulder': '落地衝擊',
+};
+const EN = Object.keys(ZH).sort((a, b) => b.length - a.length).join('|');
+const EN_NOTE = new RegExp(`（(?:${EN})）`, 'g'), EN_PAIR = new RegExp(`(${EN})（([^（）]*)）`, 'g'), EN_BARE = new RegExp(EN, 'g');
+/** 顯示用：「English（中文）」→「中文」；括號裡若是補充說明（分身、覺醒…）就保留。 */
+function zh(s) {
+  const out = s.replace(EN_NOTE, '').replace(EN_PAIR, (m, en, x) => (x.slice(0, 2) === ZH[en].slice(0, 2) ? x : `${ZH[en]}（${x}）`)).replace(EN_BARE, (en) => ZH[en]).replace(/龍卷/g, '龍捲');
+  if (out === s) return s;
+  return out.replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '$1').replace(/([\u4e00-\u9fff]{3,6})\1/g, '$1');   // 「English 中文」換完會變成兩次中文，收成一次
+}
+
 const ROLES = [
   { slot: 0, key: 'MT', name: '主坦 MT', kind: 'tank', color: '#4f8dff', ink: '#0e1115' },
   { slot: 1, key: 'OT', name: '副坦 OT', kind: 'tank', color: '#2f63d8', ink: '#ffffff' },
@@ -310,7 +326,7 @@ class Sim {
     c.hp = Math.max(1, c.hp - pct);
     c.stats.damage += pct;
     this.floats.push({ slot: c.slot, t: this.t, text: `-${Math.round(pct)}%` });
-    if (!quiet && this.humans.has(c.slot) && pct >= 20) this.note('hit', `${why}（-${Math.round(pct)}%）`, c.slot);
+    if (!quiet && this.humans.has(c.slot) && pct >= 20) this.note('dmg', why, c.slot);
   }
   sound(name) { this.sounds.push({ t: this.t, name }); }
   raidwide(name, pct, tankPct) {
@@ -592,7 +608,7 @@ class Sim {
 }
 
 root.UWU = {
-  Sim, Actor, C, ROLES, PHASES, STATUS_DEF, PARTY_MIT, WAYMARKS, WM_COLOR, isTank, isHealer, dist, inCone, inRect, inCircle, inRing, segInfo,
+  Sim, Actor, C, ROLES, zh, PHASES, STATUS_DEF, PARTY_MIT, WAYMARKS, WM_COLOR, isTank, isHealer, dist, inCone, inRect, inCircle, inRing, segInfo,
   atBearing, bearingOf, norm360, ipos, irot, rotFromBearing, rotateXZ, mulberry32, hash01, shuffler, angDiff,
   MT, OT, H1, H2, D1, D2, D3, D4, ENMITY, NON_TANKS,
 };

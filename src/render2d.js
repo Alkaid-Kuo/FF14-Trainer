@@ -2,7 +2,7 @@
 (function (root) {
 'use strict';
 const U = root.UWU;
-const { C, ROLES, WM_COLOR, ipos, irot } = U;
+const { C, ROLES, zh, WM_COLOR, ipos, irot } = U;
 const IC = root.UWU_ICONS;
 const PI = Math.PI;
 
@@ -380,7 +380,7 @@ class Renderer2D {
       ctx.lineTo(px + fx * r * 0.7 + fz * r * 0.5, pz + fz * r * 0.7 - fx * r * 0.5);
       ctx.closePath(); ctx.fill();
     };
-    const label = (txt, r) => { if (mini || scale < 6 || !txt) return; ctx.fillStyle = '#f0f4fa'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(txt, px, pz + r + 13); };
+    const label = (txt, r) => { if (mini || scale < 6 || !txt) return; ctx.fillStyle = '#f0f4fa'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(zh(txt), px, pz + r + 13); };
     const disc = (r, c0, c1, stroke) => {
       const g = ctx.createRadialGradient(px - r * 0.3, pz - r * 0.3, r * 0.1, px, pz, r);
       g.addColorStop(0, c0); g.addColorStop(1, c1);
@@ -617,17 +617,17 @@ class Renderer2D {
 
   drawGuide(ctx, sim, scale, X, Z, mini, tsec) {
     const cur = sim.guide.cur, nxt = sim.guide.next, me = sim.pc;
-    const spot = (s, alpha, label) => {
+    const spot = (s, alpha, label, below) => {
       if (!s) return;
       const sx = X(s.spot.x), sz = Z(s.spot.z), rr = Math.max(8, 0.9 * scale) * (1 + Math.sin(tsec * 6) * 0.06);
       ctx.save();
       ctx.strokeStyle = `rgba(255,236,120,${alpha})`; ctx.fillStyle = `rgba(255,236,120,${alpha * 0.18})`; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.arc(sx, sz, rr, 0, PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(sx - 5, sz); ctx.lineTo(sx + 5, sz); ctx.moveTo(sx, sz - 5); ctx.lineTo(sx, sz + 5); ctx.stroke();
-      if (!mini && label) { ctx.fillStyle = `rgba(255,240,150,${Math.min(1, alpha + 0.2)})`; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(label, sx, sz - rr - 6); }
+      if (!mini && label) { ctx.fillStyle = `rgba(255,240,150,${Math.min(1, alpha + 0.2)})`; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(label, sx, below ? sz + rr + 16 : sz - rr - 6); }
       ctx.restore();
     };
-    if (nxt && (!cur || nxt.id !== cur.id || Math.hypot(nxt.spot.x - cur.spot.x, nxt.spot.z - cur.spot.z) > 0.3)) spot(nxt, 0.55, `${nxt.title}（${Math.max(0, nxt.t - sim.t).toFixed(1)}s）`);
+    if (nxt && (!cur || nxt.id !== cur.id || Math.hypot(nxt.spot.x - cur.spot.x, nxt.spot.z - cur.spot.z) > 0.3)) spot(nxt, 0.55, `${zh(nxt.title)}（${Math.max(0, nxt.t - sim.t).toFixed(1)}s）`, true);
     if (cur) {
       spot(cur, 1, '建議站位');
       const d = Math.hypot(cur.spot.x - me.pos.x, cur.spot.z - me.pos.z);

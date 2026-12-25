@@ -127,28 +127,47 @@ function character(role) {
   const back = pivot(0, 1.35, -0.25);
   body.add(back);
   if (role.kind === 'tank') {
-    const shield = mesh(geo('cShield', () => { const g = new T.CylinderGeometry(0.3, 0.3, 0.05, 20); g.rotateX(PI / 2); return g; }), mats.metal, 0, 0, -0.03);
-    const boss = mesh(ball('cShieldBoss', 0.08, 10, 8), mats.trim, 0, 0, -0.07);
-    const rim = mesh(geo('cShieldRim', () => new T.TorusGeometry(0.3, 0.025, 6, 24)), mats.trim, 0, 0, -0.03);
-    back.add(shield, boss, rim);
+    // 大盾（六角、上寬下窄）＋金屬肩甲：從背後一眼看出是坦克
+    const shield = mesh(geo('cShield2', () => { const g = new T.CylinderGeometry(1, 1, 0.07, 6); g.rotateX(PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setXYZ(i, p.getX(i) * (0.4 + (y > 0 ? 0.03 : -0.06)), y * 0.62, p.getZ(i) - Math.abs(p.getX(i)) * -0.08); } g.computeVertexNormals(); return g; }), mats.metal, 0, -0.08, -0.05);
+    const face = mesh(shield.geometry, mats.cloth, 0, -0.08, -0.075); face.scale.set(0.8, 0.84, 1);
+    const boss = mesh(ball('cShieldBoss', 0.08, 10, 8), mats.trim, 0, -0.02, -0.12); boss.scale.set(1.2, 1.6, 0.6);
+    back.add(shield, face, boss);
+    for (const sx of [-1, 1]) {
+      const pad = mesh(ball('cPad', 0.11), mats.metal, sx * 0.31, 1.62, 0); pad.scale.set(1.45, 1.05, 1.55); body.add(pad);
+      const spike = mesh(geo('cPadSpike', () => new T.ConeGeometry(0.05, 0.16, 6)), mats.trim, sx * 0.42, 1.72, 0); spike.rotation.z = -sx * 0.9; body.add(spike);
+    }
     const sword = new T.Group(); sword.position.set(0.12, 0.05, 0.02); sword.rotation.z = -0.5;
     sword.add(mesh(geo('cBlade', () => { const g = new T.BoxGeometry(0.07, 0.75, 0.02); g.translate(0, -0.42, 0); return g; }), mats.metal));
     sword.add(mesh(guardGeo(), mats.trim, 0, -0.03, 0));
     sword.add(mesh(hiltGeo(), mats.wood));
     back.add(sword);
   } else if (role.kind === 'healer') {
+    // 長袍到腳踝＋淺色披帶
+    body.add(mesh(geo('cRobe', () => new T.LatheGeometry([[0.36, 0.16], [0.38, 0.19], [0.31, 0.55], [0.26, 0.9], [0.235, 1.06]].map(([q, y]) => new T.Vector2(q, y)), 18)), mats.cloth));
+    body.add(mesh(geo('cRobeHem', () => { const g = new T.TorusGeometry(0.37, 0.022, 6, 24); g.rotateX(PI / 2); return g; }), mats.trim, 0, 0.18, 0));
+    for (const sx of [-1, 1]) { const st = mesh(geo('cStole', () => { const g = new T.BoxGeometry(0.09, 0.95, 0.025); g.translate(0, -0.475, 0); return g; }), mats.trim, sx * 0.11, 1.62, 0.235); st.rotation.x = -0.1; body.add(st); }
     const staff = new T.Group(); staff.rotation.z = 0.42;
     staff.add(mesh(geo('cStaff', () => new T.CylinderGeometry(0.025, 0.03, 1.45, 8)), mats.wood));
     staff.add(mesh(geo('cStaffHead', () => new T.TorusGeometry(0.09, 0.02, 6, 14)), mats.trim, 0, 0.78, 0));
     staff.add(mesh(ball('cOrb', 0.07, 12, 10), glowMat(role.slot === 2 ? 0x9cffc0 : 0xe8ff9c, 1.8), 0, 0.78, 0));
     back.add(staff);
   } else if (role.key === 'D3') {
+    // 寬簷羽毛帽
+    head.add(mesh(geo('cBrim', () => { const g = new T.CylinderGeometry(0.4, 0.37, 0.025, 22); return g; }), mats.cloth2, 0, 0.12, -0.01));
+    head.add(mesh(geo('cCrown', () => new T.CylinderGeometry(0.17, 0.215, 0.17, 16)), mats.cloth2, 0, 0.2, -0.01));
+    head.add(mesh(geo('cHatBand', () => new T.CylinderGeometry(0.212, 0.22, 0.045, 16)), mats.trim, 0, 0.15, -0.01));
+    head.add(mesh(taper('cHatFeather', [[0.18, 0.16, 0.02], [0.3, 0.36, -0.12], [0.3, 0.42, -0.36], [0.24, 0.32, -0.56]], 0.05, 0.012, 10, 5), mats.trim));
     const bow = mesh(geo('cBow', () => new T.TorusGeometry(0.45, 0.02, 6, 24, PI)), mats.wood, 0, 0, 0);
     bow.rotation.z = PI / 2 + 0.35;
     back.add(bow);
     const quiver = mesh(geo('cQuiver', () => new T.CylinderGeometry(0.07, 0.06, 0.45, 10)), mats.cloth2, -0.12, -0.05, 0.04);
     quiver.rotation.z = -0.4; back.add(quiver);
   } else if (role.key === 'D4') {
+    // 尖頂法師帽（帽尖往後彎）＋及膝長外套
+    head.add(mesh(geo('cWizBrim', () => new T.CylinderGeometry(0.42, 0.4, 0.025, 22)), mats.cloth2, 0, 0.12, -0.01));
+    head.add(mesh(taper('cWizHat', [[0, 0.12, 0], [0, 0.34, -0.03], [0, 0.53, -0.12], [0.03, 0.62, -0.3]], 0.215, 0.02, 12, 12), mats.cloth));
+    head.add(mesh(geo('cWizBand', () => new T.CylinderGeometry(0.2, 0.225, 0.05, 16)), mats.trim, 0, 0.16, -0.005));
+    body.add(mesh(geo('cCoat', () => new T.LatheGeometry([[0.35, 0.48], [0.36, 0.5], [0.27, 0.85], [0.235, 1.06]].map(([q, y]) => new T.Vector2(q, y)), 18)), mats.cloth));
     const orb = mesh(ball('cCorb', 0.12, 14, 10), glowMat(0xc58bff, 1.8), 0.32, 1.85, -0.1);
     body.add(orb);
     mats.orb = orb;
@@ -157,8 +176,8 @@ function character(role) {
     const n = role.key === 'D2' ? 2 : 1;
     for (let i = 0; i < n; i++) {
       const s = new T.Group(); s.rotation.z = n === 2 ? (i ? 0.55 : -0.55) : -0.45;
-      const bl = n === 2 ? 0.55 : 0.8;
-      s.add(mesh(geo('cBlade' + n, () => { const g = new T.BoxGeometry(0.06, bl, 0.02); g.translate(0, -bl / 2 - 0.02, 0); return g; }), mats.metal));
+      const bl = n === 2 ? 0.55 : 1.05, bw = n === 2 ? 0.06 : 0.15;   // D1 大劍、D2 雙刀
+      s.add(mesh(geo('cBlade' + n, () => { const g = new T.BoxGeometry(bw, bl, 0.025); g.translate(0, -bl / 2 - 0.02, 0); return g; }), mats.metal));
       s.add(mesh(guardGeo(), mats.trim, 0, 0.02, 0));
       s.add(mesh(hiltGeo(), mats.wood, 0, 0.02, 0));
       back.add(s);
