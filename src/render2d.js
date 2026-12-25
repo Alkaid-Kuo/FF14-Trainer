@@ -361,6 +361,14 @@ class Renderer2D {
     const s = 512 * rpx / IC.RING_R;
     ctx.save(); ctx.translate(x, z); ctx.rotate(-rot); ctx.drawImage(IC.targetRing(kind), -s / 2, -s / 2, s, s); ctx.restore();
   }
+  /** 四足獸的下半身（腿、後臀、尾巴），畫在圓形本體底下；座標已轉到「+y＝正面」。 */
+  beast(ctx, r, fill, stroke) {
+    ctx.fillStyle = fill; ctx.strokeStyle = stroke; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-r * 0.22, -r * 1.3); ctx.quadraticCurveTo(-r * 0.1, -r * 2.0, r * 0.35, -r * 2.35); ctx.quadraticCurveTo(r * 0.2, -r * 1.9, r * 0.22, -r * 1.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+    for (const [x, y] of [[-0.85, 0.75], [0.85, 0.75], [-0.75, -1.15], [0.75, -1.15]]) { ctx.beginPath(); ctx.ellipse(x * r, y * r, r * 0.26, r * 0.36, 0, 0, PI * 2); ctx.fill(); ctx.stroke(); }
+    ctx.beginPath(); ctx.ellipse(0, -r * 0.85, r * 0.72, r * 0.75, 0, 0, PI * 2); ctx.fill(); ctx.stroke();
+  }
+
   drawActor(ctx, a, X, Z, scale, tsec, mini) {
     const ap = this.ip(a);
     const ar = irot(a, this.alpha);
@@ -385,10 +393,11 @@ class Renderer2D {
         const col = a.tint || '#46c0b4';
         ctx.save(); ctx.translate(px, pz); ctx.rotate(-ar);
         const flap = Math.sin(tsec * 3) * 0.12;
-        for (const s of [-1, 1]) {
-          ctx.save(); ctx.scale(s, 1); ctx.rotate(flap);
+        for (const s of [-1, 1]) for (const back of [1, 0]) {   // 前後兩對翅膀
+          ctx.save(); ctx.scale(s, 1); ctx.rotate(flap - back * 0.75);
           ctx.fillStyle = 'rgba(214,244,240,0.92)'; ctx.strokeStyle = col; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(r * 0.3, -r * 0.2); ctx.quadraticCurveTo(r * 2.2, -r * 0.9, r * 2.3, r * 0.4); ctx.quadraticCurveTo(r * 1.4, r * 0.2, r * 0.3, r * 0.4); ctx.closePath(); ctx.fill(); ctx.stroke();
+          const w = back ? 0.85 : 1;
+          ctx.beginPath(); ctx.moveTo(r * 0.3, -r * 0.2); ctx.quadraticCurveTo(r * 2.2 * w, -r * 0.9, r * 2.3 * w, r * 0.4); ctx.quadraticCurveTo(r * 1.4, r * 0.2, r * 0.3, r * 0.4); ctx.closePath(); ctx.fill(); ctx.stroke();
           ctx.restore();
         }
         ctx.restore();
@@ -402,7 +411,8 @@ class Renderer2D {
         ga.addColorStop(0, blue ? 'rgba(90,180,255,0.5)' : 'rgba(255,120,40,0.5)'); ga.addColorStop(1, 'rgba(255,80,20,0)');
         ctx.fillStyle = ga; ctx.beginPath(); ctx.arc(px, pz, r * (1.8 + Math.sin(tsec * 8) * 0.06), 0, PI * 2); ctx.fill();
         ctx.save(); if (a.look === 'ifrit_clone') ctx.globalAlpha *= 0.75;
-        disc(r, blue ? '#9fd0ff' : '#8a5638', blue ? '#2a5ab8' : '#3e2c24', blue ? '#0a2a6a' : '#ffa050');
+        ctx.save(); ctx.translate(px, pz); ctx.rotate(-ar); this.beast(ctx, r * 0.85, blue ? '#2a5ab8' : '#3e2c24', blue ? '#0a2a6a' : '#c87830'); ctx.restore();
+        disc(r * 0.88, blue ? '#9fd0ff' : '#8a5638', blue ? '#2a5ab8' : '#3e2c24', blue ? '#0a2a6a' : '#ffa050');
         ctx.translate(px, pz); ctx.rotate(-ar);
         ctx.fillStyle = blue ? '#d8ecff' : '#ffa838';
         for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * r * 0.45, r * 0.3); ctx.quadraticCurveTo(s * r * 1.3, r * 0.2, s * r * 1.15, -r * 0.6); ctx.quadraticCurveTo(s * r * 0.9, 0, s * r * 0.25, r * 0.55); ctx.fill(); }
@@ -425,9 +435,10 @@ class Renderer2D {
         label(a.name, r); break;
       }
       case 'ultima': {
-        const r = 2.6 * scale;
+        const r = 2.1 * scale;
         ctx.save(); ctx.translate(px, pz); ctx.rotate(-ar);
-        ctx.fillStyle = 'rgba(190,40,48,0.6)';
+        this.beast(ctx, r, '#2e323c', '#0e1014');
+        ctx.fillStyle = 'rgba(190,40,48,0.75)';
         for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * r * 0.5, -r * 0.3); ctx.lineTo(sx * r * 2.1, -r * 0.9); ctx.lineTo(sx * r * 1.9, -r * 0.2); ctx.lineTo(sx * r * 0.6, r * 0.2); ctx.closePath(); ctx.fill(); }
         ctx.restore();
         disc(r, '#7a8290', '#2e323c', '#0e1014');

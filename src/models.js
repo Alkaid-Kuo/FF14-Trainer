@@ -11,9 +11,25 @@ const geo = (key, make) => {
   return GEO[key];
 };
 const RIM = { value: new T.Color(0xffffff) };
-const rimmed = (mt) => { mt.onBeforeCompile = (sh) => { sh.uniforms.uRim = RIM; sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 ) * 0.55;\n#include <opaque_fragment>'); }; mt.customProgramCacheKey = () => 'rim'; return mt; };
+// 著色器掛勾：輪廓光（rim）＋網點淡出（材質的 userData.fade.value，1＝完整）
+const BAYER = `uniform float uFade;
+float bayer2( vec2 a ) { a = floor( a ); return fract( a.x * 0.5 + a.y * a.y * 0.75 ); }
+float bayer4( vec2 a ) { return bayer2( 0.5 * a ) * 0.25 + bayer2( a ); }
+`;
+function hook(mt, rim) {
+  mt.userData.fade = { value: 1 };
+  mt.onBeforeCompile = (sh) => {
+    sh.uniforms.uFade = mt.userData.fade;
+    let f = BAYER + sh.fragmentShader.replace('void main() {', 'void main() {\nif ( uFade < 0.999 && bayer4( gl_FragCoord.xy ) + 0.03 > uFade ) discard;');
+    if (rim) { sh.uniforms.uRim = RIM; f = 'uniform vec3 uRim;\n' + f.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 ) * 0.55;\n#include <opaque_fragment>'); }
+    sh.fragmentShader = f;
+  };
+  mt.customProgramCacheKey = () => (rim ? 'rim' : 'fade');
+  return mt;
+}
+const rimmed = (mt) => hook(mt, true);
 const std = (color, o) => rimmed(new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.62, metalness: 0.05 }, o || {})));
-const glowMat = (color, intensity, o) => new T.MeshStandardMaterial(Object.assign({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.4 }, o || {}));
+const glowMat = (color, intensity, o) => hook(new T.MeshStandardMaterial(Object.assign({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.4 }, o || {})), false);
 function mesh(g, m, x, y, z) {
   const o = new T.Mesh(g, m);
   o.position.set(x || 0, y || 0, z || 0);
@@ -41,19 +57,10 @@ function taper(key, points, r0, r1, seg, radial) {
       }
     }
     g.computeVertexNormals();
+    g.userData.along = 'x';   // uv.x 是沿長度方向（漸層用）
     return g;
   });
 }
-/** 扁平羽毛（橢球壓扁），長度 len 沿 +y。 */
-const feather = (key) => geo(key, () => { const g = new T.SphereGeometry(1, 12, 8); g.translate(0, 1, 0); return g; });
-function addFeather(parent, mat, len, width, x, y, z, rz, rx, ry) {
-  const f = mesh(feather('fth'), mat, x, y, z);
-  f.scale.set(width, len / 2, width * 0.18);
-  f.rotation.set(rx || 0, ry || 0, rz || 0);
-  parent.add(f);
-  return f;
-}
-
 // ------------------------------------------------------------------ 隊員
 const guardGeo = () => geo('cGuard', () => new T.BoxGeometry(0.22, 0.04, 0.05));
 const hiltGeo = () => geo('cHilt', () => { const g = new T.CylinderGeometry(0.025, 0.025, 0.2, 6); g.translate(0, 0.1, 0); return g; });
@@ -187,7 +194,7 @@ function bakeCharacter(m) {
     for (const kind of ['matte', 'metal']) {
       const list = parts[kind];
       if (!list.length) continue;
-      const merged = mergeParts(list);
+      const merged = mergeParts(list, true);
       for (const { o } of list) o.parent.remove(o);
       const mesh = new T.Mesh(merged, kind === 'metal' ? CHAR_METAL : CHAR_MATTE);
       mesh.castShadow = true;
@@ -196,30 +203,51 @@ function bakeCharacter(m) {
     }
   }
 }
-/** 合併幾何（套用相對位置），並準備「活著」與「倒地（變灰）」兩組頂點顏色。 */
-function mergeParts(list) {
-  let nv = 0, ni = 0;
-  const geos = list.map(({ o, mat }) => { const g = o.geometry.clone().applyMatrix4(mat); nv += g.attributes.position.count; ni += g.index.count; return g; });
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), alive = new Float32Array(nv * 3), dead = new Float32Array(nv * 3);
-  const idx = new Uint32Array(ni);
-  let v = 0, i = 0;
+/** 合併幾何（套用相對位置），顏色寫進頂點。dead：另外準備「倒地（變灰）」的顏色。
+    材質的 flatShading → 逐面法線；userData.tip → 往尖端漸層；userData.flame → 底亮尖暗，並附上搖晃用的 aTip。 */
+function mergeParts(list, dead) {
+  let nv = 0;
+  const geos = list.map(({ o, mat }) => {
+    let g = o.geometry.clone().applyMatrix4(mat);
+    if (o.material.flatShading) { if (g.index) g = g.toNonIndexed(); g.computeVertexNormals(); }
+    nv += g.attributes.position.count;
+    return g;
+  });
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), gray = new Float32Array(dead ? nv * 3 : 0), tipW = new Float32Array(nv);
+  const idx = [];
+  let v = 0;
   const c = new T.Color(), d = new T.Color();
   geos.forEach((g, gi) => {
-    const { o, key } = list[gi], n = g.attributes.position.count;
+    const { o, key } = list[gi], n = g.attributes.position.count, { tip, flame } = o.material.userData, uv = g.attributes.uv, x = o.geometry.userData.along === 'x';
     pos.set(g.attributes.position.array, v * 3); nor.set(g.attributes.normal.array, v * 3);
-    c.copy(o.material.color); d.copy(c); if (TINTED.includes(key)) d.lerp(GRAY, 0.75);
-    for (let k = 0; k < n; k++) { alive.set([c.r, c.g, c.b], (v + k) * 3); dead.set([d.r, d.g, d.b], (v + k) * 3); }
-    const src = g.index.array;
-    for (let k = 0; k < src.length; k++) idx[i + k] = src[k] + v;
-    v += n; i += src.length;
+    for (let k = 0; k < n; k++) {
+      c.copy(o.material.color);
+      const u = tip || flame ? (x ? uv.getX(k) : uv.getY(k)) : 0;
+      if (tip) c.lerp(tip, u * u * (3 - 2 * u));
+      if (!dead && !flame) {   // Boss：表面斑駁、朝下的面暗一點，看起來不像光滑的黏土
+        const i = (v + k) * 3, x = pos[i], y = pos[i + 1], z = pos[i + 2];
+        const mott = Math.sin(x * 5.1 + y * 3.3) * Math.sin(y * 6.7 + z * 4.1) + 0.6 * Math.sin(x * 13.7 + z * 11.3 + y * 9.1);
+        c.multiplyScalar((1 + mott * 0.1) * (0.8 + 0.2 * nor[i + 1]));
+      }
+      if (flame) { c.setScalar((1 - u) * (1 - u)); tipW[v + k] = u; }
+      c.toArray(col, (v + k) * 3);
+      if (dead) { d.copy(c); if (TINTED.includes(key)) d.lerp(GRAY, 0.75); d.toArray(gray, (v + k) * 3); }
+    }
+    const flip = list[gi].mat.determinant() < 0, m = g.index ? g.index.count : n;
+    for (let k = 0; k < m; k += 3) {
+      const at = (j) => (g.index ? g.index.getX(k + j) : k + j) + v;
+      idx.push(at(0), at(flip ? 2 : 1), at(flip ? 1 : 2));
+    }
+    v += n;
     g.dispose();
   });
   const out = new T.BufferGeometry();
   out.setAttribute('position', new T.BufferAttribute(pos, 3));
   out.setAttribute('normal', new T.BufferAttribute(nor, 3));
-  out.setAttribute('color', new T.BufferAttribute(alive.slice(), 3));
-  out.setIndex(new T.BufferAttribute(idx, 1));
-  out.userData.alive = alive; out.userData.dead = dead;
+  out.setAttribute('color', new T.BufferAttribute(dead ? col.slice() : col, 3));
+  if (list[0].o.material.userData.flame) out.setAttribute('aTip', new T.BufferAttribute(tipW, 1));
+  out.setIndex(idx);
+  if (dead) { out.userData.alive = col; out.userData.dead = gray; }
   out.computeBoundingSphere();
   return out;
 }
@@ -246,267 +274,342 @@ function setCharacterDead(m, dead) {
   m.legL.rotation.x = 0; m.legR.rotation.x = 0;
 }
 
-// ------------------------------------------------------------------ 迦樓羅（與分身）
-function garuda(tint, scale) {
-  const main = new T.Color(tint || 0x46c0b4);
-  const mats = {
-    main: std(main, { roughness: 0.5, side: T.DoubleSide }),
-    dark: std(main.clone().multiplyScalar(0.55), { roughness: 0.55, side: T.DoubleSide }),
-    teal: std(main.clone().lerp(new T.Color(0x2a9a9a), 0.6), { roughness: 0.5, side: T.DoubleSide }),
-    white: std(0xcfe8dc, { roughness: 0.5, side: T.DoubleSide }),
-    gold: std(0xe6c25a, { metalness: 0.6, roughness: 0.3 }),
-    skin: std(0xa08c6e, { roughness: 0.65 }),
-    claw: std(0xd9b04a, { metalness: 0.3, roughness: 0.4 }),
-    eye: glowMat(0x7ff7ff, 2.2),
-    hair: std(0x8fe4d8, { roughness: 0.45 }),
-  };
-  const group = new T.Group();
-  const float = new T.Group(); group.add(float);
-  float.scale.setScalar(scale || 1);
+// ------------------------------------------------------------------ Boss 共用零件
+// 「顏料」：只用來記顏色的材質，bake() 會把顏色寫進頂點後丟掉。tip：往尖端漸層的顏色；flat：稜角分明的岩石／裝甲面。
+const P = (color, o) => {
+  const mt = new T.MeshStandardMaterial({ color, flatShading: !!(o && o.flat) });
+  if (o && o.tip !== undefined) mt.userData.tip = new T.Color(o.tip);
+  return mt;
+};
+/** 放一個零件：pos／rot／scale 都是 [x, y, z]。 */
+function put(parent, g, mt, pos, rot, scale) {
+  const o = new T.Mesh(g, mt);
+  if (pos) o.position.set(pos[0], pos[1], pos[2]);
+  if (rot) o.rotation.set(rot[0], rot[1], rot[2]);
+  if (scale) o.scale.set(scale[0], scale[1], scale[2]);
+  parent.add(o);
+  return o;
+}
+const vec = (p) => new T.Vector3(p[0], p[1], p[2]);
+const DOWN = new T.Vector3(0, -1, 0);
+/** 肌肉／裝甲肢段：兩端圓、中段鼓起，從 a 接到 b。 */
+function seg(parent, mt, a, b, r0, r1, bulge, sides) {
+  const d = vec(b).sub(vec(a)), len = d.length(), k = bulge || 1.12, n = sides || 9;
+  const g = geo('sg' + [r0, r1, len, k, n].map((v) => v.toFixed(2)).join(), () => {
+    const pts = [], N = 3;
+    for (let i = 0; i <= N; i++) { const q = i / N * PI / 2; pts.push(new T.Vector2(Math.sin(q) * r1, -len - Math.cos(q) * r1)); }
+    for (const u of [0.72, 0.45, 0.22]) pts.push(new T.Vector2((r0 + (r1 - r0) * u) * (1 + (k - 1) * Math.sin(PI * (1 - u))), -len * u));
+    for (let i = 0; i <= N; i++) { const q = PI / 2 * (1 - i / N); pts.push(new T.Vector2(Math.sin(q) * r0, Math.cos(q) * r0)); }
+    return new T.LatheGeometry(pts, n);
+  });
+  const o = put(parent, g, mt, a);
+  o.quaternion.setFromUnitVectors(DOWN, d.normalize());
+  return o;
+}
+/** 彎曲、由粗變細的零件（角、刺、羽冠、尾巴）。 */
+const horn = (parent, mt, pts, r0, r1, sg, radial) => put(parent, taper('hn' + JSON.stringify([pts, r0, r1, sg, radial]), pts, r0, r1, sg || 10, radial || 7), mt);
+/** 表面凹凸不平的岩塊（同一位置的頂點位移一致，不會裂開）。 */
+const crag = (r, detail, amp, seed) => geo('cg' + [r, detail, amp, seed].join(), () => {
+  const g = new T.IcosahedronGeometry(r, detail), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const h = Math.sin(Math.round(x * 50) * 12.9898 + Math.round(y * 50) * 78.233 + Math.round(z * 50) * 37.719 + seed) * 43758.5453;
+    const k = 1 + (h - Math.floor(h) - 0.5) * 2 * amp;
+    p.setXYZ(i, x * k, y * k, z * k);
+  }
+  return g;
+});
+const octa = () => geo('octa', () => new T.OctahedronGeometry(1));
+const cone = (sides) => geo('cone' + sides, () => { const g = new T.ConeGeometry(1, 1, sides); g.translate(0, 0.5, 0); return g; });
+const blob = () => geo('blob', () => new T.SphereGeometry(1, 14, 10));
+const bead = () => geo('bead', () => new T.SphereGeometry(1, 8, 6));
 
-  // 羽毛裙：三圈長羽毛往下展開，底部露出鳥爪
-  const rings = [[2.75, 1.9, 0.55, mats.main, 14], [2.3, 1.7, 0.75, mats.teal, 14], [1.9, 1.5, 0.95, mats.white, 12]];
-  for (const [y, len, rad, mat, n] of rings) {
-    for (let i = 0; i < n; i++) {
-      const a = (i + (y > 2.5 ? 0 : 0.5)) / n * PI * 2;
-      const f = addFeather(float, mat, len, 0.22, Math.sin(a) * rad, y, Math.cos(a) * rad, 0, 0, a);
-      f.rotation.set(PI - 0.35, a, 0, 'YXZ');
+/** 火焰：加亮混合的錐體，底亮尖暗；搖晃寫在頂點著色器裡，所以整組可以合成一個網格。 */
+const FLAME_T = { value: 0 };
+function flameMat(color) {
+  const mt = new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(1.6), vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false });
+  mt.userData.flame = true; mt.userData.shared = true;
+  mt.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = FLAME_T;
+    sh.vertexShader = 'uniform float uT;\nattribute float aTip;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nfloat w = uT * 9.0 + position.x * 5.0 + position.z * 4.0;\ntransformed += vec3( sin( w ) * 0.10, sin( w * 1.37 ) * 0.22, cos( w * 0.8 ) * 0.10 ) * aTip;');
+  };
+  mt.customProgramCacheKey = () => 'flame';
+  return mt;
+}
+const flameCone = (parent, mt, pos, rot, w, h) => put(parent, cone(7), mt, pos, rot, [w, h, w]);
+
+/** 把每個關節底下的零件合成一個網格（會發光的依材質另外合），顏色寫進頂點。key 相同的模型共用合併後的幾何。
+    joints：會動的群組，第一個是根；keep：只當位置標記的空物件。 */
+function bake(m, key, joints, o, keep) {
+  const set = new Set(joints), kept = new Set(keep || []);
+  m.group.updateMatrixWorld(true);
+  m.mats.skin = std(0xffffff, Object.assign({ vertexColors: true, roughness: 0.6, metalness: 0.05 }, o || {}));
+  joints.forEach((root, ji) => {
+    const inv = new T.Matrix4().copy(root.matrixWorld).invert();
+    const buckets = new Map();
+    root.traverse((n) => {
+      if (!n.isMesh) return;
+      let p = n.parent; while (!set.has(p)) p = p.parent;
+      if (p !== root) return;
+      const glows = n.material.userData.flame || n.material.emissive.getHex() !== 0;
+      const mt = glows ? n.material : m.mats.skin;
+      if (!buckets.has(mt)) buckets.set(mt, []);
+      buckets.get(mt).push({ o: n, mat: new T.Matrix4().multiplyMatrices(inv, n.matrixWorld) });
+    });
+    let bi = 0;
+    for (const [mt, list] of buckets) {
+      const g = geo(`bk:${key}:${ji}:${bi++}`, () => mergeParts(list));
+      for (const { o: n } of list) n.parent.remove(n);
+      const out = new T.Mesh(g, mt);
+      out.castShadow = mt === m.mats.skin;
+      root.add(out);
     }
+  });
+  const empty = [];
+  m.group.traverse((n) => { if (n.isGroup && !n.children.length && !set.has(n) && !kept.has(n)) empty.push(n); });
+  for (const n of empty) n.parent.remove(n);
+  m.fades = Object.values(m.mats).filter((x) => x.userData.fade);
+  m.flames = Object.values(m.mats).filter((x) => x.userData.flame).map((x) => ({ x, base: x.color.clone() }));
+  for (const x of Object.values(m.mats)) x.userData.shared = true;   // 材質不釋放：著色器留著，下一隻出場時不會再編譯一次
+  return m;
+}
+/** 整隻淡出（0～1）：用網點鏤空，不會看到身體裡面的零件，也不用排序。 */
+function setFade(m, k) {
+  for (const x of m.fades) x.userData.fade.value = k;
+  for (const { x, base } of m.flames) x.color.copy(base).multiplyScalar(k);
+}
+
+// ------------------------------------------------------------------ 迦樓羅（與分身）：修長的鳥人，肩後與腰後各一對翅膀
+function garuda(tint, scale) {
+  const main = new T.Color(tint || 0x46c0b4), mul = (k) => main.clone().multiplyScalar(k);
+  const pa = {
+    cover: P(mul(0.75), { tip: main.clone().lerp(new T.Color(0xffffff), 0.15) }),
+    second: P(mul(0.34), { tip: mul(0.95) }),
+    prime: P(mul(0.22), { tip: main.clone().lerp(new T.Color(0xffffff), 0.6) }),
+    hair: P(mul(0.6), { tip: 0xe6fff4 }),
+    skin: P(0x9a7f60), dark: P(0x40332a), gold: P(0xd9b355), claw: P(0x2c2420, { tip: 0xd8c09a }),
+  };
+  const mats = { eye: glowMat(0x9ffcff, 2.4) };
+  const group = new T.Group(), float = new T.Group(); group.add(float);
+  float.scale.setScalar((scale || 1) * 1.1);
+  const F = (parent, mt, len, w, pos, rot) => put(parent, geo('fth2', () => { const g = new T.SphereGeometry(1, 8, 5); g.translate(0, 1, 0); return g; }), mt, pos, rot, [w, len / 2, w * 0.2]);
+
+  // 軀幹：細腰、胸前羽甲
+  put(float, geo('gTorso2', () => new T.LatheGeometry([
+    [0, 2.35], [0.26, 2.42], [0.34, 2.6], [0.24, 2.92], [0.23, 3.05], [0.33, 3.4], [0.4, 3.68], [0.3, 3.88], [0.13, 3.98], [0, 4.0],
+  ].map(([r, y]) => new T.Vector2(r, y)), 16)), pa.skin, null, null, [1, 1, 0.78]);
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 9; i++) {   // 羽甲：三排羽毛由肩披到腰上
+    const a = (i - 4) * 0.42 + (row % 2) * 0.2, y = 3.86 - row * 0.2;
+    F(float, row === 1 ? pa.second : pa.cover, 0.5, 0.12, [Math.sin(a) * (0.33 - row * 0.015), y, Math.cos(a) * 0.24], [0, 0, 0]).rotation.set(PI - 0.12, a, 0, 'YXZ');
   }
+  for (const sx of [-1, 1]) put(float, blob(), pa.cover, [sx * 0.42, 3.84, 0], null, [0.2, 0.15, 0.18]);
+  put(float, geo('gBelt2', () => { const g = new T.TorusGeometry(0.29, 0.05, 6, 18); g.rotateX(PI / 2); return g; }), pa.gold, [0, 2.72, 0], null, [1, 1, 0.85]);
+  put(float, geo('gCollar2', () => { const g = new T.TorusGeometry(0.17, 0.045, 6, 16); g.rotateX(PI / 2); return g; }), pa.gold, [0, 3.95, 0]);
+  put(float, geo('gNeck', () => new T.CylinderGeometry(0.1, 0.13, 0.3, 10)), pa.skin, [0, 4.08, 0]);
+  // 腰羽與尾羽
+  for (let i = 0; i < 11; i++) { const a = i / 11 * PI * 2; F(float, pa.second, 0.85 - Math.cos(a) * 0.15, 0.13, [Math.sin(a) * 0.27, 2.62, Math.cos(a) * 0.2], [0, 0, 0]).rotation.set(PI - 0.32, a, 0, 'YXZ'); }
+  for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.2; F(float, pa.prime, 2.0 - Math.abs(i - 3) * 0.16, 0.15, [Math.sin(a) * 0.2, 2.6, -0.2], [0, 0, 0]).rotation.set(PI + 0.55, a, 0, 'YXZ'); }
+
+  // 長腿＋鳥爪
+  const legs = [];
   for (const sx of [-1, 1]) {
-    const foot = pivot(sx * 0.32, 0.35, 0.15);
-    foot.add(mesh(capsule('gShin', 0.08, 0.35), mats.claw));
-    for (let k = -1; k <= 1; k++) {
-      const c = mesh(geo('gClaw', () => { const g = new T.ConeGeometry(0.05, 0.32, 6); g.rotateX(PI / 2); g.translate(0, -0.5, 0.18); return g; }), mats.claw);
-      c.rotation.y = k * 0.45; foot.add(c);
-    }
-    float.add(foot);
+    const leg = pivot(sx * 0.17, 2.5, 0);
+    seg(leg, pa.skin, [0, 0, 0], [sx * 0.1, -0.9, 0.14], 0.18, 0.11, 1.15);
+    seg(leg, pa.dark, [sx * 0.1, -0.9, 0.14], [sx * 0.14, -1.85, -0.12], 0.115, 0.055, 1.1);
+    for (let k = 0; k < 4; k++) F(leg, pa.cover, 0.5, 0.09, [sx * 0.1 + Math.sin(k * 1.57) * 0.08, -0.82, 0.14 + Math.cos(k * 1.57) * 0.08], [0, 0, 0]).rotation.set(PI - 0.25, k * 1.57, 0, 'YXZ');
+    for (const a of [-0.5, 0, 0.5, PI]) horn(leg, pa.claw, [[sx * 0.14, -1.85, -0.12], [sx * 0.14 + Math.sin(a) * 0.2, -1.92, -0.12 + Math.cos(a) * 0.2], [sx * 0.14 + Math.sin(a) * 0.36, -2.14, -0.12 + Math.cos(a) * 0.36]], 0.05, 0.008, 6, 5);
+    float.add(leg); legs.push(leg);
   }
-  // 上半身
-  float.add(mesh(geo('gTorso', () => new T.LatheGeometry([
-    [0.0, 2.6], [0.36, 2.65], [0.3, 2.95], [0.27, 3.15], [0.38, 3.45], [0.42, 3.65], [0.3, 3.85], [0.12, 3.95], [0.0, 3.97],
-  ].map(([r, y]) => new T.Vector2(r, y)), 20)), mats.skin));
-  float.add(mesh(geo('gBelt', () => { const g = new T.TorusGeometry(0.31, 0.06, 8, 20); g.rotateX(PI / 2); return g; }), mats.gold, 0, 2.95, 0));
-  for (let i = 0; i < 9; i++) {   // 胸前羽飾
-    const a = (i - 4) * 0.28;
-    const f = addFeather(float, i % 2 ? mats.main : mats.teal, 0.55, 0.12, Math.sin(a) * 0.38, 3.75, Math.cos(a) * 0.36, 0, 0, a);
-    f.rotation.set(PI - 0.4, a, 0, 'YXZ');
-  }
-  float.add(mesh(geo('gNeck', () => new T.CylinderGeometry(0.1, 0.13, 0.3, 10)), mats.skin, 0, 4.05, 0));
+  // 頭：尖臉、金色額飾、往後掃的羽冠與長髮
   const head = pivot(0, 4.42, 0.02);
-  const skull = mesh(ball('gHead', 0.3, 18, 14), mats.skin); skull.scale.set(0.95, 1.1, 1); head.add(skull);
-  for (const sx of [-1, 1]) { const e = mesh(ball('gEye', 0.045, 8, 6), mats.eye, sx * 0.11, 0.03, 0.27); e.scale.set(1.4, 0.8, 0.6); head.add(e); }
-  head.add(mesh(geo('gMask', () => new T.SphereGeometry(0.31, 16, 8, -PI * 0.45, PI * 0.9, PI * 0.28, PI * 0.18)), mats.gold, 0, 0.02, 0));
-  // 冠羽：往後上方掃
-  for (let i = 0; i < 7; i++) {
-    const off = (i - 3) * 0.08;
-    const c = mesh(taper('gCrest' + i, [[off, 0.2, 0.05], [off * 1.4, 0.55, -0.2], [off * 2, 0.85, -0.65 - Math.abs(i - 3) * 0.05], [off * 2.4, 0.95, -1.1 + Math.abs(i - 3) * 0.12]], 0.06, 0.008, 14, 6), i % 2 ? mats.gold : mats.main);
-    head.add(c);
+  put(head, blob(), pa.skin, [0, 0, 0], null, [0.24, 0.29, 0.26]);
+  put(head, blob(), pa.skin, [0, -0.14, 0.09], null, [0.13, 0.16, 0.15]);
+  for (const sx of [-1, 1]) {
+    put(head, bead(), mats.eye, [sx * 0.095, 0.0, 0.225], [0, 0, sx * 0.35], [0.055, 0.026, 0.03]);
+    horn(head, pa.gold, [[sx * 0.06, 0.13, 0.24], [sx * 0.24, 0.24, 0.1], [sx * 0.42, 0.5, -0.2]], 0.05, 0.01, 8, 5);
   }
-  // 長髮羽：披在背後
+  for (let i = 0; i < 7; i++) {
+    const k = i - 3, off = k * 0.07;
+    horn(head, i % 2 ? pa.cover : pa.hair, [[off, 0.18, 0.08], [off * 1.8, 0.5, -0.15], [off * 3, 0.78 - Math.abs(k) * 0.06, -0.55], [off * 4, 0.86 - Math.abs(k) * 0.12, -1.0 + Math.abs(k) * 0.1]], 0.075, 0.008, 10, 5);
+  }
   const hair = new T.Group(); head.add(hair);
-  for (let i = 0; i < 6; i++) {
-    const off = (i - 2.5) * 0.12;
-    hair.add(mesh(taper('gHair' + i, [[off, 0.05, -0.2], [off * 1.4, -0.4, -0.45], [off * 1.8, -1.2, -0.55], [off * 2.1, -1.9, -0.45 - (i % 2) * 0.15]], 0.09, 0.02, 14, 6), mats.hair));
+  for (let i = 0; i < 7; i++) {
+    const off = (i - 3) * 0.1;
+    horn(hair, pa.hair, [[off, 0.1, -0.16], [off * 1.6, -0.35, -0.42], [off * 2.2, -1.1, -0.6], [off * 2.8, -1.8 - (i % 2) * 0.25, -0.5]], 0.1, 0.015, 10, 5);
   }
   float.add(head);
-  // 手臂
+  // 手臂＋長爪
   const arms = [];
   for (const sx of [-1, 1]) {
-    const arm = pivot(sx * 0.44, 3.82, 0);
-    arm.add(mesh(capsule('gArm', 0.07, 0.95), mats.skin));
-    const cuff = mesh(geo('gCuff', () => { const g = new T.ConeGeometry(0.16, 0.45, 10); g.translate(0, -0.78, 0); return g; }), mats.main);
-    arm.add(cuff);
-    for (let k = 0; k < 3; k++) {
-      const cl = mesh(geo('gFinger', () => { const g = new T.ConeGeometry(0.025, 0.22, 5); g.translate(0, -0.11, 0); return g; }), mats.claw, (k - 1) * 0.04, -1.12, 0.02);
-      cl.rotation.x = 0.2; arm.add(cl);
-    }
+    const arm = pivot(sx * 0.42, 3.82, 0);
+    seg(arm, pa.skin, [0, 0, 0], [0, -0.55, 0], 0.09, 0.065, 1.1);
+    seg(arm, pa.dark, [0, -0.55, 0], [0, -1.1, 0.12], 0.075, 0.05, 1.1);
+    for (let k = 0; k < 3; k++) F(arm, pa.second, 0.6, 0.09, [sx * 0.04, -0.5 - k * 0.14, -0.04], [0.5, 0, PI + sx * 0.5]);
+    for (let k = -1; k <= 1; k++) horn(arm, pa.claw, [[k * 0.04, -1.1, 0.12], [k * 0.08, -1.28, 0.2], [k * 0.09, -1.48, 0.18]], 0.032, 0.004, 6, 5);
     arm.rotation.z = sx * 0.5;
     float.add(arm); arms.push(arm);
   }
-  // 翅膀：像老鷹一樣從肩後伸出翅骨，覆羽／次級飛羽／初級飛羽沿著翅骨往下、往外排
+  // 翅膀：上一對往上張、下一對往兩側平展；羽毛沿翅骨由朝下漸漸轉到朝外
   const wings = [];
-  for (const sx of [-1, 1]) {
-    const w = pivot(sx * 0.25, 3.75, -0.3);
-    const inner = new T.Group(); w.add(inner);
-    const bonePts = [[0, 0, 0], [sx * 1.1, 0.55, -0.15], [sx * 2.3, 1.15, -0.25], [sx * 3.4, 1.05, -0.2], [sx * 4.1, 0.7, -0.1]];
-    inner.add(mesh(taper('gBone' + sx, bonePts, 0.13, 0.03, 16, 8), mats.main));
-    const bone = new T.CatmullRomCurve3(bonePts.map((p) => new T.Vector3(p[0], p[1], p[2])));
-    const rows = [[14, 0.55, 0.85, 0.2, mats.main, 0.06], [12, 1.2, 1.9, 0.21, mats.teal, 0.02], [10, 1.6, 2.6, 0.2, mats.dark, -0.02]];
-    rows.forEach(([n, l0, l1, width, mat, dz], ri) => {
-      for (let i = 0; i < n; i++) {
-        const u = ri === 2 ? 0.45 + i / (n - 1) * 0.55 : i / (n - 1) * (ri === 1 ? 0.75 : 1);
-        const p = bone.getPointAt(u);
-        const fg = new T.Group(); fg.position.set(p.x, p.y, p.z + dz);
-        fg.rotation.z = PI + sx * (0.05 + u * 0.75);   // 朝下，越外側越往外張
-        const len = l0 + (l1 - l0) * (ri === 2 ? Math.sin((u - 0.45) / 0.55 * PI * 0.6 + 0.3) : u);
-        addFeather(fg, mat, len, width, 0, 0, 0, 0, 0, 0);
-        if (ri === 2) addFeather(fg, mats.white, len * 0.3, width * 0.92, 0, len * 0.72, 0.004, 0, 0, 0);
-        inner.add(fg);
-      }
-    });
-    inner.rotation.y = sx * 0.25;
-    float.add(w); wings.push({ w, inner, sx });
-  }
-  return { group, float, head, hair, arms, wings, mats, kind: 'garuda' };
+  const wing = (sx, up) => {
+    const w = up ? pivot(sx * 0.24, 3.75, -0.24) : pivot(sx * 0.16, 2.95, -0.2);
+    const pts = (up ? [[0, 0, 0], [0.75, 0.75, -0.2], [1.8, 1.15, -0.3], [2.65, 1.75, -0.25], [3.15, 2.35, -0.15]]
+      : [[0, 0, 0], [0.95, 0.2, -0.2], [2.0, 0.42, -0.3], [3.0, 0.3, -0.25], [3.7, -0.05, -0.1]]).map(([x, y, z]) => [sx * x, y, z]);
+    horn(w, pa.cover, pts, 0.15, 0.035, 12, 6);
+    const curve = new T.CatmullRomCurve3(pts.map(vec));
+    // [數量, 起點, 終點, 長度起, 長度終, 寬, 角度起, 角度終, 顏料, 前後]
+    const rows = up ? [[11, 0.05, 1, 0.5, 0.75, 0.15, 0.25, 1.9, pa.cover, 0.07], [9, 0.12, 0.72, 1.15, 1.65, 0.17, 0.2, 1.35, pa.second, 0.02], [8, 0.62, 1, 1.6, 1.7, 0.15, 1.15, 2.4, pa.prime, -0.03]]
+      : [[11, 0.05, 1, 0.45, 0.7, 0.15, 0.1, 1.0, pa.cover, 0.07], [10, 0.08, 0.72, 0.95, 1.5, 0.17, 0.05, 0.6, pa.second, 0.02], [8, 0.62, 1, 1.6, 1.9, 0.15, 0.55, 1.5, pa.prime, -0.03]];
+    for (const [n, u0, u1, l0, l1, wd, a0, a1, mt, dz] of rows) for (let i = 0; i < n; i++) {
+      const k = i / (n - 1), p = curve.getPointAt(u0 + (u1 - u0) * k);
+      F(w, mt, l0 + (l1 - l0) * k, wd, [p.x, p.y, p.z + dz], [0, sx * 0.15, PI + sx * (a0 + (a1 - a0) * k)]);
+    }
+    w.rotation.y = sx * 0.28;
+    float.add(w); wings.push({ w, sx, up });
+  };
+  for (const sx of [-1, 1]) { wing(sx, true); wing(sx, false); }
+  return bake({ group, float, head, hair, arms, legs, wings, mats, kind: 'garuda' }, 'garuda' + main.getHexString(), [float, head, hair, ...arms, ...legs, ...wings.map((x) => x.w)], { side: T.DoubleSide, roughness: 0.55 });
 }
-function animateGaruda(m, t, castP, opacity) {
-  m.float.position.y = 0.45 + Math.sin(t * 1.5) * 0.16;
-  const casting = castP > 0;
-  const flapAmp = casting ? 0.3 : 0.12, speed = casting ? 6 : 2.2;
-  for (const { w, inner, sx } of m.wings) {
-    w.rotation.z = sx * (Math.sin(t * speed) * flapAmp + (casting ? 0.15 : 0));
-    inner.rotation.y = sx * (0.25 - (casting ? 0.2 : 0));
+/** p：{ t 時間, raise 讀條舉起 0～1, strike 出招下揮 1→0, walk 步伐 0～1, phase 步伐相位, stomp 跺地 0～1 }。以下各 Boss 相同。 */
+function animateGaruda(m, p) {
+  const { t, raise, strike } = p;
+  m.float.position.y = 0.45 + Math.sin(t * 1.5) * 0.16 + raise * 0.25 - strike * 0.35;
+  m.float.rotation.x = p.walk * 0.25 + strike * 0.22 - raise * 0.08;
+  for (const { w, sx, up } of m.wings) {
+    const flap = Math.sin(t * (2.2 + raise * 3.4) - (up ? 0 : 0.7)) * (0.1 + raise * 0.12);
+    w.rotation.z = sx * (flap + raise * (up ? 0.12 : 0.3) - strike * 0.45);
+    w.rotation.y = sx * (0.28 - raise * 0.2 - strike * 0.5);
   }
   m.arms.forEach((a, i) => {
-    const sx = i ? 1 : -1, raise = casting ? Math.min(1, castP * 3) : 0;
-    a.rotation.z = sx * (0.5 + raise * 1.7);
-    a.rotation.x = -raise * 0.3;
+    const sx = i ? 1 : -1;
+    a.rotation.z = sx * (0.5 + raise * 1.6 - strike * 0.3);
+    a.rotation.x = -raise * 0.3 - strike * 1.2;
   });
-  m.head.rotation.x = casting ? -0.15 : Math.sin(t * 0.9) * 0.05;
-  m.hair.rotation.x = 0.08 + Math.sin(t * 1.7) * 0.06;
-  for (const k of Object.keys(m.mats)) { m.mats[k].transparent = opacity < 1; m.mats[k].opacity = opacity; }
+  m.legs.forEach((l, i) => { l.rotation.x = 0.12 + Math.sin(t * 1.5 + i * 0.9) * 0.05 + p.walk * 0.4 + (i ? 0.1 : -0.08); });
+  m.head.rotation.x = -0.18 * raise + 0.25 * strike + (1 - raise) * Math.sin(t * 0.9) * 0.05;
+  m.hair.rotation.x = 0.08 + Math.sin(t * 1.7) * 0.06 + p.walk * 0.4 + raise * 0.15;
 }
 
-// ------------------------------------------------------------------ 伊弗利特（與分身）
+// ------------------------------------------------------------------ 伊弗利特（與分身）：深褐色四足巨獸，發光的捲角
+const IF_HIP = [0, 2.45, -1.5];
 function ifrit(variant) {
   const ghost = variant !== 'boss', blue = variant === 'blue';
   const flameCol = blue ? 0x4aa8ff : 0xff6a1a;
-  const o = ghost ? { transparent: true, opacity: 0.62 } : {};
-  const mats = {
-    skin: std(blue ? 0x2a4a8a : 0x3e2c24, Object.assign({ roughness: 0.55, emissive: blue ? 0x0a2a6a : 0x240a02, emissiveIntensity: ghost ? 1.2 : 0.6 }, o)),
-    muscle: std(blue ? 0x3a5aa0 : 0x55392a, Object.assign({ roughness: 0.5 }, o)),
-    dark: std(blue ? 0x162a50 : 0x211814, Object.assign({ roughness: 0.65 }, o)),
-    horn: std(blue ? 0xa8d0ff : 0xf08a2c, Object.assign({ roughness: 0.45, emissive: blue ? 0x2a5ac0 : 0xb84808, emissiveIntensity: 0.7 }, o)),
-    hoof: std(0x1c120c, o),
-    gold: std(0xb8862a, Object.assign({ metalness: 0.6, roughness: 0.35 }, o)),
-    flame: glowMat(flameCol, 2.4, Object.assign({}, o)),
-    seam: glowMat(blue ? 0x8fd0ff : 0xffa040, 2.6, Object.assign({}, o)),
-    eye: glowMat(blue ? 0xbfe4ff : 0xffe14a, 3),
-  };
+  const c = blue ? { skin: 0x2f4f94, mus: 0x4268b4, dark: 0x16294f, belly: 0x86a8e0, horn: 0x2a52a8, tip: 0xc8e6ff, claw: 0x101c38 }
+    : { skin: 0x46302a, mus: 0x5e4032, dark: 0x271c18, belly: 0xa27450, horn: 0x8a3c12, tip: 0xffc058, claw: 0x1a110d };
+  const pa = { skin: P(c.skin), mus: P(c.mus), dark: P(c.dark), belly: P(c.belly), horn: P(c.horn, { tip: c.tip }), spike: P(c.dark, { tip: c.tip }), claw: P(c.claw, { tip: c.belly }), bone: P(0xe8d8b8) };
+  const mats = { flame: flameMat(flameCol), seam: glowMat(blue ? 0x8fd0ff : 0xff8a2a, 2.4), eye: glowMat(blue ? 0xbfe4ff : 0xffe14a, 3) };
   const group = new T.Group();
-  const body = new T.Group(); group.add(body);
-  const emit = [], flames = [];
+  const body = pivot(...IF_HIP); group.add(body);
+  const tr = pivot(-IF_HIP[0], -IF_HIP[1], -IF_HIP[2]); body.add(tr);   // 以下零件用地面座標，方便對位
+  const emit = [];
+  const mark = (parent, x, y, z) => { const e = new T.Object3D(); e.position.set(x, y, z); parent.add(e); emit.push(e); };
 
-  // 反關節腿＋蹄
-  const legs = [];
+  // 軀幹：後臀低、肩背高聳
+  put(tr, blob(), pa.skin, [0, 2.5, -1.6], null, [0.92, 0.85, 0.95]);
+  put(tr, blob(), pa.skin, [0, 2.72, -0.45], null, [0.95, 0.9, 1.35]);
+  put(tr, blob(), pa.belly, [0, 2.38, 0.05], [-0.18, 0, 0], [0.78, 0.72, 1.45]);
+  put(tr, blob(), pa.skin, [0, 3.2, 0.8], null, [1.3, 1.15, 1.15]);
+  put(tr, blob(), pa.mus, [0, 3.85, 0.4], [0.25, 0, 0], [1.0, 0.62, 1.05]);
+  for (let i = 0; i < 6; i++) { const z = 1.25 - i * 0.42, y = 2.0 + Math.abs(i - 1.5) * 0.02; horn(tr, pa.dark, [[-0.78, y + 0.45, z], [-0.45, y - 0.12, z + 0.04], [0, y - 0.3, z + 0.08]], 0.03, 0.055, 6, 5); horn(tr, pa.dark, [[0.78, y + 0.45, z], [0.45, y - 0.12, z + 0.04], [0, y - 0.3, z + 0.08]], 0.03, 0.055, 6, 5); }
+  seg(tr, pa.mus, [0, 3.5, 1.2], [0, 3.35, 2.15], 0.78, 0.5, 1.05);
   for (const sx of [-1, 1]) {
-    const leg = pivot(sx * 0.55, 2.05, 0);
-    leg.add(mesh(capsule('iThigh', 0.3, 0.75), mats.skin));
-    const shin = pivot(0, -0.95, 0.25);
-    shin.add(mesh(capsule('iShin', 0.2, 0.55), mats.muscle));
-    shin.rotation.x = 0.75;
-    const foot = pivot(0, -0.85, 0);
-    foot.add(mesh(capsule('iFoot', 0.15, 0.25), mats.skin));
-    foot.add(mesh(geo('iHoof', () => { const g = new T.CylinderGeometry(0.18, 0.24, 0.22, 10); g.translate(0, -0.5, 0); return g; }), mats.hoof));
-    foot.rotation.x = -0.95;
-    shin.add(foot);
-    leg.add(shin); leg.rotation.x = -0.35;
-    body.add(leg); legs.push(leg);
+    put(tr, blob(), pa.mus, [sx * 1.12, 3.4, 0.95], [0, 0, sx * 0.35], [0.72, 0.85, 0.75]);
+    put(tr, blob(), pa.mus, [sx * 0.62, 2.55, -1.55], [0.2, 0, 0], [0.5, 0.8, 0.72]);
+    // 體側的熔岩紋
+    horn(tr, mats.seam, [[sx * 0.98, 3.3, 0.1], [sx * 1.0, 2.95, -0.35], [sx * 0.9, 3.05, -0.9], [sx * 0.8, 2.75, -1.4]], 0.045, 0.012, 12, 4);
+    horn(tr, mats.seam, [[sx * 1.0, 2.95, -0.35], [sx * 0.95, 2.6, -0.2], [sx * 0.85, 2.45, 0.15]], 0.035, 0.01, 8, 4);
+    horn(tr, mats.seam, [[sx * 0.62, 4.25, 0.75], [sx * 1.15, 3.95, 0.7], [sx * 1.62, 3.55, 1.0]], 0.04, 0.012, 8, 4);
   }
-  // 腰與下擺
-  const hips = mesh(ball('iHips', 0.72, 16, 12), mats.dark, 0, 2.1, 0); hips.scale.set(1.2, 0.55, 0.9); body.add(hips);
-  body.add(mesh(geo('iBelt', () => { const g = new T.TorusGeometry(0.78, 0.09, 8, 24); g.rotateX(PI / 2); return g; }), mats.gold, 0, 2.3, 0));
-  const flap = mesh(geo('iFlap', () => { const g = new T.BoxGeometry(0.6, 0.8, 0.06); g.translate(0, -0.4, 0); return g; }), mats.dark, 0, 2.25, 0.72); flap.rotation.x = 0.12; body.add(flap);
-  // 軀幹（肌肉塊）
-  const torso = mesh(ball('iTorso', 1, 20, 16), mats.skin, 0, 3.25, 0); torso.scale.set(1.15, 1.15, 0.85); body.add(torso);
-  for (const [x, y, z, sx, sy, sz] of [[0, 2.72, 0.45, 0.55, 0.42, 0.35], [-0.42, 3.62, 0.5, 0.5, 0.36, 0.32], [0.42, 3.62, 0.5, 0.5, 0.36, 0.32], [0, 3.9, -0.45, 1.0, 0.7, 0.6]]) {
-    const m = mesh(ball('iMus', 1, 14, 10), mats.muscle, x, y, z); m.scale.set(sx, sy, sz); body.add(m);
+  // 背脊的尖刺（中間一排大、兩側各一排小）
+  for (let i = 0; i < 9; i++) {
+    const k = i / 8, z = 1.35 - k * 3.6, y = 4.3 + Math.sin(k * 2.2) * 0.12 - k * 1.15, h = 0.95 - k * 0.45;
+    horn(tr, pa.spike, [[0, y - 0.1, z], [0, y + h * 0.6, z - h * 0.35], [0, y + h * 0.85, z - h * 1.05]], 0.17 - k * 0.05, 0.012, 7, 5);
+    if (i % 2 === 0) for (const sx of [-1, 1]) horn(tr, pa.spike, [[sx * 0.5, y - 0.22, z - 0.1], [sx * 0.72, y + h * 0.28, z - 0.3], [sx * 0.82, y + h * 0.42, z - h * 0.95]], 0.12 - k * 0.03, 0.01, 6, 5);
   }
-  // 熔岩紋
-  for (const [pts, key] of [[[[-0.6, 3.0, 0.7], [-0.2, 3.3, 0.85], [0.3, 3.1, 0.82]], 'iSeam1'], [[[0.2, 2.6, 0.75], [0.55, 2.9, 0.65], [0.8, 3.4, 0.45]], 'iSeam2']]) {
-    body.add(mesh(taper(key, pts, 0.035, 0.015, 10, 5), mats.seam));
+  // 頸後的火
+  for (let i = 0; i < 12; i++) { const a = -1.35 + i * (2.7 / 11); flameCone(tr, mats.flame, [Math.sin(a) * 0.72, 3.65 + Math.cos(a) * 0.62, 1.15 - (i % 2) * 0.3], [-0.85, 0, -a * 0.75], 0.24, 1.15 + (i % 3) * 0.2); }
+  mark(tr, 0, 4.8, 0.7); mark(tr, -0.7, 4.4, 0.6); mark(tr, 0.7, 4.4, 0.6);
+
+  // 頭：低伸在前，兩對角（一對往上、一對大彎捲到臉側）
+  const head = pivot(0, 3.3, 2.35);
+  put(head, blob(), pa.skin, [0, 0.02, 0], null, [0.5, 0.45, 0.58]);
+  put(head, blob(), pa.skin, [0, -0.1, 0.52], [0.18, 0, 0], [0.31, 0.24, 0.44]);
+  put(head, blob(), pa.dark, [0, -0.33, 0.4], [0.3, 0, 0], [0.29, 0.13, 0.46]);
+  put(head, octa(), pa.dark, [0, 0.24, 0.36], [0.2, 0, 0], [0.48, 0.11, 0.3]);
+  for (const sx of [-1, 1]) {
+    put(head, bead(), mats.eye, [sx * 0.24, 0.1, 0.43], [0, sx * 0.5, sx * 0.3], [0.1, 0.045, 0.05]);
+    for (let k = 0; k < 3; k++) put(head, cone(5), pa.bone, [sx * (0.24 - k * 0.05), -0.2, 0.55 + k * 0.13], [PI, 0, 0], [0.035, 0.17 - k * 0.02, 0.035]);
+    horn(head, pa.bone, [[sx * 0.24, -0.34, 0.6], [sx * 0.34, -0.2, 0.74], [sx * 0.33, 0.08, 0.8]], 0.055, 0.008, 6, 5);
+    horn(head, pa.horn, [[sx * 0.36, 0.2, -0.05], [sx * 0.95, 0.62, -0.4], [sx * 1.5, 0.4, -0.55], [sx * 1.62, -0.25, -0.2], [sx * 1.35, -0.7, 0.4], [sx * 1.05, -0.55, 0.95]], 0.25, 0.02, 20, 8);
+    horn(head, pa.horn, [[sx * 0.2, 0.36, 0], [sx * 0.38, 0.95, -0.3], [sx * 0.62, 1.55, -0.85], [sx * 0.6, 2.15, -1.05]], 0.17, 0.012, 14, 7);
   }
-  // 肩與尖刺
+  tr.add(head);
+  // 前肢：粗壯、兩段、大爪
   const arms = [];
   for (const sx of [-1, 1]) {
-    const sh = mesh(ball('iShoulder', 0.52, 14, 12), mats.muscle, sx * 1.12, 3.95, 0); body.add(sh);
-    for (let k = 0; k < 3; k++) {
-      const sp = mesh(geo('iSpike', () => { const g = new T.ConeGeometry(0.12, 0.6, 7); g.translate(0, 0.3, 0); return g; }), mats.horn, sx * (1.1 + k * 0.12), 4.3 - k * 0.1, -0.15 - k * 0.18);
-      sp.rotation.set(-0.6 - k * 0.2, 0, -sx * 0.5); body.add(sp);
-    }
-    const arm = pivot(sx * 1.2, 3.92, 0);
-    arm.add(mesh(capsule('iUpper', 0.3, 0.75), mats.skin));
-    const fore = pivot(0, -1.1, 0);
-    fore.add(mesh(capsule('iFore', 0.27, 0.65), mats.muscle));
-    fore.add(mesh(geo('iBracer', () => { const g = new T.CylinderGeometry(0.31, 0.3, 0.28, 12); g.translate(0, -0.62, 0); return g; }), mats.gold));
-    fore.add(mesh(ball('iFist', 0.36, 14, 10), mats.dark, 0, -1.2, 0.05));
-    for (let k = 0; k < 4; k++) {
-      const cl = mesh(geo('iClaw', () => { const g = new T.ConeGeometry(0.05, 0.3, 6); g.translate(0, -0.15, 0); return g; }), mats.horn, (k - 1.5) * 0.13, -1.45, 0.2);
-      cl.rotation.x = 0.5; fore.add(cl);
-    }
-    const fe = new T.Object3D(); fe.position.set(0, -1.2, 0.05); fore.add(fe); emit.push(fe);
-    fore.rotation.x = -0.35;
-    arm.add(fore);
-    arm.rotation.z = sx * 0.22;
-    body.add(arm); arms.push({ arm, fore, sx });
+    const arm = pivot(sx * 1.25, 3.3, 1.0);
+    seg(arm, pa.mus, [0, 0, 0], [sx * 0.3, -1.25, -0.12], 0.52, 0.36, 1.12);
+    const fore = pivot(sx * 0.3, -1.25, -0.12);
+    seg(fore, pa.skin, [0, 0, 0], [-sx * 0.05, -1.4, 0.32], 0.4, 0.3, 1.22);
+    horn(fore, pa.spike, [[0, 0.05, -0.25], [sx * 0.08, 0.2, -0.65], [sx * 0.1, 0.55, -0.95]], 0.17, 0.012, 7, 5);
+    horn(fore, mats.seam, [[sx * 0.4, -0.25, 0.12], [sx * 0.42, -0.65, 0.2], [sx * 0.3, -1.1, 0.42]], 0.035, 0.012, 7, 4);
+    put(fore, blob(), pa.dark, [-sx * 0.05, -1.72, 0.45], null, [0.42, 0.24, 0.5]);
+    for (let k = 0; k < 4; k++) horn(fore, pa.claw, [[-sx * 0.05 + (k - 1.5) * 0.2, -1.72, 0.75], [-sx * 0.05 + (k - 1.5) * 0.25, -1.7, 1.08], [-sx * 0.05 + (k - 1.5) * 0.27, -1.95, 1.3]], 0.085, 0.01, 6, 5);
+    mark(fore, 0, -1.6, 0.5);
+    arm.add(fore); tr.add(arm); arms.push({ arm, fore, sx });
   }
-  // 頭：口鼻、獠牙、發光眼、往後彎的大角
-  const head = pivot(0, 4.55, 0.3);
-  const skull = mesh(ball('iHead', 0.52, 16, 12), mats.skin); skull.scale.set(1, 0.95, 1.05); head.add(skull);
-  const snout = mesh(geo('iSnout', () => { const g = new T.CapsuleGeometry(0.24, 0.35, 4, 10); g.rotateX(PI / 2); return g; }), mats.skin, 0, -0.12, 0.48); head.add(snout);
-  head.add(mesh(geo('iJaw', () => new T.BoxGeometry(0.46, 0.13, 0.5)), mats.dark, 0, -0.34, 0.4));
-  head.add(mesh(geo('iBrow', () => new T.BoxGeometry(0.62, 0.1, 0.2)), mats.dark, 0, 0.2, 0.42));
+  // 尾巴＋尾焰
+  const tail = pivot(0, 2.7, -2.3); tr.add(tail);
+  horn(tail, pa.skin, [[0, 0, 0.2], [0, -0.25, -0.75], [0.1, -0.85, -1.55], [0.35, -0.95, -2.4]], 0.44, 0.07, 14, 8);
+  for (let i = 0; i < 4; i++) horn(tail, pa.spike, [[0.02 * i, 0.2 - i * 0.24, -0.25 - i * 0.42], [0.02 * i, 0.55 - i * 0.26, -0.6 - i * 0.42], [0.03 * i, 0.62 - i * 0.28, -0.95 - i * 0.4]], 0.11 - i * 0.015, 0.01, 6, 5);
+  for (let i = 0; i < 3; i++) flameCone(tail, mats.flame, [0.35, -0.95, -2.3], [-1.3 + i * 0.5, 0, (i - 1) * 0.5], 0.2, 0.9);
+  // 後腿（不跟著身體抬起）
+  const legs = [];
   for (const sx of [-1, 1]) {
-    const e = mesh(ball('iEye', 0.075, 8, 6), mats.eye, sx * 0.2, 0.1, 0.48); e.scale.set(1.3, 0.7, 0.6); head.add(e);
-    const tusk = mesh(geo('iTusk', () => { const g = new T.ConeGeometry(0.06, 0.32, 6); g.rotateX(PI); return g; }), mats.horn, sx * 0.2, -0.3, 0.7); tusk.rotation.z = sx * 0.3; head.add(tusk);
-    head.add(mesh(taper('iHorn' + sx, [[sx * 0.4, 0.25, -0.05], [sx * 0.85, 0.55, -0.35], [sx * 1.05, 0.7, -0.95], [sx * 0.9, 1.15, -1.45], [sx * 0.7, 1.5, -1.55]], 0.17, 0.02, 20, 10), mats.horn));
+    const leg = pivot(sx * 0.72, 2.4, -1.65);
+    seg(leg, pa.skin, [0, 0, 0], [sx * 0.28, -0.95, 0.42], 0.55, 0.33, 1.15);
+    seg(leg, pa.mus, [sx * 0.28, -0.95, 0.42], [sx * 0.3, -1.7, -0.25], 0.32, 0.19, 1.12);
+    seg(leg, pa.skin, [sx * 0.3, -1.7, -0.25], [sx * 0.3, -2.15, 0.1], 0.2, 0.17);
+    put(leg, blob(), pa.dark, [sx * 0.3, -2.22, 0.3], null, [0.3, 0.17, 0.4]);
+    for (let k = -1; k <= 1; k++) horn(leg, pa.claw, [[sx * 0.3 + k * 0.18, -2.2, 0.5], [sx * 0.3 + k * 0.22, -2.18, 0.78], [sx * 0.3 + k * 0.23, -2.38, 0.95]], 0.07, 0.01, 6, 5);
+    group.add(leg); legs.push(leg);
   }
-  body.add(head);
-  // 火焰鬃毛（頭後到背）
-  for (let i = 0; i < 13; i++) {
-    const a = -1.3 + i * (2.6 / 12);
-    const fl = mesh(geo('iMane', () => { const g = new T.ConeGeometry(0.22, 1.2, 7); g.translate(0, 0.6, 0); return g; }), mats.flame, Math.sin(a) * 0.7, 4.55 + Math.cos(a) * 0.25 - Math.abs(a) * 0.15, -0.2 - Math.cos(a) * 0.3);
-    fl.rotation.set(-0.75, 0, -a * 0.55);
-    body.add(fl); flames.push(fl);
-    if (i % 3 === 1) { const e = new T.Object3D(); e.position.set(Math.sin(a) * 0.75, 5.1, -0.7); body.add(e); emit.push(e); }
-  }
-  // 尾巴＋火焰尾端
-  const tail = new T.Group(); tail.position.set(0, 2.15, -0.6); body.add(tail);
-  tail.add(mesh(taper('iTail', [[0, 0, 0], [0, -0.3, -0.7], [0.1, -0.6, -1.5], [0.35, -0.5, -2.3]], 0.22, 0.05, 16, 8), mats.skin));
-  const tf = mesh(geo('iTailF', () => { const g = new T.ConeGeometry(0.22, 0.8, 7); g.translate(0, 0.4, 0); return g; }), mats.flame, 0.35, -0.5, -2.3);
-  tf.rotation.x = -1.2; tail.add(tf); flames.push(tf);
-
   if (ghost) group.scale.setScalar(0.85);
-  return { group, body, head, arms, legs, tail, flames, mats, emit, torso, kind: 'ifrit', flameCol };
+  return bake({ group, body, head, arms, legs, tail, mats, emit, ghost, kind: 'ifrit', flameCol }, 'ifrit' + variant, [group, body, head, tail, ...legs, ...arms.map((x) => x.arm), ...arms.map((x) => x.fore)],
+    { roughness: 0.58, emissive: blue ? 0x0a2a6a : 0x240a02, emissiveIntensity: ghost ? 1.1 : 0.5 });
 }
-function animateIfrit(m, t, castP, opacity) {
-  const casting = castP > 0;
-  const breathe = 1 + Math.sin(t * 2.2) * 0.02;
-  m.torso.scale.set(1.15 * breathe, 1.15 * breathe, 0.85 * breathe);
-  m.body.position.y = Math.sin(t * 1.1) * 0.04;
-  const raise = casting ? Math.min(1, castP * 2.5) : 0;
+function animateIfrit(m, p) {
+  const { t, raise, strike, walk, phase } = p;
+  // 讀條時前半身撐起，出招時往下砸
+  m.body.rotation.x = -raise * 0.42 + strike * 0.12 + Math.sin(t * 1.6) * 0.012;
+  m.body.position.y = IF_HIP[1] + Math.sin(t * 1.6) * 0.03 + Math.abs(Math.sin(phase)) * walk * 0.12;
   for (const { arm, fore, sx } of m.arms) {
-    arm.rotation.x = -raise * 2.3 + (1 - raise) * Math.sin(t * 1.4 + sx) * 0.05;
-    arm.rotation.z = sx * (0.22 + raise * 0.35);
-    fore.rotation.x = -0.35 - raise * 0.6;
+    const st = Math.sin(phase + (sx > 0 ? 0 : PI)) * walk;
+    arm.rotation.x = -raise * 0.75 + strike * 0.05 - st * 0.55;
+    fore.rotation.x = raise * 0.35 - Math.max(0, st) * 0.5;
   }
-  m.head.rotation.x = casting ? -0.35 * raise : Math.sin(t * 0.8) * 0.04;
-  m.tail.rotation.y = Math.sin(t * 1.3) * 0.25;
-  m.flames.forEach((f, i) => { f.scale.y = 0.85 + 0.25 * Math.sin(t * 9 + i * 1.7); });
-  m.mats.flame.emissiveIntensity = 2 + Math.sin(t * 9) * 0.5 + Math.sin(t * 13.7) * 0.3;
-  for (const k of Object.keys(m.mats)) {
-    const base = m.mats[k].userData.baseOpacity === undefined ? (m.mats[k].userData.baseOpacity = m.mats[k].opacity) : m.mats[k].userData.baseOpacity;
-    m.mats[k].transparent = m.mats[k].transparent || opacity < 1;
-    m.mats[k].opacity = base * opacity;
-  }
+  m.legs.forEach((l, i) => { l.rotation.x = -Math.sin(phase + (i ? PI : 0)) * walk * 0.55; });
+  m.head.rotation.x = raise * 0.15 + strike * 0.2 + (1 - raise) * Math.sin(t * 0.9) * 0.05;
+  m.head.rotation.y = (1 - raise) * Math.sin(t * 0.5) * 0.12;
+  m.tail.rotation.y = Math.sin(t * 1.3) * 0.25; m.tail.rotation.x = raise * 0.3;
+  m.mats.seam.emissiveIntensity = 2.0 + Math.sin(t * 2.6) * 0.5 + raise * 1.6 + strike;
 }
 
 // ------------------------------------------------------------------ 小怪與場上物件
 function spiny() {
-  const mats = { body: std(0x6fbf3a, { roughness: 0.5 }), spike: std(0xd9f08a, { roughness: 0.4 }), eye: glowMat(0xff4a2a, 2) };
+  const pa = { body: P(0x5fae34), spike: P(0x6fa03a, { tip: 0xf0ffc0 }) };
+  const mats = { eye: glowMat(0xff4a2a, 2) };
   const group = new T.Group(), float = new T.Group(); group.add(float);
-  float.add(mesh(ball('spBody', 0.6, 16, 12), mats.body, 0, 0, 0));
+  put(float, blob(), pa.body, null, null, [0.6, 0.6, 0.6]);
   for (let i = 0; i < 18; i++) {
     const a = i * 2.39996, y = 1 - (i + 0.5) / 18 * 2, r = Math.sqrt(1 - y * y);
     const dir = new T.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
-    const s = mesh(geo('spSpike', () => { const g = new T.ConeGeometry(0.09, 0.55, 6); g.translate(0, 0.27, 0); return g; }), mats.spike);
-    s.position.copy(dir.clone().multiplyScalar(0.5));
-    s.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
-    float.add(s);
+    put(float, cone(6), pa.spike, [dir.x * 0.5, dir.y * 0.5, dir.z * 0.5], null, [0.1, 0.55, 0.1]).quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
   }
-  for (const sx of [-1, 1]) float.add(mesh(ball('spEye', 0.08, 8, 6), mats.eye, sx * 0.2, 0.15, 0.52));
-  return { group, float, mats, kind: 'spiny' };
+  for (const sx of [-1, 1]) put(float, bead(), mats.eye, [sx * 0.2, 0.15, 0.52], null, [0.09, 0.09, 0.09]);
+  return bake({ group, float, mats, kind: 'spiny' }, 'spiny', [float]);
 }
 function plume(color, glow) {
   const mats = { f: std(color || 0xf3eefe, { roughness: 0.4, emissive: glow || 0x6a4aa0, emissiveIntensity: 0.35, transparent: true }) };
@@ -516,15 +619,15 @@ function plume(color, glow) {
   float.add(f, quill);
   return { group, float, mats, kind: 'plume' };
 }
+/** 火獄之楔：岩座上的黑紅晶柱，中間透出發光的核心。 */
 function nail() {
-  const mats = { rock: std(0x5a2416, { roughness: 0.6, emissive: 0x2a0802, emissiveIntensity: 0.5 }), core: glowMat(0xff7a2a, 2.2, { transparent: true, opacity: 0.85 }), base: std(0x2a1a14, { roughness: 0.9 }) };
-  const group = new T.Group();
-  const cr = mesh(geo('nCr', () => new T.OctahedronGeometry(0.85)), mats.rock, 0, 1.9, 0); cr.scale.set(0.85, 2.0, 0.85);
-  const core = mesh(geo('nCore', () => new T.OctahedronGeometry(0.5)), mats.core, 0, 1.9, 0); core.scale.set(0.9, 2.2, 0.9);
-  const base = mesh(geo('nBase', () => new T.CylinderGeometry(1.0, 1.3, 0.4, 8)), mats.base, 0, 0.2, 0);
-  const crystal = new T.Group(); crystal.add(cr, core);
-  group.add(base, crystal);
-  return { group, crystal, mats, kind: 'nail' };
+  const pa = { rock: P(0x6a2c1a, { flat: true }), base: P(0x33211a, { flat: true }) };
+  const mats = { core: glowMat(0xff7a2a, 2.2) };
+  const group = new T.Group(), crystal = new T.Group(); group.add(crystal);
+  for (let i = 0; i < 4; i++) { const a = i / 4 * PI * 2 + 0.4; put(crystal, octa(), pa.rock, [Math.cos(a) * 0.5, 1.85 + (i % 2) * 0.25, Math.sin(a) * 0.5], [Math.sin(a) * 0.14, a, -Math.cos(a) * 0.14], [0.34, 1.7 - (i % 2) * 0.3, 0.34]); }
+  put(crystal, octa(), mats.core, [0, 2.0, 0], null, [0.42, 1.75, 0.42]);
+  put(group, crag(1.2, 1, 0.12, 5), pa.base, [0, 0.15, 0], null, [1, 0.32, 1]);
+  return bake({ group, crystal, mats, kind: 'nail' }, 'nail', [group, crystal], { roughness: 0.6, emissive: 0x2a0802, emissiveIntensity: 0.5 });
 }
 function shard() {
   const mats = { c: glowMat(0xffd34d, 1.4, { metalness: 0.4 }) };
@@ -533,197 +636,253 @@ function shard() {
   return { group, float, mats, kind: 'shard' };
 }
 
-// ------------------------------------------------------------------ 泰坦（岩石巨人）與場上物件
-const rock = (key, r, detail) => geo(key, () => new T.IcosahedronGeometry(r, detail || 0));
-const dodeca = (key, r) => geo(key, () => new T.DodecahedronGeometry(r, 0));
-const spikeGeo = (key, r, h) => geo(key, () => { const g = new T.ConeGeometry(r, h, 6); g.translate(0, h / 2, 0); return g; });
+// ------------------------------------------------------------------ 泰坦：前傾的岩石巨人，淺色鬃毛與根鬚狀的鬍子
 function titan() {
-  const R = (c, o) => std(c, Object.assign({ roughness: 0.95, flatShading: true }, o || {}));
-  const mats = {
-    rock: R(0x5a4232), dark: R(0x3a2a20), light: R(0x7a5a42), gold: R(0xe6c6a4, { roughness: 0.8 }),
-    crack: glowMat(0xffa030, 1.6), eye: glowMat(0xffe27a, 3.2),
-  };
+  const F = { flat: true };
+  const pa = { rock: P(0x6a4a36, F), dark: P(0x3e2c22, F), light: P(0x8a6446, F), mane: P(0xa87c5c, { tip: 0xffe4c8 }), root: P(0x5a3e2e, { tip: 0xd8b090 }), spike: P(0x4a3428, { flat: true, tip: 0xc09468 }) };
+  const mats = { crack: glowMat(0xffa030, 1.6), eye: glowMat(0xffe27a, 3.2) };
   const group = new T.Group(), body = new T.Group(); group.add(body);
   // 粗短的腿＋大石塊腳
   const legs = [];
   for (const sx of [-1, 1]) {
-    const leg = pivot(sx * 0.95, 2.3, 0);
-    leg.add(mesh(capsule('tThigh', 0.72, 0.3), mats.dark));
-    const shin = pivot(0, -1.2, 0.05);
-    shin.add(mesh(capsule('tShin', 0.62, 0.1), mats.rock));
-    const foot = mesh(dodeca('tFoot', 0.75), mats.dark, 0, -0.85, 0.25); foot.scale.set(1.2, 0.5, 1.5);
-    shin.add(foot);
-    leg.add(shin); body.add(leg); legs.push(leg);
+    const leg = pivot(sx * 1.05, 2.5, -0.1);
+    put(leg, crag(1, 1, 0.1, 1), pa.dark, [sx * 0.1, -0.5, 0.1], null, [0.85, 1.05, 0.9]);
+    put(leg, crag(1, 1, 0.1, 2), pa.rock, [sx * 0.15, -1.45, 0], null, [0.78, 0.85, 0.82]);
+    put(leg, crag(1, 1, 0.12, 3), pa.dark, [sx * 0.18, -2.15, 0.3], null, [0.98, 0.42, 1.2]);
+    for (let k = -1; k <= 1; k++) put(leg, crag(1, 0, 0.1, 4), pa.light, [sx * 0.18 + k * 0.52, -2.25, 1.3], null, [0.28, 0.22, 0.34]);
+    body.add(leg); legs.push(leg);
   }
-  // 腰、金色腰帶
-  const pelvis = mesh(dodeca('tPelvis', 1.2), mats.dark, 0, 2.6, 0); pelvis.scale.set(1.45, 0.75, 1.0); body.add(pelvis);
-  body.add(mesh(geo('tBelt', () => { const g = new T.TorusGeometry(1.45, 0.14, 6, 18); g.rotateX(PI / 2); return g; }), mats.gold, 0, 3.0, 0));
-  // 軀幹：大塊多面岩＋胸甲＋背後岩塊與晶刺
-  const torso = mesh(rock('tTorso', 1.9, 1), mats.rock, 0, 4.4, 0); torso.scale.set(1.35, 1.15, 0.95); body.add(torso);
-  for (const [x, y, z, sx, sy, sz, m] of [[-0.8, 4.8, 1.2, 1.1, 0.8, 0.5, 'light'], [0.8, 4.8, 1.2, 1.1, 0.8, 0.5, 'light'], [0, 3.6, 1.25, 1.2, 0.8, 0.5, 'dark']]) {
-    const p = mesh(dodeca('tPlate', 0.8), mats[m], x, y, z); p.scale.set(sx, sy, sz); body.add(p);
+  put(body, crag(1, 1, 0.1, 6), pa.dark, [0, 2.75, 0], null, [1.6, 0.85, 1.15]);
+  // 上半身：樞軸在腰，往前傾
+  const upper = pivot(0, 2.9, 0); body.add(upper);
+  put(upper, crag(1, 2, 0.07, 7), pa.rock, [0, 1.35, 0.1], null, [2.15, 1.75, 1.6]);
+  put(upper, crag(1, 1, 0.09, 8), pa.rock, [0, 2.5, -0.35], null, [2.35, 1.35, 1.5]);
+  for (const sx of [-1, 1]) {
+    put(upper, crag(1, 1, 0.08, 9), pa.light, [sx * 0.85, 1.95, 1.25], [0.2, sx * 0.25, 0], [0.98, 0.72, 0.5]);
+    for (let k = 0; k < 3; k++) put(upper, crag(1, 1, 0.08, 10 + k), k % 2 ? pa.rock : pa.dark, [sx * 0.52, 1.1 - k * 0.42, 1.52 - k * 0.12], [0, sx * 0.2, 0], [0.56, 0.24, 0.32]);
+    // 肩上的岩刺
+    for (let k = 0; k < 3; k++) put(upper, cone(5), pa.spike, [sx * (1.5 + k * 0.5), 3.3 - k * 0.28, -0.5 - k * 0.12], [-0.5, 0, -sx * (0.25 + k * 0.28)], [0.32 - k * 0.04, 1.35 - k * 0.2, 0.32 - k * 0.04]);
   }
-  body.add(mesh(rock('tBack', 1.35, 0), mats.rock, 0, 5.0, -1.15));
-  for (let k = 0; k < 3; k++) {
-    const sp = mesh(spikeGeo('tBackSp', 0.32, 1.6), mats.light, (k - 1) * 0.75, 5.7 - Math.abs(k - 1) * 0.25, -1.6);
-    sp.rotation.set(-0.85, 0, (k - 1) * -0.35); body.add(sp);
-  }
+  for (let k = 0; k < 4; k++) put(upper, cone(5), pa.spike, [(k % 2 ? 0.45 : -0.45), 2.9 - k * 0.55, -1.45 - (k === 1 || k === 2 ? 0.2 : 0)], [-1.0 - k * 0.12, 0, 0], [0.36, 1.2, 0.36]);
   // 發光的裂紋
-  for (const [pts, key] of [
-    [[[-1.25, 4.0, 1.45], [-0.55, 4.35, 1.66], [0.2, 4.05, 1.68], [0.95, 4.45, 1.45]], 'tCr1'],
-    [[[0.1, 5.3, 1.4], [0.25, 4.7, 1.62], [-0.05, 4.1, 1.7], [0.15, 3.4, 1.55]], 'tCr2'],
-    [[[-1.6, 5.0, 0.9], [-1.9, 4.4, 0.7], [-1.7, 3.8, 0.8]], 'tCr3'],
-  ]) body.add(mesh(taper(key, pts, 0.07, 0.03, 12, 5), mats.crack));
-  // 肩膀巨石＋岩刺、手臂、大拳頭
+  for (const pts of [
+    [[-1.35, 1.35, 1.36], [-0.6, 1.5, 1.72], [0.1, 1.42, 1.78], [0.9, 1.6, 1.62]],
+    [[0.1, 2.5, 1.3], [0.05, 1.95, 1.72], [-0.05, 1.42, 1.8], [0.08, 0.6, 1.68]],
+    [[-1.75, 2.3, 1.0], [-2.05, 1.7, 0.75], [-1.85, 1.0, 0.85]], [[1.75, 2.3, 1.0], [2.05, 1.7, 0.75], [1.85, 1.0, 0.85]],
+    [[-1.0, 2.6, -1.55], [-0.5, 1.9, -1.62], [0.2, 1.5, -1.6], [0.6, 0.7, -1.45]],
+  ]) horn(upper, mats.crack, pts, 0.075, 0.03, 10, 4);
+  // 手臂：巨石肩、上臂、前臂、大拳頭
   const arms = [];
   for (const sx of [-1, 1]) {
-    const sh = mesh(dodeca('tShoulder', 1.15), mats.rock, sx * 2.1, 5.55, 0); sh.scale.set(1.1, 0.9, 1.0); body.add(sh);
-    for (let k = 0; k < 2; k++) {
-      const sp = mesh(spikeGeo('tShSp', 0.28, 1.1), mats.light, sx * (2.0 + k * 0.5), 6.2 - k * 0.15, -0.2 - k * 0.3);
-      sp.rotation.set(-0.3, 0, -sx * (0.35 + k * 0.3)); body.add(sp);
-    }
-    const arm = pivot(sx * 2.25, 5.25, 0);
-    arm.add(mesh(capsule('tUpper', 0.6, 0.8), mats.rock));
-    const fore = pivot(0, -1.75, 0);
-    fore.add(mesh(capsule('tFore', 0.66, 0.6), mats.dark));
-    fore.add(mesh(geo('tBracer', () => { const g = new T.CylinderGeometry(0.72, 0.72, 0.3, 10); g.translate(0, -0.55, 0); return g; }), mats.gold));
-    const fist = mesh(dodeca('tFist', 0.95), mats.light, 0, -2.15, 0.1); fist.scale.set(1, 1.1, 1); fore.add(fist);
-    fore.rotation.x = -0.3;
-    arm.add(fore); arm.rotation.z = sx * 0.28;
-    body.add(arm); arms.push({ arm, fore, sx });
+    const arm = pivot(sx * 2.2, 2.45, 0.05);
+    put(arm, crag(1, 1, 0.1, 14), pa.rock, [sx * 0.1, 0.1, 0], null, [1.12, 1.0, 1.08]);
+    put(arm, crag(1, 1, 0.1, 15), pa.dark, [sx * 0.2, -1.05, 0], null, [0.72, 0.95, 0.75]);
+    const fore = pivot(sx * 0.22, -1.8, 0);
+    put(fore, crag(1, 1, 0.1, 16), pa.rock, [0, -0.7, 0.1], null, [0.85, 1.1, 0.88]);
+    put(fore, crag(1, 1, 0.1, 17), pa.light, [0, -1.95, 0.25], null, [0.92, 0.72, 0.95]);
+    for (let k = 0; k < 3; k++) put(fore, crag(1, 0, 0.1, 18), pa.dark, [(k - 1) * 0.55, -2.25, 0.95], null, [0.3, 0.32, 0.3]);
+    put(fore, cone(5), pa.spike, [sx * 0.55, -0.3, -0.3], [-0.7, 0, -sx * 0.8], [0.26, 1.0, 0.26]);
+    horn(fore, mats.crack, [[sx * 0.55, -0.2, 0.75], [sx * 0.3, -0.75, 0.98], [sx * 0.5, -1.3, 0.85]], 0.055, 0.025, 7, 4);
+    fore.rotation.x = -0.3; arm.add(fore); arm.rotation.z = sx * 0.2;
+    upper.add(arm); arms.push({ arm, fore, sx });
   }
-  // 頭：嵌在肩膀之間，發光眼睛、金色頭冠
-  const head = pivot(0, 6.15, 0.55);
-  const skull = mesh(rock('tHead', 0.62, 1), mats.rock); skull.scale.set(1, 0.9, 1.05); head.add(skull);
-  head.add(mesh(geo('tJaw', () => new T.BoxGeometry(0.75, 0.3, 0.55)), mats.dark, 0, -0.42, 0.25));
-  head.add(mesh(geo('tBrow', () => new T.BoxGeometry(0.95, 0.16, 0.3)), mats.dark, 0, 0.2, 0.45));
+  // 頭：低埋在肩膀前方；鬃毛往後上方豎起、鬍鬚像樹根
+  const head = pivot(0, 3.15, 1.2);
+  put(head, crag(1, 1, 0.08, 20), pa.rock, [0, 0, 0], null, [0.66, 0.62, 0.66]);
+  put(head, crag(1, 1, 0.08, 21), pa.dark, [0, -0.42, 0.22], null, [0.52, 0.3, 0.46]);
+  put(head, octa(), pa.dark, [0, 0.2, 0.52], [0.25, 0, 0], [0.62, 0.14, 0.26]);
+  put(head, octa(), pa.light, [0, -0.08, 0.66], null, [0.13, 0.22, 0.14]);
   for (const sx of [-1, 1]) {
-    const e = mesh(ball('tEye', 0.09, 8, 6), mats.eye, sx * 0.24, 0.04, 0.55); e.scale.set(1.5, 0.7, 0.6); head.add(e);
-    head.add(mesh(taper('tCrown' + sx, [[sx * 0.4, 0.3, 0.15], [sx * 0.85, 0.85, -0.2], [sx * 0.85, 1.45, -0.7], [sx * 0.6, 1.8, -1.1]], 0.16, 0.03, 16, 6), mats.gold));
+    put(head, bead(), mats.eye, [sx * 0.25, 0.05, 0.6], [0, 0, sx * 0.25], [0.13, 0.06, 0.06]);
+    horn(head, pa.root, [[sx * 0.42, 0.25, 0.2], [sx * 0.85, 0.5, 0.05], [sx * 1.25, 0.42, -0.1], [sx * 1.6, 0.75, -0.2]], 0.13, 0.02, 10, 5);
+    horn(head, pa.root, [[sx * 0.85, 0.5, 0.05], [sx * 1.0, 0.85, 0], [sx * 1.3, 1.1, -0.15]], 0.09, 0.015, 8, 5);
   }
-  head.add(mesh(taper('tCrest', [[0, 0.45, 0.35], [0, 1.15, 0.1], [0, 1.65, -0.5], [0, 1.85, -1.0]], 0.15, 0.03, 16, 6), mats.gold));
-  body.add(head);
-  return { group, body, head, arms, legs, torso, mats, kind: 'titan' };
+  for (let i = 0; i < 13; i++) {
+    const k = (i - 6) / 6, h = 1.55 - Math.abs(k) * 0.55 + (i % 2) * 0.2;
+    horn(head, pa.mane, [[k * 0.45, 0.42 - Math.abs(k) * 0.12, 0.25 - (i % 3) * 0.12], [k * 0.75, 0.42 + h * 0.6, -0.1], [k * 1.05, 0.42 + h * 0.85, -0.85], [k * 1.2, 0.2 + h * 0.6, -1.75 - (i % 2) * 0.35]], 0.19, 0.02, 10, 5);
+  }
+  for (let i = 0; i < 7; i++) { const k = (i - 3) / 3; horn(head, pa.root, [[k * 0.36, -0.55, 0.45 - Math.abs(k) * 0.12], [k * 0.5, -0.9, 0.62], [k * 0.62 + (i % 2) * 0.08, -1.3 - (1 - Math.abs(k)) * 0.3, 0.55]], 0.09, 0.015, 7, 5); }
+  upper.add(head);
+  return bake({ group, body, upper, head, arms, legs, mats, kind: 'titan' }, 'titan', [body, upper, head, ...legs, ...arms.map((x) => x.arm), ...arms.map((x) => x.fore)], { roughness: 0.95, metalness: 0 });
 }
-/** stomp：0～1，怒震時的跺地動作。 */
-function animateTitan(m, t, castP, opacity, stomp) {
-  const casting = castP > 0;
-  const breathe = 1 + Math.sin(t * 1.6) * 0.015;
-  m.torso.scale.set(1.35 * breathe, 1.15 * breathe, 0.95 * breathe);
-  const st = stomp > 0 ? Math.sin(stomp * PI) : 0;
-  m.body.position.y = Math.sin(t * 0.9) * 0.03 - st * 0.35;
-  m.legs[0].rotation.x = -st * 0.55; m.legs[1].rotation.x = 0;
-  const raise = casting ? Math.min(1, castP * 2.5) : 0;
+function animateTitan(m, p) {
+  const { t, raise, strike, walk, phase } = p, st = Math.sin(p.stomp * PI);
+  m.body.position.y = Math.sin(t * 0.9) * 0.03 - st * 0.2 + Math.abs(Math.sin(phase)) * walk * 0.15;
+  m.upper.rotation.x = 0.14 - raise * 0.24 + strike * 0.3 + st * 0.12;
+  m.upper.scale.setScalar(1 + Math.sin(t * 1.6) * 0.008);
+  m.legs[0].rotation.x = -st * 0.55 - Math.sin(phase) * walk * 0.45; m.legs[1].rotation.x = Math.sin(phase) * walk * 0.45;
   for (const { arm, fore, sx } of m.arms) {
-    arm.rotation.x = -raise * 2.2 + st * 0.5 + (1 - raise) * Math.sin(t * 1.1 + sx) * 0.04;
-    arm.rotation.z = sx * (0.28 + raise * 0.3);
-    fore.rotation.x = -0.3 - raise * 0.5;
+    arm.rotation.x = -raise * 2.1 - strike * 0.9 + st * 0.4 + (1 - raise) * Math.sin(t * 1.1 + sx) * 0.04 + sx * Math.sin(phase) * walk * 0.35;
+    arm.rotation.z = sx * (0.2 + raise * 0.3);
+    fore.rotation.x = -0.35 - raise * 0.5 + strike * 0.3;
   }
-  m.head.rotation.x = casting ? -0.25 * raise : Math.sin(t * 0.7) * 0.03;
-  m.mats.crack.emissiveIntensity = 1.4 + Math.sin(t * 3.1) * 0.3 + raise * 0.8;
-  for (const k of Object.keys(m.mats)) { m.mats[k].transparent = opacity < 1; m.mats[k].opacity = opacity; }
+  m.head.rotation.x = -0.14 - raise * 0.15 + strike * 0.2 + (1 - raise) * Math.sin(t * 0.7) * 0.03;
+  m.mats.crack.emissiveIntensity = 1.5 + Math.sin(t * 3.1) * 0.35 + raise * 1.2 + strike;
 }
 /** 爆破岩石：岩球＋發光的裂口（讀條爆炸時越來越亮）。 */
 function bomb() {
-  const mats = { rock: std(0x6a4a30, { roughness: 0.95, flatShading: true }), vent: glowMat(0xff7a2a, 1.5) };
+  const pa = { rock: P(0x6a4a30, { flat: true }) }, mats = { vent: glowMat(0xff7a2a, 1.5) };
   const group = new T.Group(), float = new T.Group(); group.add(float);
-  float.add(mesh(rock('bRock', 0.95, 1), mats.rock, 0, 0.95, 0));
+  put(float, crag(0.95, 1, 0.08, 30), pa.rock, [0, 0.95, 0]);
   for (let i = 0; i < 7; i++) {
     const a = i * 2.39996, y = 1 - (i + 0.5) / 7 * 1.6, r = Math.sqrt(Math.max(0, 1 - y * y));
-    const v = mesh(ball('bVent', 0.2, 8, 6), mats.vent, Math.cos(a) * r * 0.86, 0.95 + y * 0.86, Math.sin(a) * r * 0.86);
-    v.scale.set(1, 0.45, 1); v.lookAt(0, 0.95, 0); float.add(v);
+    put(float, bead(), mats.vent, [Math.cos(a) * r * 0.86, 0.95 + y * 0.86, Math.sin(a) * r * 0.86], null, [0.2, 0.09, 0.2]).lookAt(0, 0.95, 0);
   }
-  return { group, float, mats, kind: 'bomb' };
+  return bake({ group, float, mats, kind: 'bomb' }, 'bomb', [float], { roughness: 0.95 });
 }
 /** 花崗石牢：一圈往內傾的石柱＋頂蓋，被關的人在裡面看得到。 */
 function gaol() {
-  const mats = { rock: std(0x7a6048, { roughness: 0.95, flatShading: true }), dark: std(0x4a3a2a, { roughness: 0.95, flatShading: true }), glow: glowMat(0xffc070, 1.2, { transparent: true, opacity: 0.35 }) };
+  const pa = { rock: P(0x7a6048, { flat: true }), dark: P(0x4a3a2a, { flat: true }) };
+  const mats = { glow: glowMat(0xffc070, 1.2, { transparent: true, opacity: 0.35 }) };
   const group = new T.Group();
   for (let i = 0; i < 7; i++) {
     const a = i / 7 * PI * 2;
-    const p = mesh(geo('gPillar', () => { const g = new T.BoxGeometry(0.42, 2.6, 0.42); g.translate(0, 1.3, 0); return g; }), i % 2 ? mats.rock : mats.dark, Math.cos(a) * 1.0, 0, Math.sin(a) * 1.0);
-    p.rotation.set(Math.sin(a) * 0.18, -a, -Math.cos(a) * 0.18); group.add(p);
+    put(group, geo('gPillar', () => { const g = new T.BoxGeometry(0.42, 2.6, 0.42); g.translate(0, 1.3, 0); return g; }), i % 2 ? pa.rock : pa.dark, [Math.cos(a), 0, Math.sin(a)], [-Math.sin(a) * 0.14, -a, Math.cos(a) * 0.14]);
   }
-  const cap = mesh(dodeca('gCap', 0.9), mats.rock, 0, 2.75, 0); cap.scale.set(1.25, 0.45, 1.25); group.add(cap);
-  group.add(mesh(geo('gBase', () => { const g = new T.TorusGeometry(1.05, 0.22, 6, 14); g.rotateX(PI / 2); return g; }), mats.dark, 0, 0.12, 0));
-  const glow = mesh(geo('gGlow', () => new T.CylinderGeometry(0.95, 0.95, 2.4, 14, 1, true)), mats.glow, 0, 1.2, 0); glow.castShadow = false; group.add(glow);
-  return { group, mats, kind: 'gaol' };
+  put(group, crag(0.9, 1, 0.08, 31), pa.rock, [0, 2.75, 0], null, [1.25, 0.45, 1.25]);
+  put(group, geo('gBase', () => { const g = new T.TorusGeometry(1.05, 0.22, 6, 14); g.rotateX(PI / 2); return g; }), pa.dark, [0, 0.12, 0]);
+  put(group, geo('gGlow', () => new T.CylinderGeometry(0.95, 0.95, 2.4, 14, 1, true)), mats.glow, [0, 1.2, 0]);
+  return bake({ group, mats, kind: 'gaol' }, 'gaol', [group], { roughness: 0.95 });
 }
 
 // ------------------------------------------------------------------ P4
-/** 究極神兵：深灰藍的機械巨人，胸口與背翼有紫色發光核心。 */
+/** 究極神兵：黑鋼半人馬。四足獸身、前方立起人形上半身，紅色翼膜與胸腹，粗尾。 */
 function ultima() {
-  const M = (c, o) => std(c, Object.assign({ roughness: 0.42, metalness: 0.2, flatShading: true }, o || {}));
-  const mats = { armor: M(0x6a7282), dark: M(0x363b47), trim: M(0xa02a30), core: glowMat(0x7ad8ff, 1.5), eye: glowMat(0xff4030, 3.0), wing: glowMat(0xb02a34, 0.6, { transparent: true, opacity: 0.8, side: T.DoubleSide }) };
+  const F = { flat: true };
+  const pa = { steel: P(0x4a505e, F), dark: P(0x282b34, F), edge: P(0x7d879a, F), red: P(0xa82430, F), wing: P(0x8c1c28), bone: P(0x3a3e4a, { tip: 0xaab4c6 }), claw: P(0x3a3e4a, { tip: 0xe2e8f2 }), sinew: P(0x3a2228, { tip: 0xc03040 }) };
+  const mats = { core: glowMat(0x7ad8ff, 1.5), eye: glowMat(0xff3020, 3.4), vein: glowMat(0xff4a3a, 1.2) };
   const group = new T.Group(), body = new T.Group(); group.add(body);
+  // 獸身
+  put(body, blob(), pa.dark, [0, 3.0, -0.7], null, [1.0, 0.85, 1.9]);
+  put(body, blob(), pa.steel, [0, 3.1, 0.75], null, [1.12, 0.98, 0.95]);
+  put(body, blob(), pa.steel, [0, 3.0, -2.1], null, [1.0, 0.92, 0.85]);
+  put(body, blob(), pa.red, [0, 2.62, 0.55], [-0.5, 0, 0], [0.7, 0.55, 1.1]);
+  for (let i = 0; i < 6; i++) put(body, octa(), i % 2 ? pa.edge : pa.steel, [0, 3.82 - Math.abs(i - 1) * 0.04, -0.1 - i * 0.5], [-0.55, 0, 0], [0.42 - i * 0.03, 0.17, 0.5]);
+  for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) horn(body, pa.bone, [[sx * 0.55, 3.55, -0.05 - i * 0.42], [sx * 1.08, 3.1, -0.15 - i * 0.42], [sx * 0.85, 2.4, -0.05 - i * 0.42]], 0.09, 0.03, 8, 5);
+  // 四條腿：大腿裝甲、反折的小腿、三爪
   const legs = [];
-  for (const sx of [-1, 1]) {
-    const leg = pivot(sx * 1.0, 3.0, 0);
-    leg.add(mesh(limb('uThigh', 0.55, 0.45, 1.6, 8), mats.dark));
-    const shin = pivot(0, -1.6, 0.1);
-    shin.add(mesh(limb('uShin', 0.5, 0.35, 1.3, 8), mats.armor));
-    const foot = mesh(geo('uFoot', () => new T.BoxGeometry(0.9, 0.35, 1.5)), mats.dark, 0, -1.35, 0.25); shin.add(foot);
-    leg.add(shin); body.add(leg); legs.push(leg);
+  for (const [sx, front] of [[-1, true], [1, true], [-1, false], [1, false]]) {
+    const leg = front ? pivot(sx * 0.95, 3.05, 0.95) : pivot(sx * 0.85, 2.95, -2.05);
+    const kn = front ? [sx * 0.55, -1.15, 0.45] : [sx * 0.5, -1.05, 0.35], an = front ? [sx * 0.6, -2.35, 0.1] : [sx * 0.55, -2.15, -0.45], ft = -leg.position.y + 0.22;
+    seg(leg, pa.steel, [0, 0, 0], kn, 0.58, 0.36, 1.15, 8);
+    put(leg, octa(), pa.edge, [sx * 0.42, -0.4, 0.25], [0.25, 0, sx * 0.4], [0.36, 0.78, 0.5]);
+    put(leg, octa(), pa.red, [kn[0], kn[1] + 0.05, kn[2] + 0.16], null, [0.3, 0.42, 0.3]);
+    seg(leg, pa.dark, kn, an, 0.36, 0.22, 1.2, 8);
+    horn(leg, pa.bone, [[kn[0], kn[1], kn[2] - 0.2], [kn[0], kn[1] + 0.25, kn[2] - 0.55], [kn[0] + sx * 0.05, kn[1] + 0.7, kn[2] - 0.8]], 0.13, 0.012, 6, 5);
+    put(leg, blob(), pa.steel, [an[0], ft, an[2] + 0.3], null, [0.4, 0.24, 0.52]);
+    seg(leg, pa.dark, an, [an[0], ft + 0.1, an[2] + 0.2], 0.22, 0.2, 1, 8);
+    for (let k = -1; k <= 1; k++) horn(leg, pa.claw, [[an[0] + k * 0.24, ft + 0.02, an[2] + 0.6], [an[0] + k * 0.32, ft + 0.05, an[2] + 0.95], [an[0] + k * 0.35, ft - 0.2, an[2] + 1.2]], 0.1, 0.012, 6, 5);
+    body.add(leg); legs.push(leg);
   }
-  body.add(mesh(geo('uPelvis', () => new T.BoxGeometry(2.3, 0.8, 1.3)), mats.dark, 0, 3.2, 0));
-  const torso = mesh(geo('uTorso', () => { const g = new T.CylinderGeometry(1.55, 1.0, 2.4, 6); g.translate(0, 1.2, 0); return g; }), mats.armor, 0, 3.5, 0); body.add(torso);
-  body.add(mesh(geo('uChest', () => new T.BoxGeometry(2.0, 1.2, 0.5)), mats.trim, 0, 5.0, 0.95));
-  const core = mesh(ball('uCore', 0.38, 16, 12), mats.core, 0, 4.7, 1.2); body.add(core);
-  // 肩甲、手臂（前臂是砲管）
+  // 尾
+  const tail = pivot(0, 3.1, -2.7); body.add(tail);
+  horn(tail, pa.sinew, [[0, 0, 0.2], [0, 0.15, -0.9], [0.2, -0.45, -1.8], [0.65, -1.1, -2.5], [1.2, -1.1, -3.1]], 0.46, 0.04, 16, 7);
+  for (let i = 0; i < 5; i++) put(tail, octa(), pa.steel, [0.02 + i * i * 0.022, 0.32 - i * i * 0.055, -0.25 - i * 0.44], [-0.2 - i * 0.12, 0, 0], [0.3 - i * 0.04, 0.16, 0.42 - i * 0.03]);
+
+  // 人形上半身
+  const upper = pivot(0, 3.5, 0.75); body.add(upper);
+  seg(upper, pa.red, [0, 0.9, 0.08], [0, -0.3, 0.1], 0.66, 0.78, 1, 10);
+  for (let i = 0; i < 4; i++) put(upper, octa(), pa.dark, [0, 0.05 + i * 0.3, 0.55 + i * 0.02], [0.15, 0, 0], [0.52 + i * 0.05, 0.11, 0.3]);
+  put(upper, blob(), pa.steel, [0, 1.75, 0], null, [1.22, 0.82, 0.8]);
+  put(upper, octa(), pa.dark, [0, 1.95, -0.55], null, [1.1, 0.95, 0.5]);
+  for (const sx of [-1, 1]) {
+    put(upper, octa(), pa.edge, [sx * 0.56, 1.85, 0.62], [0.1, sx * 0.35, sx * 0.35], [0.66, 0.42, 0.26]);
+    put(upper, octa(), pa.red, [sx * 0.55, 1.35, 0.6], [0, sx * 0.3, -sx * 0.4], [0.5, 0.2, 0.22]);
+    horn(upper, mats.vein, [[sx * 0.18, 1.62, 0.92], [sx * 0.5, 1.45, 0.86], [sx * 0.85, 1.6, 0.6]], 0.035, 0.012, 7, 4);
+  }
+  put(upper, blob(), mats.core, [0, 1.62, 0.8], null, [0.24, 0.3, 0.2]);
+  // 手臂：層疊肩甲、細長前臂、利爪
   const arms = [];
   for (const sx of [-1, 1]) {
-    const sh = mesh(geo('uShoulder', () => new T.BoxGeometry(1.2, 0.9, 1.4)), mats.trim, sx * 2.0, 5.6, 0); sh.rotation.z = sx * -0.25; body.add(sh);
-    const arm = pivot(sx * 2.05, 5.3, 0);
-    arm.add(mesh(limb('uUpper', 0.42, 0.36, 1.5, 8), mats.dark));
-    const fore = pivot(0, -1.5, 0);
-    fore.add(mesh(limb('uFore', 0.45, 0.5, 1.6, 8), mats.armor));
-    fore.add(mesh(ball('uMuzzle', 0.2, 10, 8), mats.core, 0, -1.65, 0));
-    arm.add(fore); arm.rotation.z = sx * 0.2;
-    body.add(arm); arms.push({ arm, fore, sx });
+    const arm = pivot(sx * 1.35, 2.0, 0);
+    for (let k = 0; k < 3; k++) put(arm, octa(), [pa.steel, pa.edge, pa.red][k], [sx * (0.22 + k * 0.06), 0.3 - k * 0.32, 0], [0, 0, -sx * (0.35 - k * 0.2)], [0.86 - k * 0.12, 0.3, 0.72 - k * 0.08]);
+    horn(arm, pa.bone, [[sx * 0.55, 0.35, 0], [sx * 0.95, 0.75, -0.1], [sx * 1.05, 1.3, -0.3]], 0.16, 0.012, 8, 5);
+    seg(arm, pa.dark, [sx * 0.1, 0, 0], [sx * 0.35, -1.25, 0], 0.34, 0.25, 1.12, 8);
+    const fore = pivot(sx * 0.35, -1.25, 0);
+    seg(fore, pa.steel, [0, 0, 0], [0, -1.35, 0.15], 0.3, 0.24, 1.3, 8);
+    put(fore, octa(), pa.edge, [sx * 0.18, -0.6, 0], null, [0.2, 0.7, 0.34]);
+    horn(fore, pa.bone, [[0, 0, -0.18], [sx * 0.05, 0.12, -0.55], [sx * 0.05, 0.5, -0.85]], 0.12, 0.012, 6, 5);
+    put(fore, blob(), pa.dark, [0, -1.5, 0.18], null, [0.24, 0.24, 0.24]);
+    for (let k = 0; k < 4; k++) horn(fore, pa.claw, [[(k - 1.5) * 0.12, -1.6, 0.25], [(k - 1.5) * 0.2, -1.9, 0.42], [(k - 1.5) * 0.2, -2.25, 0.36]], 0.07, 0.008, 6, 5);
+    fore.rotation.x = -0.5; arm.add(fore); arm.rotation.z = sx * 0.28;
+    upper.add(arm); arms.push({ arm, fore, sx });
   }
-  // 頭：窄長、發光的眼縫、後掠角
-  const head = pivot(0, 6.25, 0.2);
-  head.add(mesh(geo('uHead', () => new T.BoxGeometry(0.75, 0.8, 0.9)), mats.armor));
-  const visor = mesh(geo('uVisor', () => new T.BoxGeometry(0.62, 0.12, 0.1)), mats.eye, 0, 0.05, 0.47); head.add(visor);
-  for (const sx of [-1, 1]) head.add(mesh(taper('uHorn' + sx, [[sx * 0.35, 0.3, 0], [sx * 0.65, 0.75, -0.4], [sx * 0.75, 1.1, -0.95]], 0.12, 0.02, 12, 6), mats.trim));
-  body.add(head);
-  // 背後的光翼（4 片）
-  const wings = [];
-  for (const sx of [-1, 1]) for (const k of [0, 1]) {
-    const w = pivot(sx * 0.7, 5.4 - k * 0.9, -0.8);
-    const blade = mesh(geo('uWing', () => { const g = new T.PlaneGeometry(4.2, 0.9); g.translate(2.1, 0, 0); return g; }), mats.wing);
-    blade.castShadow = false;
-    w.add(blade); w.rotation.set(0, sx > 0 ? -0.35 : PI + 0.35, sx * (0.55 - k * 0.45));
-    body.add(w); wings.push({ w, sx, k });
-  }
-  return { group, body, legs, arms, head, wings, core, mats, kind: 'ultima' };
-}
-function animateUltima(m, t, castP, opacity) {
-  const casting = castP > 0, raise = casting ? Math.min(1, castP * 2.5) : 0;
-  m.body.position.y = Math.sin(t * 1.2) * 0.08;
-  for (const { arm, fore, sx } of m.arms) { arm.rotation.x = -raise * 1.8 + Math.sin(t * 0.9 + sx) * 0.04; arm.rotation.z = sx * (0.2 + raise * 0.4); fore.rotation.x = -raise * 0.6; }
-  for (const { w, sx, k } of m.wings) w.rotation.z = sx * (0.55 - k * 0.45) + Math.sin(t * 1.4 + k) * 0.06 * sx + raise * 0.25 * sx;
-  m.mats.core.emissiveIntensity = 1.4 + Math.sin(t * 3) * 0.3 + raise * 0.8;
-  m.mats.wing.opacity = (0.4 + 0.2 * Math.sin(t * 2)) * opacity;
-  for (const k of Object.keys(m.mats)) { if (k === 'wing') continue; m.mats[k].transparent = opacity < 1; m.mats[k].opacity = opacity; }
-}
-/** 拉哈布雷亞：黑色長袍、白色面具、紅色紋飾，飄在空中。 */
-function lahabrea() {
-  const mats = { robe: std(0x3a3448, { roughness: 0.8 }), red: std(0x9a1a1a, { roughness: 0.5 }), mask: std(0xe8e2d6, { roughness: 0.35 }), glow: glowMat(0xff3a3a, 2.4) };
-  const group = new T.Group(), float = new T.Group(); group.add(float);
-  float.add(mesh(geo('lRobe', () => { const g = new T.ConeGeometry(0.75, 2.0, 12, 1, true); g.translate(0, 1.0, 0); return g; }), mats.robe, 0, 0.35, 0));
-  float.add(mesh(geo('lChest', () => new T.CylinderGeometry(0.42, 0.5, 0.8, 10)), mats.robe, 0, 2.2, 0));
-  float.add(mesh(geo('lSash', () => new T.BoxGeometry(0.16, 1.6, 0.06)), mats.red, 0, 1.6, 0.45));
+  // 頭：尖下巴、後掠的角冠、紅眼
+  const head = pivot(0, 2.85, 0.25);
+  seg(upper, pa.dark, [0, 2.75, 0.15], [0, 2.3, 0], 0.26, 0.4, 1, 8);
+  put(head, octa(), pa.steel, [0, 0.12, 0], null, [0.42, 0.58, 0.55]);
+  put(head, octa(), pa.dark, [0, -0.18, 0.22], [0.4, 0, 0], [0.28, 0.42, 0.3]);
+  put(head, octa(), pa.edge, [0, 0.38, 0.25], [0.6, 0, 0], [0.22, 0.46, 0.14]);
   for (const sx of [-1, 1]) {
-    const sp = mesh(geo('lPad', () => new T.ConeGeometry(0.22, 0.6, 6)), mats.red, sx * 0.55, 2.55, 0); sp.rotation.z = -sx * 1.1; float.add(sp);
-    const arm = mesh(limb('lArm', 0.13, 0.16, 0.9, 8), mats.robe, sx * 0.48, 2.45, 0); arm.rotation.z = sx * 0.4; float.add(arm);
+    put(head, bead(), mats.eye, [sx * 0.16, 0.08, 0.37], [0, sx * 0.4, sx * 0.4], [0.1, 0.035, 0.05]);
+    horn(head, pa.bone, [[sx * 0.25, 0.35, 0.05], [sx * 0.6, 0.7, -0.25], [sx * 0.72, 1.15, -0.8]], 0.14, 0.012, 10, 5);
+    horn(head, pa.bone, [[sx * 0.3, 0.05, 0], [sx * 0.62, 0.1, -0.3], [sx * 0.75, 0.3, -0.8]], 0.1, 0.012, 8, 5);
   }
-  const head = pivot(0, 2.85, 0);
-  head.add(mesh(ball('lHood', 0.3, 12, 10), mats.robe));
-  const mask = mesh(geo('lMask', () => new T.SphereGeometry(0.24, 12, 10, 0, PI, 0, PI)), mats.mask, 0, 0, 0.12); head.add(mask);
-  for (const sx of [-1, 1]) head.add(mesh(ball('lEye', 0.04, 6, 4), mats.glow, sx * 0.09, 0.03, 0.34));
-  float.add(head);
-  return { group, float, mats, kind: 'lahabrea' };
+  horn(head, pa.bone, [[0, 0.55, 0.1], [0, 1.0, -0.05], [0, 1.4, -0.45]], 0.1, 0.012, 8, 5);
+  upper.add(head);
+  // 龍翼：骨架＋扇貝形翼膜
+  const wings = [];
+  const EL = [1.25, 1.45], TIPS = [[4.0, 2.35], [4.1, 0.55], [3.05, -0.85], [1.5, -1.55]];
+  for (const sx of [-1, 1]) {
+    const w = pivot(sx * 0.55, 2.1, -0.65);
+    put(w, geo('uMembrane' + sx, () => {
+      const s = new T.Shape(); s.moveTo(0, 0); s.lineTo(sx * EL[0], EL[1]); s.lineTo(sx * TIPS[0][0], TIPS[0][1]);
+      for (let i = 1; i < TIPS.length; i++) {
+        const a = TIPS[i - 1], b = TIPS[i], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, k = 0.72;
+        s.quadraticCurveTo(sx * (EL[0] + (mx - EL[0]) * k), EL[1] + (my - EL[1]) * k, sx * b[0], b[1]);
+      }
+      s.quadraticCurveTo(sx * 0.7, -0.6, 0, -0.5);
+      const g = new T.ShapeGeometry(s, 6), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setZ(i, -0.12 * Math.sin(Math.abs(p.getX(i)) * 0.8));
+      return g;
+    }), pa.wing);
+    horn(w, pa.bone, [[0, 0, 0], [sx * 0.7, 0.55, -0.05], [sx * EL[0], EL[1], -0.08]], 0.2, 0.13, 8, 6);
+    for (const [x, y] of TIPS) horn(w, pa.bone, [[sx * EL[0], EL[1], -0.08], [sx * (EL[0] + (x - EL[0]) * 0.5), EL[1] + (y - EL[1]) * 0.42, -0.14], [sx * x, y, -0.02]], 0.11, 0.015, 9, 5);
+    horn(w, pa.claw, [[sx * EL[0], EL[1], -0.05], [sx * (EL[0] - 0.05), EL[1] + 0.35, 0.05], [sx * (EL[0] + 0.15), EL[1] + 0.7, 0.2]], 0.11, 0.01, 6, 5);
+    w.rotation.y = sx * 0.45;
+    upper.add(w); wings.push({ w, sx });
+  }
+  return bake({ group, body, upper, legs, arms, head, wings, tail, mats, kind: 'ultima' }, 'ultima', [body, upper, head, tail, ...legs, ...arms.map((x) => x.arm), ...arms.map((x) => x.fore), ...wings.map((x) => x.w)], { roughness: 0.42, metalness: 0.25, side: T.DoubleSide });
+}
+function animateUltima(m, p) {
+  const { t, raise, strike, walk, phase } = p;
+  m.body.position.y = Math.sin(t * 1.2) * 0.03 + Math.abs(Math.sin(phase)) * walk * 0.12;
+  m.upper.rotation.x = 0.05 - raise * 0.16 + strike * 0.3 + Math.sin(t * 1.2) * 0.012;
+  for (const { arm, fore, sx } of m.arms) {
+    arm.rotation.x = -raise * 1.9 - strike * 0.8 + (1 - raise) * Math.sin(t * 0.9 + sx) * 0.05;
+    arm.rotation.z = sx * (0.28 + raise * 0.4);
+    fore.rotation.x = -0.5 - raise * 0.4 + strike * 0.3;
+  }
+  m.legs.forEach((l, i) => { l.rotation.x = -Math.sin(phase + (i === 0 || i === 3 ? 0 : PI)) * walk * 0.45; });
+  for (const { w, sx } of m.wings) { w.rotation.z = sx * (Math.sin(t * 1.4) * 0.05 + raise * 0.3 - strike * 0.35); w.rotation.y = sx * (0.45 - raise * 0.25); }
+  m.tail.rotation.y = Math.sin(t * 0.9) * 0.2;
+  m.head.rotation.x = -raise * 0.12 + strike * 0.15 + (1 - raise) * Math.sin(t * 0.7) * 0.04;
+  m.mats.core.emissiveIntensity = 1.4 + Math.sin(t * 3) * 0.3 + raise * 1.2 + strike;
+}
+/** 拉哈布雷亞：黑色長袍、兜帽、白髮、紅色面紋，飄在空中。 */
+function lahabrea() {
+  const pa = { robe: P(0x2e2838), fold: P(0x453c56), red: P(0xa81c20), mask: P(0xeae2d2), hair: P(0xd8d4dc), gold: P(0xc8a048) };
+  const mats = { glow: glowMat(0xff3a3a, 2.4) };
+  const group = new T.Group(), float = new T.Group(); group.add(float);
+  put(float, geo('lRobe2', () => new T.LatheGeometry([[0.62, 0.25], [0.78, 0.3], [0.62, 0.8], [0.42, 1.5], [0.34, 1.95], [0.42, 2.3], [0.46, 2.55], [0.28, 2.72], [0, 2.76]].map(([r, y]) => new T.Vector2(r, y)), 14)), pa.robe, null, null, [1, 1, 0.85]);
+  for (let i = 0; i < 7; i++) { const a = i / 7 * PI * 2 + 0.45; horn(float, pa.fold, [[Math.sin(a) * 0.36, 1.9, Math.cos(a) * 0.31], [Math.sin(a) * 0.56, 1.1, Math.cos(a) * 0.48], [Math.sin(a) * 0.8, 0.28, Math.cos(a) * 0.68]], 0.03, 0.09, 8, 5); }
+  put(float, geo('lSash2', () => { const g = new T.BoxGeometry(0.2, 1.5, 0.05); g.translate(0, -0.75, 0); return g; }), pa.red, [0, 1.95, 0.32], [-0.2, 0, 0]);
+  put(float, geo('lBelt', () => { const g = new T.TorusGeometry(0.35, 0.045, 6, 16); g.rotateX(PI / 2); return g; }), pa.gold, [0, 1.95, 0], null, [1, 1, 0.85]);
+  for (const sx of [-1, 1]) {
+    horn(float, pa.red, [[sx * 0.36, 2.55, 0], [sx * 0.72, 2.68, 0], [sx * 0.98, 2.95, -0.05]], 0.19, 0.015, 8, 6);
+    seg(float, pa.robe, [sx * 0.44, 2.45, 0], [sx * 0.72, 1.85, 0.12], 0.14, 0.12);
+    horn(float, pa.robe, [[sx * 0.72, 1.85, 0.12], [sx * 0.8, 1.6, 0.35], [sx * 0.82, 1.4, 0.45]], 0.12, 0.2, 6, 8);
+    put(float, bead(), pa.mask, [sx * 0.82, 1.42, 0.52], null, [0.07, 0.1, 0.07]);
+  }
+  put(float, blob(), pa.robe, [0, 2.95, -0.04], null, [0.31, 0.36, 0.33]);
+  put(float, cone(8), pa.robe, [0, 3.1, -0.12], [-0.6, 0, 0], [0.24, 0.45, 0.22]);
+  put(float, blob(), pa.mask, [0, 2.92, 0.12], null, [0.2, 0.25, 0.2]);
+  for (const sx of [-1, 1]) {
+    horn(float, pa.hair, [[sx * 0.1, 3.14, 0.22], [sx * 0.23, 2.95, 0.24], [sx * 0.22, 2.62, 0.26]], 0.06, 0.015, 7, 5);
+    horn(float, pa.red, [[sx * 0.04, 3.02, 0.31], [sx * 0.12, 2.9, 0.31], [sx * 0.1, 2.76, 0.28]], 0.02, 0.008, 6, 4);
+    put(float, bead(), mats.glow, [sx * 0.085, 2.95, 0.3], null, [0.045, 0.022, 0.03]);
+  }
+  return bake({ group, float, mats, kind: 'lahabrea' }, 'lahabrea', [float], { roughness: 0.75, side: T.DoubleSide });
 }
 /** 以太炸彈：浮空的紫色能量球（外殼半透明）。 */
 function orb() {
@@ -736,16 +895,18 @@ function orb() {
 }
 /** 魔導浮游炮：浮空的三角錐砲台，紅色感應眼。 */
 function bit() {
-  const mats = { body: std(0x8a92a6, { metalness: 0.2, roughness: 0.4 }), fin: std(0x565e72, { metalness: 0.2, roughness: 0.4 }), eye: glowMat(0xff4a3a, 2.4) };
+  const pa = { body: P(0x8a92a6, { flat: true }), fin: P(0x4a5062, { flat: true }), red: P(0xa82430, { flat: true }) };
+  const mats = { eye: glowMat(0xff4a3a, 2.4) };
   const group = new T.Group(), float = new T.Group(); group.add(float);
-  const core = mesh(geo('bCore', () => new T.OctahedronGeometry(0.55, 0)), mats.body, 0, 0, 0); core.scale.set(1, 1.3, 1); float.add(core);
+  put(float, octa(), pa.body, null, null, [0.55, 0.72, 0.55]);
   for (let i = 0; i < 3; i++) {
-    const fin = mesh(geo('bFin', () => new T.BoxGeometry(0.08, 0.5, 0.9)), mats.fin, Math.cos(i * 2.094) * 0.55, 0, Math.sin(i * 2.094) * 0.55);
-    fin.rotation.y = -i * 2.094; float.add(fin);
+    const a = i * 2.094;
+    put(float, octa(), pa.fin, [Math.cos(a) * 0.62, 0.05, Math.sin(a) * 0.62], [0, -a, 0.35], [0.5, 0.16, 0.24]);
+    put(float, octa(), pa.red, [Math.cos(a) * 0.98, 0.2, Math.sin(a) * 0.98], [0, -a, 0.9], [0.32, 0.07, 0.12]);
   }
-  float.add(mesh(ball('bEye', 0.16, 10, 8), mats.eye, 0, 0.05, 0.5));
-  return { group, float, mats, kind: 'bit' };
+  put(float, bead(), mats.eye, [0, 0.05, 0.46], null, [0.16, 0.16, 0.12]);
+  return bake({ group, float, mats, kind: 'bit' }, 'bit', [float], { roughness: 0.4, metalness: 0.2 });
 }
 
-root.UWU_MODELS = { RIM, character, animateCharacter, setCharacterDead, garuda, animateGaruda, ifrit, animateIfrit, titan, animateTitan, bomb, gaol, spiny, plume, nail, shard, ultima, animateUltima, lahabrea, bit, orb };
+root.UWU_MODELS = { RIM, FLAME_T, setFade, character, animateCharacter, setCharacterDead, garuda, animateGaruda, ifrit, animateIfrit, titan, animateTitan, bomb, gaol, spiny, plume, nail, shard, ultima, animateUltima, lahabrea, bit, orb };
 })(window);

@@ -166,7 +166,9 @@ const QUALITY = {
   normal: { dpr: 1.5, shadows: false, particles: 1, scenery: true, fireLight: false },
   smooth: { dpr: 1, shadows: false, particles: 0.5, scenery: false, fireLight: false },
 };
-const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.6, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 2.8, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
+const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
+const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.4 };   // 會擋住自己時淡出的半徑
+const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.0, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
 const SH = (g) => { g.userData.shared = true; return g; };
 
 class Renderer3D {
@@ -264,7 +266,7 @@ class Renderer3D {
       編好的暫存物件保留（隱藏）到下一次預熱，材質沒被釋放，著色器才會留在快取裡。 */
   prewarm() {
     const old = this.warm;
-    const made = ['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'bomb', 'gaol', 'spiny', 'plume', 'nail', 'shard', 'orb', 'feather'].map((look) => this.makeActor({ look, name: look, tint: '#e0b25a', blue: false }));
+    const made = ['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'bomb', 'gaol', 'spiny', 'plume', 'nail', 'shard', 'orb', 'feather', 'ultima', 'lahabrea', 'bit'].map((look) => this.makeActor({ look, name: look, tint: '#e0b25a', blue: false }));
     made.push(this.makeActor({ look: 'ifrit_clone', name: 'b', blue: true }));
     const fakes = [
       { kind: 'circle', r: 3, tint: 'danger' }, { kind: 'circle', r: 3, tint: 'share' }, { kind: 'rect', len: 10, w: 4, tint: 'line' },
@@ -420,13 +422,40 @@ class Renderer3D {
       case 'feather': m = MD.plume(0xc8f59a, 0x3a9a2a); m.float.scale.setScalar(1.9); break;
       default: m = MD.shard(); break;
     }
-    const info = { m, label: null, badgeKey: '', badge: null, blob: this.blob(BLOB_R[a.look]) };
+    const info = { m, label: null, badgeKey: '', badge: null, blob: this.blob(BLOB_R[a.look]), pose: { t: 0, raise: 0, strike: 0, walk: 0, phase: 0, stomp: 0 }, wasCast: false, fade: 1, px: 0, pz: 0 };
     info.blob.position.y = 0.02; m.group.add(info.blob);
-    const labelY = { garuda: 6.2, sister: 4.6, ifrit: 6.2, ifrit_clone: 5.2, titan: 9.0, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 8.6, lahabrea: 4.0, bit: 2.6 }[a.look];
+    const labelY = { garuda: 6.6, sister: 5.0, ifrit: 6.4, ifrit_clone: 5.6, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 8.8, lahabrea: 4.6, bit: 2.6 }[a.look];
     const bg = { garuda: 'rgba(8,40,28,0.85)', ifrit: 'rgba(60,12,8,0.85)', ifrit_clone: 'rgba(60,12,8,0.8)', nail: 'rgba(60,20,8,0.85)', titan: 'rgba(56,38,16,0.85)', ultima: 'rgba(36,24,70,0.85)', lahabrea: 'rgba(50,8,8,0.85)' }[a.look];
     if (labelY) { const l = textSprite(a.name, { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; m.group.add(l); info.label = l; }
     this.scene.add(m.group);
     return info;
+  }
+
+  /** Boss 動作參數：讀條時慢慢舉起，讀完瞬間往下揮；移動時擺腿。 */
+  poseOf(info, a, casting, dt, dts, tsec) {
+    const p = info.pose;
+    p.t = tsec + (a.look === 'sister' ? 1.3 : 0);
+    p.raise += ((casting ? 1 : 0) - p.raise) * Math.min(1, dt * (casting ? 3.5 : 14));
+    if (info.wasCast && !casting) p.strike = 1;
+    info.wasCast = casting;
+    p.strike = Math.max(0, p.strike - dt * 2.4);
+    if (dts > 0) {
+      const d = Math.hypot(a.pos.x - info.px, a.pos.z - info.pz) / dts;
+      const w = d > 60 ? 0 : Math.min(1, d / 6);   // 超過 60 的是瞬移，不擺腿
+      p.walk += (w - p.walk) * Math.min(1, dt * 10); p.phase += dts * 9 * p.walk;
+    }
+    info.px = a.pos.x; info.pz = a.pos.z;
+    return p;
+  }
+
+  /** 鏡頭到自己之間的視線有沒有穿過這隻 Boss（當成半徑 r 的圓柱）。 */
+  occludes(ap, r, sim) {
+    const me = sim.chars[sim.playerSlot].pos, c = this.camera.position;
+    const dx = me.x - c.x, dz = me.z - c.z, L2 = dx * dx + dz * dz;
+    const k = ((ap.x - c.x) * dx + (ap.z - c.z) * dz) / L2;
+    if (k <= 0 || k >= 1) return false;
+    const ox = c.x + dx * k - ap.x, oz = c.z + dz * k - ap.z;
+    return Math.hypot(ox, oz) < r && Math.hypot(me.x - ap.x, me.z - ap.z) > r * 0.6;
   }
 
   makeBubble(z) {
@@ -857,13 +886,14 @@ class Renderer3D {
     });
 
     // 敵人與場上實體
+    MD.FLAME_T.value = tsec;
     const seen = new Set();
     let fireOn = null;
     for (const a of sim.actors) {
       if (a.dead) continue;
       seen.add(a);
       let info = this.actorObjs.get(a);
-      if (!info) { info = this.makeActor(a); this.actorObjs.set(a, info); }
+      if (!info) { info = this.makeActor(a); info.px = a.pos.x; info.pz = a.pos.z; this.actorObjs.set(a, info); }
       const m = info.m, g = m.group;
       g.visible = a.visible;
       const ap = IP(a);
@@ -881,10 +911,18 @@ class Renderer3D {
       const who = a.look === 'garuda' ? '迦樓羅' : a.look === 'ifrit' ? '伊弗利特' : a.name;
       const cast = sim.activeCasts().find((c) => c.who === who && t <= c.t1);
       const castP = cast ? Math.max(0.01, (t - cast.t0) / Math.max(0.1, cast.t1 - cast.t0)) : 0;
-      const op = a.targetable === false && (a.look === 'garuda' || a.look === 'ifrit' || a.look === 'titan' || a.look === 'ultima') ? 0.45 : 1;
-      if (m.kind === 'garuda') MD.animateGaruda(m, tsec + (a.look === 'sister' ? 1.3 : 0), castP, op);
+      const pose = this.poseOf(info, a, castP > 0, dt, dts, tsec);
+      // 不能選取的 Boss、擋在鏡頭與自己之間的 Boss：網點淡出
+      const ghost = a.look === 'ifrit_clone' ? 0.72 : a.targetable === false && MAIN_BOSS.has(a.look) ? 0.45 : 1;
+      if (m.fades) {
+        const block = !!OCCLUDE_R[a.look] && this.occludes(ap, OCCLUDE_R[a.look], sim), want = ghost * (block ? 0.4 : 1);
+        if (info.label) info.label.visible = !block;
+        info.fade += (want - info.fade) * Math.min(1, dt * 8);
+        MD.setFade(m, info.fade > 0.985 ? 1 : info.fade);
+      }
+      if (m.kind === 'garuda') MD.animateGaruda(m, pose);
       else if (m.kind === 'ifrit') {
-        MD.animateIfrit(m, tsec, castP, op);
+        MD.animateIfrit(m, pose);
         if (a.look === 'ifrit') fireOn = a;
         if (dts > 0 || Math.random() < 0.3) {
           const fc = new T.Color(m.flameCol);
@@ -898,7 +936,8 @@ class Renderer3D {
         // 怒震：每秒跺一次地
         const tum = sim.activeCasts().find((c) => c.who === '泰坦' && /Tumult/.test(c.name));
         const stomp = tum ? (((t - tum.t0 - 0.3) % 1) + 1) % 1 : 0;
-        MD.animateTitan(m, tsec, tum ? 0 : castP, op, stomp);
+        pose.stomp = stomp; if (tum) pose.raise = 0;
+        MD.animateTitan(m, pose);
         if (tum && stomp < 0.08 && dts > 0) for (let i = 0; i < 6; i++) { const an = Math.random() * PI * 2; this.glows.spawn(ap.x + Math.cos(an) * 3, 0.4, ap.z + Math.sin(an) * 3, Math.cos(an) * 5, 1.2, Math.sin(an) * 5, 0.7, new T.Color(0xc8a070), 0, 0.5); }
       } else if (m.kind === 'bomb') {
         const k = a.hp;
@@ -923,7 +962,7 @@ class Renderer3D {
           info.badgeKey = bk;
         }
       } else if (m.kind === 'shard') { m.float.rotation.y = tsec * 2; m.float.position.y = Math.sin(tsec * 3) * 0.2; }
-      else if (m.kind === 'ultima') MD.animateUltima(m, tsec, castP, op);
+      else if (m.kind === 'ultima') MD.animateUltima(m, pose);
       else if (m.kind === 'lahabrea') { m.float.position.y = 0.6 + Math.sin(tsec * 1.6) * 0.15; m.mats.glow.emissiveIntensity = 1.8 + castP * 2.5; }
       else if (m.kind === 'orb') {
         m.float.position.y = 1.4 + Math.sin(tsec * 2.2 + a.pos.x) * 0.15; m.float.rotation.y = tsec * 1.2;
