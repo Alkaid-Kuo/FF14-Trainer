@@ -32,7 +32,7 @@ python3 build.py
 
 ## 美術素材
 
-沒有使用遊戲原本的素材。Boss、物件、地面，以及角色的服裝與武器，都是自己用程式做的；角色的臉、頭髮和身體底子取自 VRoid Studio 官方樣本角色（CC0，可自由使用與修改），第一次烘焙時會自動下載到 `art/.cache/` 並核對雜湊。要改外型才需要重新產生：
+沒有使用遊戲原本的素材。Boss、物件、地面，以及角色的服裝與武器，都是自己用程式做的；角色的臉、頭髮和身體底子，以及迦樓羅的臉，取自 VRoid Studio 官方樣本角色（CC0，可自由使用與修改），第一次烘焙時會自動下載到 `art/.cache/` 並核對雜湊。要改外型才需要重新產生：
 
 ```sh
 pip install bpy numpy scipy scikit-image pillow   # 需要 bpy 支援的 Python 版本
@@ -46,7 +46,8 @@ cd .. && python3 build.py
 
 | 檔案 | 內容 |
 | --- | --- |
-| `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss |
+| `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss：`surface()` 是雕刻的身體，`look()` 逐像素算顏色與細紋，`extra()` 附加羽毛、髮絲、頭 |
+| `plume.py` | 羽毛與髮絲卡片（迦樓羅的翅膀、泰坦的馬尾） |
 | `outfit.py` | 八個職位與拉哈布雷亞各穿什麼：一個職位一個函式，要改服裝從這裡改 |
 | `kit.py`、`arms.py` | 服裝零件庫（盔甲、外套、長袍、披風、腰帶…）；武器、帽子、眼鏡等配件 |
 | `head.py`、`vrm.py` | 臉與髮型：每個職位用哪個樣本、怎麼換色；讀取 VRM 檔 |
@@ -55,7 +56,7 @@ cd .. && python3 build.py
 | `props.py` | 火楔、爆破岩石、石牢、羽毛、浮游炮、松樹、岩柱、塔柱 |
 | `sculpt.py`、`bake.py` | 共用：雕刻、減面、展 UV、烘焙、寫 GLB |
 
-Cloudflare 單一檔案上限 25 MB，`server/public/index.html` 目前約 23 MB，再加新模型前要先注意大小。
+Cloudflare 單一檔案上限 25 MB，`server/public/index.html` 目前約 20 MB（素材先壓縮再內嵌，見 `build.py` 的 `pack()`），再加新模型前要先注意大小。
 
 ## 部署到 Cloudflare（第一次設定）
 
