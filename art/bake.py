@@ -123,7 +123,7 @@ def unwrap(lo, size, min_faces=24, front=None, gain=None):
     span = lambda uv: (np.array([np.ptp(uv[isl == i].reshape(-1, 2), 0).max() for i in range(ni)]), np.array([np.ptp(P[isl == i].reshape(-1, 3), 0).max() for i in range(ni)]))
     ext, ex3 = span(uv); bad |= np.sqrt(wa / np.maximum(ua, 1e-12)) * ext > 2.2 * ex3   # 有頂點飛出去的尖刺，會害整塊縮得很小
     cyl = np.bincount(isl, L == 6, ni) > 0; bad &= ~cyl
-    for i in np.flatnonzero(cyl): f = isl == i; uv[f] = np.stack([np.arctan2(P[f][..., 0], P[f][..., 2] + 0.02) * 0.11, P[f][..., 1]], -1)   # 臉用圓柱投影攤平
+    for i in np.flatnonzero(cyl): f = isl == i; uv[f] = np.stack([np.arctan2(P[f][..., 0], P[f][..., 2] + 0.02) * max(0.11, float(np.hypot(P[f][..., 0], P[f][..., 2] + 0.02).mean())), P[f][..., 1]], -1)   # 臉、軀幹正面用圓柱投影攤平
     fb = bad[isl]; mn = np.column_stack([np.bincount(isl, fn[:, i] * ar, ni) for i in range(3)]); mn /= np.linalg.norm(mn, axis=1, keepdims=True) + 1e-9; D6 = np.where(fb & ((fn * mn[isl]).sum(1) < 0.4), (fn @ D.T).argmax(1), -1); keep2 = keep & (D6[a] == D6[b])   # 投影的塊裡，和投影方向差太多的面（帽簷、刀背的側面）另外成塊，才不會被拉成條紋
     sub = connected_components(coo_matrix((np.ones(keep2.sum()), (a[keep2], b[keep2])), (nf, nf)), directed=False)[1]; isl = np.unique(np.where(fb, sub + ni, isl), return_inverse=True)[1].ravel(); ni = isl.max() + 1; bad = np.bincount(isl, fb, ni) > 0; keep = isl[a] == isl[b]
     for i in np.flatnonzero(bad):
@@ -210,6 +210,7 @@ def bake(hi, lo, size, cage, ao=24, attrs=('col', 'orm', 'emi'), paint=None, loo
         from scipy.spatial import cKDTree
         Q = np.where((bad & (np.linalg.norm(hp - P, axis=1) > cage))[:, None], P, hp); d, j = cKDTree(Vh).query(Q, k=4, workers=-1); w = (np.einsum('ijk,ik->ij', Nh[j], N) > 0.2) / (d + 1e-4); lone = w.sum(1) == 0; j[lone] = near[lone, None]; w[lone] = 1; w /= w.sum(1, keepdims=True); Nq = np.einsum('ijk,ij->ik', Nh[j], w); Nq /= np.maximum(np.linalg.norm(Nq, axis=1, keepdims=True), 1e-6)
         c, r, mt, e, n = detail(Q, Nq, (j, w), used, look, fields, out['nrm'][used]); out['col'], out['emi'] = np.zeros_like(out['nrm']), np.zeros_like(out['nrm']); out['col'][used] = c; out['emi'][used] = e; out['nrm'][used] = n; o = out['orm'][used]; o[:, 1], o[:, 2] = np.clip(r, 0.05, 1), np.clip(mt, 0, 1); out['orm'][used] = o
+    med = ndimage.median_filter(out['nrm'], size=(3, 3, 1)); odd = np.abs(out['nrm'] - med).max(2) > 0.12; odd &= ndimage.uniform_filter(odd.astype(np.float32), 5) * 25 < 5.5; out['nrm'][odd] = med[odd]      # 射線偶爾打到別片的孤立壞點，在光滑的皮膚上會變成白點
     print(f'  used {used.mean() * 100:.0f}%  miss {(out["orm"][used][:, 0] < 0.9).mean() * 100:.1f}%  back {((hn * N).sum(1) < 0.25).mean() * 100:.1f}%  other {far.mean() * 100:.1f}%  fixed {bad.mean() * 100:.1f}%')
     if paint:
         a, o = out['col'][used], out['orm'][used]; paint(P, N, near, a, o); out['col'][used] = a; out['orm'][used] = o

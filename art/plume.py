@@ -10,7 +10,7 @@ SIZE = 1024
 SLOT = dict(scythe=(0, 0, 176, 1024), prime=(176, 0, 144, 1024), second=(320, 0, 144, 620), second2=(464, 0, 144, 620), cover=(320, 620, 144, 404), cover2=(464, 620, 144, 404), lesser=(608, 0, 128, 256), down=(608, 256, 128, 512), crest=(736, 0, 144, 1024), tress=(880, 0, 144, 1024), down2=(608, 768, 128, 256))
 
 # 迦樓羅的頭羽另外用：框臉的大絨羽、貼著皮膚長的短絨、灰綠長羽、羽冠與頸後的羽片（接在共用那張的下面）
-HEAD_SLOT = {**SLOT, 'fluff': (0, 1024, 256, 512), 'fluff2': (256, 1024, 256, 512), 'fur': (512, 1024, 128, 256), 'fur2': (640, 1024, 128, 256), 'sail': (768, 1024, 256, 512), 'quill': (512, 1280, 128, 256), 'brown': (640, 1280, 128, 256)}
+HEAD_SLOT = {**SLOT, 'fluff': (0, 1024, 256, 512), 'fluff2': (256, 1024, 256, 512), 'fur': (512, 1024, 128, 256), 'fur2': (640, 1024, 128, 256), 'sail': (768, 1024, 256, 512), 'quill': (512, 1280, 128, 256), 'brown': (640, 1280, 128, 256), 'plate': (608, 768, 128, 256)}
 SOFT = {'fluff': (0xa39a91, 0xc9c4bd, 0xe4e4e1, 0xf3f6f7), 'fur': (0x8f8176, 0xb7ada4, 0xdcd9d5, 0xf3f5f6), 'sail': (0x8f9a86, 0x9dab92, 0x8ba287, 0x6f917c), 'quill': (0xdfe2d0, 0xdde2c0, 0xccd6a8, 0xb9c897), 'brown': (0x2c231b, 0x5a4837, 0x7d6852, 0x9a8870)}
 
 
@@ -27,13 +27,14 @@ def draw(kind, w, h, seed, stops=None):
     elif kind == 'fluff': up, dn = 0.95 * (0.3 + 0.7 * smooth(-0.05, 0.38, v)) * tip(1.9), 0.95 * (0.3 + 0.7 * smooth(-0.05, 0.38, v)) * tip(1.9)
     elif kind == 'sail': up, dn = 0.42 * smooth(-0.1, 0.15, v) * tip(1.8), 0.98 * (0.35 + 0.65 * smooth(-0.05, 0.3, v)) * tip(1.4)
     elif kind in ('quill', 'brown'): up, dn = (0.94 * (0.45 + 0.55 * smooth(-0.05, 0.35, v)) * tip(1.5),) * 2
+    elif kind == 'plate': up, dn = 0.8 * (0.5 + 0.5 * smooth(-0.05, 0.4, v)) * tip(1.35), 0.95 * (0.5 + 0.5 * smooth(-0.05, 0.4, v)) * tip(1.6)
     elif kind == 'tress': up, dn = (0.9 * (0.55 + 0.45 * smooth(0, 0.25, v)) * tip(1.5),) * 2
     else: up, dn = (0.92 * (0.45 + 0.55 * smooth(0, 0.3, v)) * tip(1.8),) * 2
     lim = np.where(u > 0, up, dn); k = a / np.maximum(lim, 1e-4); lean = v * asp * 2 - a * (1.1 if kind != 'tress' else 0.0)   # 羽枝往尖端斜
     nb = dict(lesser=16, cover=22, cover2=22, down=20, down2=14).get(kind, 34); jag = noise(np.column_stack([(lean * nb * 0.18).ravel(), np.where(u > 0, 3.0, 9.0).ravel(), np.full(v.size, seed * 3.1)])).reshape(v.shape); fluffy = kind.startswith('down') or kind == 'tress'
     if kind in SOFT: comb = noise(np.column_stack([(lean * 9).ravel(), np.where(u > 0, 3.0, 9.0).ravel(), np.full(v.size, seed * 3.1)])).reshape(v.shape); jag = 0.7 * comb + 0.75 * noise(np.column_stack([(lean * 26).ravel(), np.where(u > 0, 5.0, 11.0).ravel(), np.full(v.size, seed * 3.7)])).reshape(v.shape); fluffy = True
     cut = 1 - (0.05 if not fluffy else 0.3 if kind in ('fluff', 'sail') else 0.16) * (jag + 0.6) * smooth(0.05, 0.3, v)
-    for _ in range(dict(scythe=3, prime=4, second=3, second2=4, crest=7, tress=0, lesser=0).get(kind, 2)):   # 羽片裂口
+    for _ in range(dict(scythe=3, prime=4, second=3, second2=4, crest=7, tress=0, lesser=0, plate=1).get(kind, 2)):   # 羽片裂口
         at, sd, dp = r.uniform(0.3, 0.92), r.choice([-1, 1]), r.uniform(0.18, 0.5); line = np.abs(v - (at + 0.5 * a / asp * lim) - 0.0); cut = np.where((np.sign(u) == sd) & (k > 1 - dp), np.minimum(cut, 1 - dp + smooth(0.0, 0.012 + 0.012 * (1 - k), line) * dp), cut)
     if kind == 'tress': cut = np.ones_like(v); lim = 0.94 * smooth(-0.1, 0.22, v) * (1 - 0.55 * v ** 2.2); k = a / np.maximum(lim, 1e-4); ends = 1 - 0.3 * a - 0.42 * np.abs(noise(np.column_stack([(u * 7 + 0.5 * v).ravel(), np.full(v.size, seed * 2.3), np.zeros(v.size)]))).reshape(v.shape); lim = np.where(v < ends, lim, 0)   # 髮束：尾端一縷一縷長短不齊
     al = smooth(1.0, 0.94, k / np.maximum(cut, 0.1)) * (lim > 0.012); barb = noise(np.column_stack([(lean * nb).ravel(), (u * 1.5).ravel(), np.full(v.size, seed * 1.7)])).reshape(v.shape); barb2 = noise(np.column_stack([(lean * nb * 2.6).ravel(), (u * 2).ravel(), np.full(v.size, seed * 4.7)])).reshape(v.shape)
@@ -47,6 +48,7 @@ def draw(kind, w, h, seed, stops=None):
     elif kind.startswith('cover'): c = f(0x211808, 0x5a4618, 0x957c34, 0xc8b45c) * (0.72 + 0.5 * (1 - k)[..., None] * 0.6); c = mix(c, rgb(0x140f06), (smooth(0.82, 0.98, k) * 0.8)[..., None])
     elif kind == 'lesser': c = f(0x2a200c, 0x6e5a24, 0xb09a4c, 0xd8cc84); c = mix(c, rgb(0x161006), (smooth(0.78, 0.98, k) * 0.85)[..., None])
     elif kind == 'crest': c = f(0xb9c6b4, 0xd2dfcc, 0xb4d4b4, 0x7fb892, 0x4f9a70)
+    elif kind == 'plate': c = f(0x3f4442, 0x7e8580, 0xb9bfb9, 0xe2e6e1, 0xf6f8f6); c = mix(c, c * 0.42, (smooth(0.8, 1.0, k) * 0.75)[..., None]); barb, barb2 = 0.35 * barb, 0.4 * barb2      # 貼身的羽甲片：根部壓在上一片底下所以暗，往尖端亮，邊緣乾淨
     elif kind == 'down2': c = f(0xb4c0ae, 0xb0c4a4, 0x94b488, 0x5e8f62)
     else: c = f(0x66736a, 0x98a698, 0xb6c2b2, 0xc6d0c0) if kind == 'down' else f(*(stops or (0x718076, 0x9aa89e, 0xb8c4ba, 0xb0c2b2, 0x86ac8e)))
     if kind in SOFT and kind != 'fur': wisp = noise(np.column_stack([(lean * 70).ravel(), (u * 2.5).ravel(), np.full(v.size, seed * 6.1)])).reshape(v.shape); barb, barb2 = 0.3 * barb + 0.25 * noise(np.column_stack([(lean * 6).ravel(), (u * 1.2).ravel(), np.full(v.size, seed * 8.3)])).reshape(v.shape), 0.55 * wisp     # 絨羽的羽枝要細、要淡，不然像蕨葉
