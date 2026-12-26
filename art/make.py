@@ -28,7 +28,7 @@ def one(cmd, name, out=None, view=None):
         preview.shot(cat('V'), np.concatenate([p['F'] + o for p, o in zip(parts, off)]), cat('col'), cat('rough'), cat('metal'), cat('emi'), out, center=c, dist=d, nrm=nrm)
     else:
         import bake
-        bake.finish(name, parts, at(m.BONES), size=size, extra=m.extra(**var) if hasattr(m, 'extra') else ())
+        bake.finish(name, parts, at(m.BONES), size=size, extra=m.extra(**var) if hasattr(m, 'extra') else (), mirror=getattr(m, 'MIRROR', False))
 
 
 if __name__ == '__main__':

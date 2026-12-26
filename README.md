@@ -47,6 +47,7 @@ cd .. && python3 build.py
 | 檔案 | 內容 |
 | --- | --- |
 | `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss，除了迦樓羅的臉都是從零雕刻：`surface()` 是身體，`look()` 逐像素算顏色與細紋，`extra()` 附加羽毛、髮絲 |
+| `ultima_*.py`、`shell.py` | 究極神兵的分件：`ultima_rig` 是骨頭與上色，`head`／`chest`／`arms`／`body`／`legs` 各一檔；硬甲用 `shell.sheet()` 以控制點拉曲面片，肌肉用 `sculpt` 雕。`MIRROR = True` 的模型只烘右半邊、左右共用貼圖 |
 | `clay.py` | 泥模快速對照：不烘焙，幾秒鐘就能看輪廓並跟參考圖並排 |
 | `visage.py` | 迦樓羅的臉：以 VRoid 樣本角色的女性臉為底，照原圖比例拉長、放大眼睛，鼻子、嘴唇、眼球重新塑形 |
 | `plume.py` | 羽毛與髮絲卡片（迦樓羅的翅膀、羽甲與頭羽，泰坦的馬尾） |

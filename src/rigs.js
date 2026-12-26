@@ -99,12 +99,12 @@ function animateGaruda(m, p) {
 }
 
 // ------------------------------------------------------------------ 究極神兵
-function ultima() { return make('ultima', 'ultima', { glow: 6 }); }
+function ultima() { return make('ultima', 'ultima', { glow: 6, scale: 1.2, rim: 0.13 }); }
 function animateUltima(m, p) {
   const { t, raise, strike, walk, phase } = p, b = m.b, br = sin(t * 1.2);
   b.hips.position.y = m.rest.hips.y + br * 0.025 + Math.abs(sin(phase)) * walk * 0.1 - strike * 0.12; b.hips.rotation.x = -raise * 0.05 + strike * 0.05; b.rear.rotation.x = raise * 0.05 - strike * 0.05;
   b.spine.rotation.x = 0.03 - raise * 0.1 + strike * 0.16 + br * 0.01; b.chest.rotation.x = 0.03 - raise * 0.14 + strike * 0.22 + br * 0.014; b.chest.rotation.y = (1 - raise) * sin(t * 0.5) * 0.05;
-  b.neck.rotation.x = strike * 0.08; b.head.rotation.x = -raise * 0.1 + strike * 0.12 + (1 - raise) * sin(t * 0.7) * 0.04; b.head.rotation.y = (1 - raise) * sin(t * 0.5 - 0.3) * 0.16; b.apron.rotation.x = -walk * 0.15 + sin(t * 1.4) * 0.03;
+  b.neck.rotation.x = -strike * 0.06; b.head.rotation.x = -raise * 0.1 - strike * 0.2 + (1 - raise) * sin(t * 0.7) * 0.04; b.head.rotation.y = (1 - raise) * sin(t * 0.5 - 0.3) * 0.16; b.apron.rotation.x = -walk * 0.15 + sin(t * 1.4) * 0.03;
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
     b['armU.' + s].rotation.x = -raise * 1.5 - strike * 1.0 + br * 0.03; b['armU.' + s].rotation.z = sx * (0.06 + raise * 0.4 - strike * 0.3); b['armL.' + s].rotation.x = -0.25 - raise * 0.5 + strike * 0.25; b['hand.' + s].rotation.x = -raise * 0.35 + strike * 0.3;
     for (const [q, ph, sg] of [['F', k, 1], ['B', k + PI, -1]]) {
@@ -113,7 +113,7 @@ function animateUltima(m, p) {
     }
     b['wing.' + s].rotation.z = sx * (sin(t * 1.4) * 0.05 + raise * 0.22 - strike * 0.3); b['wing.' + s].rotation.y = sx * (0.1 - raise * 0.25); b['wing2.' + s].rotation.z = sx * (sin(t * 1.4 - 0.8) * 0.07 + raise * 0.12 - strike * 0.25); b['wing2.' + s].rotation.y = sx * (sin(t * 1.4 - 1) * 0.05 + 0.08);
   }
-  for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 0.95 - i * 0.6) * 0.15; b['tail' + i].rotation.x = raise * 0.07 + sin(t * 0.8 - i * 0.4) * 0.04; }
+  for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 0.95 - i * 0.6) * 0.12 + sin(t * 0.4 - i * 0.25) * 0.17; b['tail' + i].rotation.x = 0.03 + raise * 0.07 + sin(t * 0.8 - i * 0.4) * 0.04; }
   m.mat.emissiveIntensity = 5 + sin(t * 3) * 0.8 + raise * 5 + strike * 4;
 }
 

@@ -169,8 +169,8 @@ const QUALITY = {
 };
 const HP_BAR_Y = { plume: 2.6, nail: 4.1, bit: 3.2, lahabrea: 4.0 };
 const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
-const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.4 };   // 會擋住自己時淡出的半徑
-const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.0, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
+const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.8 };   // 會擋住自己時淡出的半徑
+const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.6, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
 const SH = (g) => { g.userData.shared = true; return g; };
 
 class Renderer3D {
@@ -434,7 +434,7 @@ class Renderer3D {
     }
     const info = { m, label: null, badgeKey: '', badge: null, blob: this.blob(BLOB_R[a.look]), pose: { t: 0, raise: 0, strike: 0, walk: 0, phase: 0, stomp: 0 }, wasCast: false, fade: 1, px: 0, pz: 0 };
     info.blob.position.y = 0.02; m.group.add(info.blob);
-    const labelY = { garuda: 8.6, sister: 6.6, ifrit: 6.7, ifrit_clone: 5.6, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 10.4, lahabrea: 4.6, bit: 2.6 }[a.look];
+    const labelY = { garuda: 8.6, sister: 6.6, ifrit: 6.7, ifrit_clone: 5.6, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 11.0, lahabrea: 4.6, bit: 2.6 }[a.look];
     const bg = { garuda: 'rgba(8,40,28,0.85)', ifrit: 'rgba(60,12,8,0.85)', ifrit_clone: 'rgba(60,12,8,0.8)', nail: 'rgba(60,20,8,0.85)', titan: 'rgba(56,38,16,0.85)', ultima: 'rgba(36,24,70,0.85)', lahabrea: 'rgba(50,8,8,0.85)' }[a.look];
     if (labelY) { const l = textSprite(zh(a.name), { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; l.userData.base = l.scale.clone(); m.group.add(l); info.label = l; }
     const barY = HP_BAR_Y[a.look];
