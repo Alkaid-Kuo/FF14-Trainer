@@ -161,11 +161,11 @@ class Particles {
 }
 
 const MIN_DIST = 2, MIN_PITCH = 0.09;
-/** 畫質：dpr＝解析度上限；shadows＝即時陰影（否則用腳下圓形影子，便宜很多）；particles＝粒子保留比例；wall＝邊緣光牆；fireLight＝伊弗利特火光。 */
+/** 畫質：dpr＝解析度上限；shadows＝即時陰影（否則用腳下圓形影子，便宜很多）；particles＝粒子保留比例；wall＝邊緣光牆；fireLight＝伊弗利特火光；light＝模型與貼圖用輕量版。 */
 const QUALITY = {
-  high: { dpr: 2, shadows: 2048, bloom: true, particles: 1, scenery: true, fireLight: true },
-  normal: { dpr: 1.25, shadows: 1024, bloom: true, particles: 1, scenery: true, fireLight: false },
-  smooth: { dpr: 1, shadows: 0, bloom: false, particles: 0.5, scenery: false, fireLight: false },
+  high: { dpr: 2, shadows: 2048, bloom: true, particles: 1, scenery: true, fireLight: true, light: false },
+  normal: { dpr: 1.25, shadows: 1024, bloom: true, particles: 1, scenery: true, fireLight: false, light: false },
+  smooth: { dpr: 1, shadows: 0, bloom: false, particles: 0.5, scenery: false, fireLight: false, light: true },
 };
 const HP_BAR_Y = { plume: 2.6, nail: 4.1, bit: 3.2, lahabrea: 4.0 };
 const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
@@ -253,6 +253,7 @@ class Renderer3D {
     }
     for (const p of [this.sparks, this.glows, this.feathers]) p.keep = Q.particles;
     this.fireLight.visible = Q.fireLight && this.themeId === 'p2';
+    A.setLight(Q.light).then(() => this.upload());
     if (this.themeId) { this.showScenery(THEMES[this.themeId]); this.prewarm(); }
   }
   /** 貼圖解碼完後一次上傳到顯示卡。 */

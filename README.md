@@ -35,7 +35,7 @@ python3 build.py
 模型、貼圖都是自己用程式雕刻、烘焙的，沒有使用遊戲原本的素材。要改外型才需要重新產生：
 
 ```sh
-pip install bpy numpy scipy scikit-image pillow   # 需要 bpy 支援的 Python 版本
+pip install bpy numpy scipy scikit-image pillow meshoptimizer   # 需要 bpy 支援的 Python 版本
 cd art
 python make.py preview ifrit /tmp/ifrit.png        # 快速預覽
 python make.py bake ifrit                          # 寫出 assets/ifrit.glb（可一次給多個名稱）
@@ -50,6 +50,7 @@ cd .. && python3 build.py
 | `face.py` | 共用的臉：五官形狀與臉部上色（`python face.py f out.png` 單獨預覽，`m` 是男性） |
 | `props.py` | 火楔、爆破岩石、石牢、羽毛、浮游炮、松樹、岩柱、塔柱 |
 | `sculpt.py`、`bake.py` | 共用：雕刻、減面、展 UV、烘焙、寫 GLB |
+| `lod.py` | 「流暢」畫質用的輕量版網格：每個 GLB 多存一組較少的三角形（烘焙時自動產生，也可以單獨跑 `python lod.py`）。貼圖不另外存，載入時縮小 |
 
 Cloudflare 單一檔案上限 25 MB，`server/public/index.html` 目前約 18 MB。
 

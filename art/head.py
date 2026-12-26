@@ -9,6 +9,7 @@ import bake
 from bake import srgb
 from sculpt import rgb, mix, smooth
 from vrm import Vrm
+from lod import ATLAS as SIZE, SLOT   # 合併貼圖的配置（產生輕量版網格時也要知道哪塊是眼睛、哪塊是頭髮）
 
 URL = 'https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/'
 FILES = {
@@ -22,9 +23,6 @@ HEADS = {
     'H1': dict(face='Sendagaya_Shino', hair='Sendagaya_Shino', scale=0.96, eye=0.14, tris=5500, skip='HAIR_02'),
 }
 JOINT = np.array([0, 1.64, -0.005])   # 頭的關節在我們骨架上的位置（對準 VRoid 的頭骨）
-# 合併貼圖 1024×1024 的配置：(x, y, 寬, 高)
-SLOT = dict(face=(0, 0, 512, 512), hair=(512, 0, 384, 768), back=(0, 768, 256, 256), iris=(0, 512, 512, 256), brow=(256, 768, 512, 85), line=(256, 853, 512, 85), lash=(256, 938, 512, 86), white=(896, 0, 128, 64), mouth=(896, 64, 128, 128), skin=(896, 192, 128, 128))
-SIZE = 1024
 
 
 def source(name):

@@ -14,6 +14,7 @@ end = html.index('</body>')
 html = html[:start] + '<!--__SCRIPTS__-->\n' + html[end:]
 # assets/ 裡的模型與貼圖以 base64 內嵌（單一檔案、可離線）
 adir = os.path.join(root, 'assets')
+for f in os.listdir(adir): assert not f.endswith('.glb') or b'"extras":{"lod":[' in open(os.path.join(adir, f), 'rb').read(), f + '：沒有輕量版網格，先跑 python3 art/lod.py'
 embed = ''.join('<script type="text/plain" id="asset-%s">%s</script>\n' % (os.path.splitext(f)[0], base64.b64encode(open(os.path.join(adir, f), 'rb').read()).decode()) for f in sorted(os.listdir(adir)))
 html = html.replace('<!--__SCRIPTS__-->\n', embed + scripts, 1)
 # 網頁放在伺服器的 public/（部署到 Cloudflare 後用網址開）；另外指定路徑時再多存一份
