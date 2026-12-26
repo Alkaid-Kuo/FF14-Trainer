@@ -62,4 +62,5 @@ def build(levels=3):
     # 眼球：順著眼瞼開口的弧面，中間再鼓一點
     f = lambda x, y: np.column_stack([x * 0 + 1, x, y, x * x, y * y]); k = np.linalg.lstsq(f(R[:, 0], R[:, 1]), R[:, 2], rcond=None)[0]; c, h = (R.min(0) + R.max(0)) / 2, np.ptp(R, axis=0) / 2; n = 40; r, th = np.meshgrid(np.linspace(0, 1.18, 22), np.linspace(0, 2 * np.pi, n, endpoint=False), indexing='ij'); x, y = c[0] + h[0] * (r * np.cos(th)).ravel(), c[1] + h[1] * (r * np.sin(th)).ravel()
     E = np.column_stack([x, y, f(x, y) @ k - 0.03 + 0.045 * np.clip(1 - r.ravel() ** 2, 0, 1)]); i = np.arange(22 * n).reshape(22, n); p, q = i[:-1], i[1:]; T = np.vstack([np.column_stack([p.ravel(), q.ravel(), np.roll(q, -1, 1).ravel()]), np.column_stack([p.ravel(), np.roll(q, -1, 1).ravel(), np.roll(p, -1, 1).ravel()])])
+    T = np.where(T < n, 0, T - n + 1); T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]; E = np.vstack([E[:1], E[n:]])      # 正中央的 n 個重疊點併成一個，烘焙才不會留下像瞳孔的黑點
     return dict(skin=(V, F), eye=(np.vstack([E, E * (-1, 1, 1)]), np.vstack([T, T[:, ::-1] + len(E)])), up=line(top), low=line(~top))

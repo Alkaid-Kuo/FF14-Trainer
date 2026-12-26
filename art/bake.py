@@ -35,14 +35,26 @@ def only(ob, *more):
     ob.select_set(True); bpy.context.view_layer.objects.active = ob
 
 
-def lowpoly(V, Fc, tris, soften=2):
-    """減面到指定三角形數；先稍微磨平，三角形才不會浪費在表面雜訊上（細節在貼圖裡）。"""
+KEEP = 0.25      # 保留網格的力道
+
+
+def lowpoly(V, Fc, tris, soften=2, keep=None):
+    """減面到指定三角形數；先稍微磨平，三角形才不會浪費在表面雜訊上（細節在貼圖裡）。keep：每個頂點 0～1，越高網格留得越密（大片光滑的皮膚抽太稀，光影會一塊一塊的）。"""
     from sculpt import smoother
     S = smoother(len(V), Fc); X = np.asarray(V, np.float64)
     for _ in range(soften): X = X + 0.6 * (S @ X - X); X = X - 0.62 * (S @ X - X)
     lo = to_object('low', X, Fc); only(lo)
     m = lo.modifiers.new('d', 'DECIMATE'); m.ratio = tris / len(Fc)
+    if keep is not None:
+        g = lo.vertex_groups.new(name='keep'); q = np.round(np.asarray(keep) * 4).astype(int)      # 最高只到 0.5：權重到 1 會完全不減面
+        [g.add(np.flatnonzero(q == k).tolist(), k / 8, 'REPLACE') for k in range(1, 5) if (q == k).any()]; m.vertex_group = 'keep'; m.invert_vertex_group = True; m.vertex_group_factor = KEEP
     bpy.ops.object.modifier_apply(modifier='d')
+    if keep is not None:      # 細長的碎三角形會把周圍的法線帶歪，光滑的皮膚上看得很清楚
+        import bmesh
+        bm = bmesh.new(); bm.from_mesh(lo.data)
+        d = bm.verts.layers.deform.active
+        for _ in range(3): bmesh.ops.dissolve_degenerate(bm, dist=0.005, edges=[e for e in bm.edges if all(v[d].get(0, 0) > 0.2 for v in e.verts)]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.to_mesh(lo.data); bm.free(); lo.data.update()
     return lo
 
 
@@ -211,6 +223,8 @@ def bake(hi, lo, size, cage, ao=24, attrs=('col', 'orm', 'emi'), paint=None, loo
         Q = np.where((bad & (np.linalg.norm(hp - P, axis=1) > cage))[:, None], P, hp); d, j = cKDTree(Vh).query(Q, k=4, workers=-1); w = (np.einsum('ijk,ik->ij', Nh[j], N) > 0.2) / (d + 1e-4); lone = w.sum(1) == 0; j[lone] = near[lone, None]; w[lone] = 1; w /= w.sum(1, keepdims=True); Nq = np.einsum('ijk,ij->ik', Nh[j], w); Nq /= np.maximum(np.linalg.norm(Nq, axis=1, keepdims=True), 1e-6)
         c, r, mt, e, n = detail(Q, Nq, (j, w), used, look, fields, out['nrm'][used]); out['col'], out['emi'] = np.zeros_like(out['nrm']), np.zeros_like(out['nrm']); out['col'][used] = c; out['emi'][used] = e; out['nrm'][used] = n; o = out['orm'][used]; o[:, 1], o[:, 2] = np.clip(r, 0.05, 1), np.clip(mt, 0, 1); out['orm'][used] = o
     med = ndimage.median_filter(out['nrm'], size=(3, 3, 1)); odd = np.abs(out['nrm'] - med).max(2) > 0.12; odd &= ndimage.uniform_filter(odd.astype(np.float32), 5) * 25 < 5.5; out['nrm'][odd] = med[odd]      # 射線偶爾打到別片的孤立壞點，在光滑的皮膚上會變成白點
+    if fields and 'bare' in fields:      # 光滑的皮膚上，稍大的壞點也要清掉
+        b = np.zeros(used.shape, np.float32); b[used] = (fields['bare'][j] * w).sum(1); med = ndimage.median_filter(out['nrm'], size=(11, 11, 1)); lab, n_ = ndimage.label(ndimage.binary_dilation((np.abs(out['nrm'] - med).max(2) > 0.035) & (b > 0.9))); odd = (np.bincount(lab.ravel(), minlength=n_ + 1) < 140)[lab] & (lab > 0); out['nrm'][odd] = med[odd]
     print(f'  used {used.mean() * 100:.0f}%  miss {(out["orm"][used][:, 0] < 0.9).mean() * 100:.1f}%  back {((hn * N).sum(1) < 0.25).mean() * 100:.1f}%  other {far.mean() * 100:.1f}%  fixed {bad.mean() * 100:.1f}%')
     if paint:
         a, o = out['col'][used], out['orm'][used]; paint(P, N, near, a, o); out['col'][used] = a; out['orm'][used] = o
@@ -310,7 +324,7 @@ def finish(name, parts, bones, size=1024, ao_mix=0.75, extra=()):
     t = time.time(); reset(); his, low = [], []
     for i, p in enumerate(parts):
         n = len(p['V']); his.append(to_object(f'hi{i}', p['V'], p['F'], dict(col=np.asarray(p['col']), orm=np.column_stack([np.ones(n), p['rough'], p['metal']]), emi=np.asarray(p['emi']))))
-        lo = lowpoly(p['V'], p['F'], p['tris'], p.get('soften', 2)); P, I = tris(lo); bpy.data.objects.remove(lo); bpy.context.view_layer.update()
+        lo = lowpoly(p['V'], p['F'], p['tris'], p.get('soften', 2), p.get('keep')); P, I = tris(lo); bpy.data.objects.remove(lo); bpy.context.view_layer.update()
         if 'hide' in p: I = I[~p['hide'](P)[I].all(1)]; u, inv = np.unique(I, return_inverse=True); P, I = P[u], inv.reshape(-1, 3).astype(np.int32)
         low.append((P, I))
     nv, nf = np.cumsum([0] + [len(P) for P, _ in low]), np.cumsum([0] + [len(I) for _, I in low]); cen = [P[I].mean(1) for P, I in low]
