@@ -62,7 +62,7 @@ class Prim:
     def __init__(self, f, lo, hi, **kw):
         self.f, self.lo, self.hi = f, v3(lo), v3(hi)
         self.k = kw.get('k', 0.1); self.op = kw.get('op', 'add')
-        self.bone = kw.get('bone'); self.mat = kw.get('mat', 'skin'); self.side = kw.get('side', False); self.sym = kw.get('sym', True)
+        self.bone = kw.get('bone'); self.mat = kw.get('mat', 'skin'); self.side = kw.get('side', False); self.sym = kw.get('sym', True); self.skin = None
 
 
 def _squash(X, Y, Z, c, n, s):
@@ -282,6 +282,8 @@ class Sculpt:
                 b = p.bone if p.bone in names else p.bone + ('.L' if m else '.R')
                 if b not in names: raise KeyError(b)
                 a = bones.setdefault(b, np.zeros(n, F)); a[idx] = np.maximum(a[idx], np.exp(-e / bone_soft))
+            if p.skin:   # 底模自帶每個頂點的骨頭權重
+                for b, w in p.skin(V[idx]).items(): a = bones.setdefault(b, np.zeros(n, F)); a[idx] = np.maximum(a[idx], w * np.exp(-e / bone_soft))
         for k in mats: mats[k] /= W
         return mats, T / W, bones
 
@@ -334,9 +336,9 @@ def crease(P, w=0.1):
 def warp(P, amp, freq): return P + amp * np.column_stack([noise(P * freq), noise(P * freq + 5.3), noise(P * freq + 9.7)])
 
 
-def part(sculpt, h, names, push, look, tris, cage, dense=None, **kw):
+def part(sculpt, h, names, push, look, tris, cage, dense=None, more=None, **kw):
     """一件：雕刻體 → 高模。push(k)：看得出輪廓的大起伏；look(P, N, f)：上色與細紋，回傳 (col, rough, metal, emi, 高度)，頂點（預覽）與貼圖像素（烘焙）都用它算。"""
-    k = Skin(sculpt, h, names, **kw); push(k); f = {'T': k.T, 'cv': k.cv, **k.mats}; col, rough, metal, emi, _ = look(k.V, k.N, f)
+    k = Skin(sculpt, h, names, **kw); push(k); f = {'T': k.T, 'cv': k.cv, **k.mats, **(more(k) if more else {})}; col, rough, metal, emi, _ = look(k.V, k.N, f)
     return dict(V=k.V, F=k.F, col=np.clip(col, 0, 1), rough=rough, metal=metal, emi=np.clip(emi, 0, 1), weights=k.bones, look=look, fields=f, tris=tris, cage=cage, **({'gain': dense} if dense else {}))
 
 

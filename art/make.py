@@ -6,7 +6,7 @@ import importlib, os, subprocess, sys
 
 # 名稱：(模組, 變體參數, 三角形數（0＝由模組分件指定）, 貼圖邊長)
 MODELS = {
-    'ifrit': ('ifrit', {}, 15000, 1536), 'titan': ('titan', {}, 15000, 1536), 'garuda': ('garuda', {}, 20000, 1536), 'ultima': ('ultima', {}, 22000, 1536),
+    'ifrit': ('ifrit', {}, 15000, 1536), 'titan': ('titan', {}, 15000, 1536), 'garuda': ('garuda', {}, 20000, 2048), 'ultima': ('ultima', {}, 22000, 1536),
 }
 MODELS.update({'char_' + j.lower(): ('chara', dict(job=j), 0, 1024) for j in ('MT', 'OT', 'H1', 'H2', 'D1', 'D2', 'D3', 'D4')})
 
