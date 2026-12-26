@@ -2,6 +2,7 @@
 座標與遊戲相同：+x 右、+y 上、+z 正面，腳底在 y = 0，單位是遊戲的「格」。"""
 import numpy as np
 from scipy.sparse import coo_matrix, diags
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from skimage import measure
 
@@ -85,7 +86,7 @@ def blob(c, r, rot=(0, 0, 0), **kw):
 
 def box(c, b, rot=(0, 0, 0), r=0.03, taper=0.0, **kw):
     """圓角方塊（裝甲片）；taper：往 +y 端縮小的比例。"""
-    c, b = v3(c), v3(b); R = euler(*rot); e = np.sqrt(((R * b) ** 2).sum(1)) + 0.02
+    c, b = v3(c), v3(b); R = euler(*rot); e = np.abs(R * b).sum(1) + 0.02
     def f(X, Y, Z):
         x, y, z = X - c[0], Y - c[1], Z - c[2]
         u, v, w = R[0, 0] * x + R[1, 0] * y + R[2, 0] * z, R[0, 1] * x + R[1, 1] * y + R[2, 1] * z, R[0, 2] * x + R[1, 2] * y + R[2, 2] * z
@@ -105,6 +106,22 @@ def tube(pts, radii, n=14, flat=None, **kw):
             if flat: d, t = _round_cone(*_squash(X, Y, Z, (c[i] + c[i + 1]) / 2, fn, s), c[i], c[i + 1], r[i], r[i + 1]); d = d * min(1, s)
             else: d, t = _round_cone(X, Y, Z, c[i], c[i + 1], r[i], r[i + 1])
             t = (i + t) / n
+            if best is None: best, tt = d, t
+            else: near = d < best; best = np.where(near, d, best); tt = np.where(near, t, tt)
+        return best, tt
+    return Prim(f, c.min(0) - m, c.max(0) + m, **kw)
+
+
+def strip(pts, radii, up, thin=0.45, n=10, **kw):
+    """扁的髮束／布條：沿曲線走，厚度是寬度的 thin 倍，扁的那面朝 up（自動轉成垂直於曲線），接點處連續。"""
+    c = catmull(pts, n); r = np.interp(np.linspace(0, 1, n + 1), np.linspace(0, 1, len(radii)), radii); m = r.max()
+    tg = np.gradient(c, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True); u = v3(up) * np.ones((n + 1, 1)); u = u - (u * tg).sum(1, keepdims=True) * tg; u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-6)
+    def f(X, Y, Z):
+        best = tt = None
+        for i in range(n):
+            a, ba = c[i], c[i + 1] - c[i]; px, py, pz = X - a[0], Y - a[1], Z - a[2]; t = np.clip((px * ba[0] + py * ba[1] + pz * ba[2]) / float(ba @ ba), 0, 1)
+            qx, qy, qz = px - ba[0] * t, py - ba[1] * t, pz - ba[2] * t; ux, uy, uz = (u[i, k] + (u[i + 1, k] - u[i, k]) * t for k in range(3)); g = qx * ux + qy * uy + qz * uz
+            d = (np.sqrt(np.maximum(qx * qx + qy * qy + qz * qz + g * g * (1 / thin ** 2 - 1), 0)) - r[i] - (r[i + 1] - r[i]) * t) * (thin + 0.25); t = (i + t) / n
             if best is None: best, tt = d, t
             else: near = d < best; best = np.where(near, d, best); tt = np.where(near, t, tt)
         return best, tt
@@ -203,8 +220,20 @@ class Sculpt:
             else: t = np.maximum(p.k - np.abs(cur + d), 0) / p.k; D[tuple(sl)] = np.maximum(cur, -d) + t * t * p.k * 0.25
         full = np.concatenate([D[:0:-1], D], 0) if sym else D
         v, f, _, _ = measure.marching_cubes(np.clip(full, -1, 1), 0)
+        # 表面剛好擦過格點時會有好幾個頂點擠在一起，算法線與凹凸都會變成小黑點：併成一個
+        g = connected_components(coo_matrix((np.ones(len(q := cKDTree(v).query_pairs(0.3, output_type='ndarray'))), (q[:, 0], q[:, 1])), (len(v), len(v))), directed=False)[1]; k = np.bincount(g)
+        v = np.column_stack([np.bincount(g, v[:, i]) / k for i in range(3)]); f = g[f]; f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
         v = v * h + np.array([-(nx - 1) * h, lo[1], lo[2]])
         return v.astype(F), f.astype(np.int32)
+
+    def dist(self, V):
+        """任意點到整個雕刻體的距離（負的在裡面）。"""
+        D = np.full(len(V), 1e3, F)
+        for p, m in self._all():
+            d = np.broadcast_to(self._eval(p, m, V[:, 0], V[:, 1], V[:, 2])[0], D.shape)
+            if p.op == 'add': t = np.maximum(p.k - np.abs(D - d), 0) / p.k; D = np.minimum(D, d) - t * t * p.k * 0.25
+            else: t = np.maximum(p.k - np.abs(D + d), 0) / p.k; D = np.maximum(D, -d) + t * t * p.k * 0.25
+        return D
 
     def attribs(self, V, names, soft=0.03, bone_soft=0.07):
         """每個頂點的：材質權重 {名稱: w}、沿長度參數 t、骨頭權重 {名稱: w}。names：所有骨頭；左右成對的骨頭是 .R（+x）／.L。"""

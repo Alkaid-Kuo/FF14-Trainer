@@ -11,18 +11,18 @@ const BAYER = `uniform float uFade;
 float bayer2( vec2 a ) { a = floor( a ); return fract( a.x * 0.5 + a.y * a.y * 0.75 ); }
 float bayer4( vec2 a ) { return bayer2( 0.5 * a ) * 0.25 + bayer2( a ); }
 `;
-/** o.swap：'bgr'、'gbr'，貼圖的顏色對調（藍色伊弗利特、黃色迦樓羅分身用同一份貼圖）。 */
+/** o.rim：輪廓光強度（預設 0.22）。o.swap：'bgr'、'gbr'，貼圖的顏色對調（藍色伊弗利特、黃色迦樓羅分身用同一份貼圖）。 */
 function hook(mt, rim, o) {
-  const swap = o && o.swap;
+  const swap = o && o.swap, rimK = (o && o.rim) || 0.22;
   mt.userData.fade = { value: 1 };
   mt.onBeforeCompile = (sh) => {
     sh.uniforms.uFade = mt.userData.fade;
     let f = BAYER + sh.fragmentShader.replace('void main() {', 'void main() {\nif ( uFade < 0.999 && bayer4( gl_FragCoord.xy ) + 0.03 > uFade ) discard;');
-    if (rim) { sh.uniforms.uRim = RIM; f = 'uniform vec3 uRim;\n' + f.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 ) * 0.22;\n#include <opaque_fragment>'); }
+    if (rim) { sh.uniforms.uRim = RIM; f = 'uniform vec3 uRim;\n' + f.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 ) * ' + rimK.toFixed(2) + ';\n#include <opaque_fragment>'); }
     if (swap) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n' + (swap === 'gbr' ? 'if ( diffuseColor.g > diffuseColor.r ) ' : '') + 'diffuseColor.rgb = diffuseColor.' + swap + ';').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = totalEmissiveRadiance.' + swap + ';');
     sh.fragmentShader = f;
   };
-  mt.customProgramCacheKey = () => (rim ? 'rim' : 'fade') + (swap || '');
+  mt.customProgramCacheKey = () => (rim ? 'rim' + rimK : 'fade') + (swap || '');
   return mt;
 }
 const glowMat = (color, intensity, o) => hook(new T.MeshStandardMaterial(Object.assign({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.4 }, o || {})), false);

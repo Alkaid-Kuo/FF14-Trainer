@@ -86,9 +86,9 @@ def split_islands(uv, isl, a, b):
     return out
 
 
-def unwrap(lo, size, min_faces=24, focus=None):
+def unwrap(lo, size, min_faces=24, front=None, gain=None):
     """展 UV：依平滑後的法線把表面分成幾個朝向的大塊，太小的併進鄰居，再攤平、排列。
-    focus：(中心, 半徑, 倍率)，中心附近的塊（例如臉）分到比較多像素。"""
+    front：這些面朝前的部分自成一塊（臉中間才不會有接縫）；gain：每個面的像素密度倍率。"""
     from scipy.sparse import coo_matrix, diags
     from scipy.sparse.csgraph import connected_components
     me = lo.data; nf, ne = len(me.polygons), len(me.edges); only(lo)
@@ -110,8 +110,7 @@ def unwrap(lo, size, min_faces=24, focus=None):
         nl = np.where(ok, best[cc], L)
         if (nl == L).all(): break
         L = nl
-    if focus:   # 焦點（臉）自成一塊
-        tri = np.empty(nf * 3, np.int32); me.loops.foreach_get('vertex_index', tri); c3 = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', c3); cen = c3.reshape(-1, 3)[tri].reshape(nf, 3, 3).mean(1); L[(np.linalg.norm(cen - focus[0], axis=1) < focus[1]) & (n[:, 2] > 0.1)] = 6
+    if front is not None: L[front & (n[:, 2] > 0.1)] = 6
     seam = np.zeros(ne, bool); seam[ed[L[a] != L[b]]] = True; me.edges.foreach_set('use_seam', seam); me.update()
     me.uv_layers.new(name='uv'); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.unwrap(method='ANGLE_BASED', fill_holes=False, margin=0); bpy.ops.object.mode_set(mode='OBJECT')
@@ -121,15 +120,19 @@ def unwrap(lo, size, min_faces=24, focus=None):
     e1, e2 = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; sa = 0.5 * (e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]); ua = np.bincount(isl, np.abs(sa), ni); ns = np.bincount(isl, sa, ni); wa = np.bincount(isl, ar, ni)
     dens = np.sqrt(np.abs(sa) / np.maximum(ar, 1e-9)); lo_, hi_ = (np.array([np.percentile(dens[isl == i], q) for i in range(ni)]) for q in (10, 90))
     bad = (np.abs(ns) < 0.8 * ua) | (ua / np.maximum(wa, 1e-9) < 1e-5) | (hi_ > 6 * np.maximum(lo_, 1e-9))
+    span = lambda uv: (np.array([np.ptp(uv[isl == i].reshape(-1, 2), 0).max() for i in range(ni)]), np.array([np.ptp(P[isl == i].reshape(-1, 3), 0).max() for i in range(ni)]))
+    ext, ex3 = span(uv); bad |= np.sqrt(wa / np.maximum(ua, 1e-12)) * ext > 2.2 * ex3   # 有頂點飛出去的尖刺，會害整塊縮得很小
+    cyl = np.bincount(isl, L == 6, ni) > 0; bad &= ~cyl
+    for i in np.flatnonzero(cyl): f = isl == i; uv[f] = np.stack([np.arctan2(P[f][..., 0], P[f][..., 2] + 0.02) * 0.11, P[f][..., 1]], -1)   # 臉用圓柱投影攤平
+    fb = bad[isl]; mn = np.column_stack([np.bincount(isl, fn[:, i] * ar, ni) for i in range(3)]); mn /= np.linalg.norm(mn, axis=1, keepdims=True) + 1e-9; D6 = np.where(fb & ((fn * mn[isl]).sum(1) < 0.4), (fn @ D.T).argmax(1), -1); keep2 = keep & (D6[a] == D6[b])   # 投影的塊裡，和投影方向差太多的面（帽簷、刀背的側面）另外成塊，才不會被拉成條紋
+    sub = connected_components(coo_matrix((np.ones(keep2.sum()), (a[keep2], b[keep2])), (nf, nf)), directed=False)[1]; isl = np.unique(np.where(fb, sub + ni, isl), return_inverse=True)[1].ravel(); ni = isl.max() + 1; bad = np.bincount(isl, fb, ni) > 0; keep = isl[a] == isl[b]
     for i in np.flatnonzero(bad):
-        f = isl == i; m = (fn[f] * ar[f, None]).sum(0); m /= np.linalg.norm(m) + 1e-9; u = np.cross(m, (0, 1, 0) if abs(m[1]) < 0.9 else (1, 0, 0)); u /= np.linalg.norm(u); uv[f] = np.stack([P[f] @ u, P[f] @ np.cross(m, u)], -1)
+        f = isl == i; m = (fn[f] * ar[f, None]).sum(0); m /= np.linalg.norm(m) + 1e-9; u = np.cross(m, (0, 1, 0) if abs(m[1]) < 0.9 else (1, 0, 0)); u /= np.linalg.norm(u) + 1e-9; uv[f] = np.stack([P[f] @ u, P[f] @ np.cross(m, u)], -1)
     print('  islands', ni, 'projected', bad.sum(), end=' '); isl = split_islands(uv, isl, a[keep], b[keep]); ni = isl.max() + 1; wa = np.bincount(isl, ar, ni); print('split', ni)
     # 每一塊依實際面積縮放，像素密度才會一致（退化的碎三角形會縮成一點，不佔貼圖）
-    e1, e2 = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; ua = np.bincount(isl, 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]), ni); ext = np.array([np.ptp(uv[isl == i].reshape(-1, 2), 0).max() for i in range(ni)]); ex3 = np.array([np.ptp(P[isl == i].reshape(-1, 3), 0).max() for i in range(ni)])
+    e1, e2 = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; ua = np.bincount(isl, 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]), ni); ext, ex3 = span(uv)
     k = np.minimum(np.sqrt(wa / np.maximum(ua, 1e-12)), 1.6 * ex3 / np.maximum(ext, 1e-9)) / np.sqrt(wa.sum()); uv = uv * k[isl][:, None, None] + (np.column_stack([np.arange(ni) % 40, np.arange(ni) // 40]) * 3.0)[isl][:, None]   # 各塊先錯開，排列時才會當成不同塊
-    if focus:
-        cen = np.column_stack([np.bincount(isl, ar * P.mean(1)[:, i], ni) for i in range(3)]) / wa[:, None]
-        for i in np.flatnonzero(np.linalg.norm(cen - focus[0], axis=1) < focus[1] * 0.8): f = isl == i; m0 = uv[f].reshape(-1, 2).mean(0); uv[f] = (uv[f] - m0) * focus[2] + m0
+    if gain is not None: g = np.bincount(isl, ar * gain, ni) / np.maximum(wa, 1e-12); m0 = np.column_stack([np.bincount(isl, uv.mean(1)[:, i], ni) for i in (0, 1)]) / np.bincount(isl, minlength=ni)[:, None]; uv = (uv - m0[isl][:, None]) * g[isl][:, None, None] + m0[isl][:, None]
     lay.foreach_set('uv', uv.ravel()); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='FRACTION', margin=3 / size, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -158,9 +161,9 @@ def nearest(Vh, Nh, P, N, w, k=24):
 
 def bake(hi, lo, size, cage, ao=24, attrs=('col', 'orm', 'emi'), paint=None):
     """高模的頂點顏色、法線、環境遮蔽 → 低模貼圖。回傳 {名稱: (size,size,3) float 陣列（已上下翻正）}。
-    薄片（披風、裙擺）的射線常打到背面或落空：用打到的位置與法線檢查，打錯的像素改用同方向的最近高模頂點。"""
-    from scipy.spatial import cKDTree
-    s = bpy.context.scene; out = {}
+    薄片（披風、裙擺）的射線常打到背面或落空：用打到的位置與法線檢查，打錯的像素改用同方向的最近高模頂點。
+    回傳 (貼圖, 這一件用到的像素)。"""
+    s = bpy.context.scene; out = {}; lo.hide_render = False
     lm = bpy.data.materials.new('low'); lm.use_nodes = True
     def run(key, kind, spp, own=None):
         m = own or lm; lo.data.materials.clear(); lo.data.materials.append(m); tex = m.node_tree.nodes.new('ShaderNodeTexImage')
@@ -198,9 +201,7 @@ def bake(hi, lo, size, cage, ao=24, attrs=('col', 'orm', 'emi'), paint=None):
     print(f'  used {used.mean() * 100:.0f}%  miss {(out["orm"][used][:, 0] < 0.9).mean() * 100:.1f}%  back {((hn * N).sum(1) < 0.25).mean() * 100:.1f}%  other {far.mean() * 100:.1f}%  fixed {bad.mean() * 100:.1f}%')
     if paint:
         a, o = out['col'][used], out['orm'][used]; paint(P, N, near, a, o); out['col'][used] = a; out['orm'][used] = o
-    idx = ndimage.distance_transform_edt(~used, return_distances=False, return_indices=True)   # 塊的外圍往外延伸，縮小貼圖時才不會滲進黑邊
-    for k in (*attrs, 'nrm', 'ao'): out[k] = out[k][idx[0], idx[1]]
-    return out
+    lo.hide_render = True; return out, used
 
 
 def half(a): return a.reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, -1).mean((1, 3))
@@ -278,22 +279,43 @@ def top4(W):
     return i, q
 
 
-def finish(name, V, Fc, col, rough, metal, emi, bones, weights, tris=12000, size=1024, cage=0.05, ao_mix=0.75, soften=2, focus=None, paint=None):
-    """整條流程：高模（頂點＋顏色）→ assets/<name>.glb。weights：{骨頭: 每個高模頂點的權重}。"""
+def tris(ob):
+    me = ob.data; co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); vi = np.empty(len(me.polygons) * 3, np.int32); me.loops.foreach_get('vertex_index', vi)
+    return co.reshape(-1, 3), vi.reshape(-1, 3)
+
+
+def finish(name, parts, bones, size=1024, ao_mix=0.75):
+    """整條流程：高模 → assets/<name>.glb。parts：一或多件，各自減面、各自烘焙（互不沾色），最後合成同一張貼圖、同一個網格。每件：
+    V、F、col、rough、metal、emi；weights：{骨頭: 每個高模頂點的權重}；tris 三角形數；cage 射線往外退多少；normal(P, N)：自訂頂點法線（不烘凹凸），要一起給 ao 遮蔽的強度；soften 減面前磨平次數；
+    hide(P)：回傳要丟掉的頂點（整片三角形都看不見就不要）；front(中心)：自成一塊 UV 的面；gain(中心)：像素密度倍率；paint：直接畫貼圖。"""
     from scipy.spatial import cKDTree
-    t = time.time(); reset(); n = len(V)
-    orm = np.column_stack([np.ones(n), rough, metal])
-    hi = to_object('hi', V, Fc, dict(col=np.asarray(col), orm=orm, emi=np.asarray(emi)))
-    lo = lowpoly(V, Fc, tris, soften); unwrap(lo, size, focus=focus); print(f'  low {len(lo.data.polygons)} tris  {time.time() - t:.0f}s')
-    m = bake(hi, lo, size, cage, paint=paint); print(f'  baked {time.time() - t:.0f}s')
-    P, N, UV, I, _ = arrays(lo)
-    names = [b[0] for b in bones]; Wh = np.column_stack([weights.get(k, np.zeros(n)) for k in names])
-    d, j = cKDTree(V).query(P, k=12, workers=-1); W = Wh[j].mean(1)
-    W[W < 0.02] = 0; J, Q = top4(W + 1e-9 * (np.arange(len(names)) == 0))
+    t = time.time(); reset(); his, low = [], []
+    for i, p in enumerate(parts):
+        n = len(p['V']); his.append(to_object(f'hi{i}', p['V'], p['F'], dict(col=np.asarray(p['col']), orm=np.column_stack([np.ones(n), p['rough'], p['metal']]), emi=np.asarray(p['emi']))))
+        lo = lowpoly(p['V'], p['F'], p['tris'], p.get('soften', 2)); P, I = tris(lo); bpy.data.objects.remove(lo); bpy.context.view_layer.update()
+        if 'hide' in p: I = I[~p['hide'](P)[I].all(1)]; u, inv = np.unique(I, return_inverse=True); P, I = P[u], inv.reshape(-1, 3).astype(np.int32)
+        low.append((P, I))
+    nv, nf = np.cumsum([0] + [len(P) for P, _ in low]), np.cumsum([0] + [len(I) for _, I in low]); cen = [P[I].mean(1) for P, I in low]
+    pick = lambda k, dflt: np.concatenate([p[k](c) if k in p else np.full(len(c), dflt) for p, c in zip(parts, cen)])
+    lo = to_object('low', np.vstack([P for P, _ in low]), np.vstack([I + o for (_, I), o in zip(low, nv)])); unwrap(lo, size, front=pick('front', False), gain=pick('gain', 1.0)); lo.hide_render = True
+    uv = np.empty(nf[-1] * 6, np.float32); lo.data.uv_layers['uv'].data.foreach_get('uv', uv); uv = uv.reshape(-1, 6); print(f'  low {nf[-1]} tris  {time.time() - t:.0f}s')
+    m, used = {}, np.zeros((size, size), bool); alls = tris(lo)[1]
+    for i, p in enumerate(parts):
+        f = slice(nf[i], nf[i + 1]); one = to_object(f'lo{i}', low[i][0], alls[f] - nv[i]); one.data.uv_layers.new(name='uv').data.foreach_set('uv', uv[f].ravel())
+        out, u = bake(his[i], one, size, p['cage'], paint=p.get('paint')); used |= u
+        if 'normal' in p: out['nrm'][:] = (0.5, 0.5, 1); out['ao'] = 1 - p['ao'] * (1 - out['ao'])
+        for k, a in out.items(): m.setdefault(k, np.zeros_like(a))[u] = a[u]
+    idx = ndimage.distance_transform_edt(~used, return_distances=False, return_indices=True)   # 塊的外圍往外延伸，縮小貼圖時才不會滲進黑邊
+    m = {k: a[idx[0], idx[1]] for k, a in m.items()}; print(f'  baked {time.time() - t:.0f}s')
+    P, N, UV, I, src = arrays(lo); names = [b[0] for b in bones]; J, Q = np.zeros((len(P), 4), int), np.zeros((len(P), 4), int)
+    for i, p in enumerate(parts):
+        s = (src >= nv[i]) & (src < nv[i + 1]); Wh = np.column_stack([p['weights'].get(k, np.zeros(len(p['V']))) for k in names]); W = Wh[cKDTree(p['V']).query(P[s], k=12, workers=-1)[1]].mean(1)
+        if 'normal' in p: N[s] = p['normal'](P[s], N[s])
+        W[W < 0.02] = 0; J[s], Q[s] = top4(W + 1e-9 * (np.arange(len(names)) == 0))
     a = m['ao'][..., :1]; c = m['col'] * (1 - ao_mix + ao_mix * a)
     orm = m['orm'].copy(); orm[..., 0] = a[..., 0]
     tex = dict(col=_img(srgb(c), 84), nrm=_img(m['nrm'], 86), orm=_img(half(orm), 78))
-    if np.max(emi) > 0: tex['emi'] = _img(half(srgb(m['emi'])), 80)
+    if max(np.max(p['emi']) for p in parts) > 0: tex['emi'] = _img(half(srgb(m['emi'])), 80)
     if os.environ.get('ART_DEBUG'):
         for k, a in m.items(): Image.fromarray((np.clip(srgb(a) if k in ('col', 'emi') else a, 0, 1) * 255).astype(np.uint8)).save(f'{TMP}/{name}_{k}.png')
     path = write_glb(name, [dict(pos=P, nrm=N, uv=UV, idx=I, joints=J, weights=Q, tex=tex)], bones); print(f'  {time.time() - t:.0f}s'); return path

@@ -6,10 +6,11 @@ from PIL import Image
 import bake
 
 
-def shot(V, F, col, rough, metal, emi, out, center=(0, 2.6, 0), dist=13, size=560, views=((0.6, 0.15), (1.57, 0.08), (2.6, 0.35), (0.0, 0.1)), spp=20, fov=0.6):
+def shot(V, F, col, rough, metal, emi, out, center=(0, 2.6, 0), dist=13, size=560, views=((0.6, 0.15), (1.57, 0.08), (2.6, 0.35), (0.0, 0.1)), spp=20, fov=0.6, nrm=None):
     s = bake.reset(); s.cycles.samples = spp; s.cycles.use_denoising = False; s.view_settings.view_transform = 'AgX'
     s.world.use_nodes = True; bg = s.world.node_tree.nodes.get('Background') or s.world.node_tree.nodes.new('ShaderNodeBackground'); bg.inputs[0].default_value = (0.32, 0.37, 0.45, 1); bg.inputs[1].default_value = 0.75
     ob = bake.to_object('m', V, F, dict(col=np.asarray(col), orm=np.column_stack([np.ones(len(V)), rough, metal]), emi=np.asarray(emi)))
+    if nrm is not None: ob.data.normals_split_custom_set_from_vertices(np.asarray(nrm, float).tolist())
     m = bpy.data.materials.new('p'); m.use_nodes = True; nt = m.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     def vc(n): a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = n; return a.outputs[0]
     nt.links.new(vc('col'), b.inputs['Base Color']); sp = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(vc('orm'), sp.inputs[0]); nt.links.new(sp.outputs[1], b.inputs['Roughness']); nt.links.new(sp.outputs[2], b.inputs['Metallic'])

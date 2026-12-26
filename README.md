@@ -46,7 +46,8 @@ cd .. && python3 build.py
 | 檔案 | 內容 |
 | --- | --- |
 | `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss |
-| `chara.py` | 八個職位的角色與拉哈布雷亞 |
+| `chara.py` | 八個職位的角色與拉哈布雷亞（身體、頭髮、臉三件分開雕刻，再合成一個網格） |
+| `face.py` | 共用的臉：五官形狀與臉部上色（`python face.py f out.png` 單獨預覽，`m` 是男性） |
 | `props.py` | 火楔、爆破岩石、石牢、羽毛、浮游炮、松樹、岩柱、塔柱 |
 | `sculpt.py`、`bake.py` | 共用：雕刻、減面、展 UV、烘焙、寫 GLB |
 

@@ -126,7 +126,8 @@ const STANCE = {
 };
 const BULK = { MT: 1.1, OT: 1.14, D1: 1.05 };
 function character(role) {
-  const m = make('char_' + role.key.toLowerCase(), 'char', { glow: 4, scale: 1.08 });
+  const m = make('char_' + role.key.toLowerCase(), 'char', { glow: 4, scale: 1.08, rim: 0.09 });
+  m.group.traverse((q) => { q.receiveShadow = false; });   // 頭髮的影子打在臉上會變成一塊塊髒污
   Object.assign(m, { key: role.key, st: STANCE[role.key], phase: role.slot * 0.8, dead: false, swing: 0, cast: 0, hold: 0, death: 0, lastGcd: 0 });
   const k = BULK[role.key] || 1; m.b.hips.scale.set(k, 1, k); m.b.head.scale.set(1.12 / k, 1.12, 1.12 / k);
   return m;
