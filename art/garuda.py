@@ -29,7 +29,7 @@ def human():
 BODY = human(); J = {k: a for k, (a, _) in BODY.J.items()}; TIP = {k: b for k, (_, b) in BODY.J.items()}
 hip, knee, ank, sho, elb, wri = (J[n + '.R'] for n in ('upperleg01', 'lowerleg01', 'foot', 'upperarm01', 'lowerarm01', 'wrist')); lerp = lambda a, b, t: a + (b - a) * t
 s.add(BODY.prim(h=0.016, band=0.3, k=0.02))
-PLATE = blob((0, 3.48, 0.075), (0.262, 0.225, 0.13), (0.12, 0, 0), bone='chest', mat='dark', k=0.12); s.add(PLATE, blob((0, 3.62, 0.03), (0.25, 0.16, 0.12), bone='chest', mat='dark', k=0.1)); CORE = Sculpt().add(*s.prims)   # 一整片連續的護胸，羽甲長在上面
+PLATE = blob((0, 3.48, 0.075), (0.262, 0.225, 0.13), (0.12, 0, 0), bone='chest', mat='white', k=0.12); s.add(PLATE, blob((0, 3.62, 0.03), (0.25, 0.16, 0.12), bone='chest', mat='white', k=0.1)); CORE = Sculpt().add(*s.prims)   # 一整片連續的護胸，羽甲長在上面
 bl = lambda pts, w, th, up, bone, mat='dark', n=8, p=1.3, k=0.012, **q: s.add(blade(pts, w, th, up, n, p, bone=bone, mat=mat, k=k, **{**S, **q}))
 
 
@@ -88,7 +88,7 @@ NAMES = [b[0] for b in BONES]
 def tone(k):
     """底模皮膚的分區：束腰、前臂、膝下是深綠鱗甲（邊界是羽尖狀的鋸齒），其餘是白羽。"""
     P = k.V; x, y = np.abs(P[:, 0]), P[:, 1]; jag = 0.09 * np.abs(((np.arctan2(P[:, 0], P[:, 2]) * 4.5) % 1.0) - 0.5) * 2 + 0.03 * noise(P * 9); arm = smooth(0.42, 0.5, x) * smooth(1.9, 2.0, y)
-    fore = arm * smooth(-0.25, 0.2, (P * (np.sign(P[:, :1]) * (1, 0, 0) + (0, 1, 1)) - elb) @ (wri - elb) / float((wri - elb) @ (wri - elb)) + jag); leg = smooth(1.98, 1.86, y + jag); core = (1 - arm) * smooth(2.3, 2.38, y) * smooth(3.78, 3.7, y + jag * 0.5) * np.maximum(smooth(0.3, 0.2, x + jag * 0.5 - 0.05 * smooth(2.7, 3.0, y)), smooth(2.7, 2.78, y)) * smooth(0.4, 0.34, x); return {'dk': np.clip(np.maximum.reduce([fore, leg, core]), 0, 1).astype(np.float32)}
+    fore = arm * smooth(-0.25, 0.2, (P * (np.sign(P[:, :1]) * (1, 0, 0) + (0, 1, 1)) - elb) @ (wri - elb) / float((wri - elb) @ (wri - elb)) + jag); leg = smooth(1.98, 1.86, y + jag); core = (1 - arm) * smooth(2.3, 2.38, y) * smooth(3.3, 3.22, y + jag * 0.5) * np.maximum(smooth(0.3, 0.2, x + jag * 0.5 - 0.05 * smooth(2.7, 3.0, y)), smooth(2.7, 2.78, y)) * smooth(0.4, 0.34, x); return {'dk': np.clip(np.maximum.reduce([fore, leg, core]), 0, 1).astype(np.float32)}
 
 
 mix3 = lambda a, b, t: a * (1 - t) + b * t
@@ -112,8 +112,8 @@ def look(V, N, f):
     low = smooth(2.75, 2.1, V[:, 1]) * m('white'); c_white = ramp(0.62 + 0.28 * t1 + 0.12 * barb + 0.14 * (r1 - 0.5) + 0.1 * mid, 0x3c4c3e, 0x7f927e, 0xb2c0a9, 0xd6dfc8); c_white = mix(c_white, ramp(0.35 + 0.5 * t1 + 0.14 * barb + 0.12 * (r1 - 0.5), 0x2a3a1c, 0x6a7c3a, 0xc4d49a), (low * 0.85)[:, None]) * (mix3(0.55, 0.86, down) + mix3(0.45, 0.14, down) * smooth(0.0, 0.16, e1))[:, None] * (1 + 0.12 * vein)[:, None]
     gild = smooth(0.35, 0.9, cv); c_dark = ramp(0.34 + 0.2 * mid + 0.24 * (r2 - 0.5) + 0.16 * line + 0.34 * np.clip(cv, -1, 1), 0x040807, 0x0b1a15, 0x1c3a2d, 0x3f5c3c, 0x8a8a4e) * (1 - 0.6 * groove - 0.45 * (1 - sc))[:, None]; c_dark = mix(c_dark, rgb(0x9a8444), (gild * 0.3)[:, None])
     col = c_white * white[:, None] + c_dark * dark[:, None] + ramp(T * 1.05 + 0.08 * line + 0.05 * lam, 0x14201a, 0x3a1a10, 0xa83412, 0xf0742a, 0xffc070) * claw[:, None] + ramp(0.45 + 0.3 * mid + 0.3 * (r2 - 0.5), 0x241a0a, 0x6a5422, 0xa88f48) * (wing * (0.5 + 0.5 * sc))[:, None]
-    col = np.clip(col * (1 + 0.35 * np.clip(cv, 0, 1) - 0.6 * np.clip(-cv, 0, 1))[:, None], 0, 1); emi = rgb(0xff5a18) * (claw * smooth(0.55, 1.0, T) * 0.1)[:, None]
-    return col, np.clip(0.62 * white + 0.3 * dark + 0.28 * claw + 0.5 * wing + 0.12 * fine + 0.2 * groove * dark, 0.15, 1), 0.45 * dark * gild, emi, h
+    under = white * smooth(3.2, 3.32, V[:, 1]) * smooth(0.36, 0.28, np.abs(V[:, 0])); col = mix(col, ramp(0.5 + 0.3 * mid + 0.2 * barb, 0x4a5a52, 0x7d9088), (under * 0.85)[:, None]); col = np.clip(col * (1 + 0.35 * np.clip(cv, 0, 1) - 0.6 * np.clip(-cv, 0, 1))[:, None], 0, 1); emi = rgb(0xff5a18) * (claw * smooth(0.55, 1.0, T) * 0.1)[:, None]
+    return col, np.clip(0.62 * white + 0.44 * dark + 0.28 * claw + 0.5 * wing + 0.12 * fine + 0.2 * groove * dark, 0.15, 1), 0.45 * dark * gild, emi, h
 
 
 def feathers():

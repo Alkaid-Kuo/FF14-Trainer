@@ -14,7 +14,7 @@ def human():
     pose = {
         'root': b(1.7, 0.9, 1.6), 'spine05': b(1.8, 1.1, 1.75), 'spine04': b(1.95, 1.15, 2.0), 'spine03': b(1.95, 1.2, 2.0), 'spine02': b(1.85, 1.2, 1.85), 'spine01': b(1.7, 1.0, 1.75, rot=(0.12, 0, 0)), 'breast.R': b(1.85, 1.8, 1.85),
         'neck01': b(1.8, 0.3, 1.6, rot=(0.7, 0, 0), move=(0, -1.0, 0.9)), 'neck02': b(1.6, 0.3, 1.5), 'neck03': b(1.4, 0.3, 1.4), 'head': dict(rot=(-0.7, 0, 0), grow=0.7, move=(0, -0.2, 0)),
-        'clavicle.R': b(1.6, 1.45, 1.6), 'shoulder01.R': b(1.95, 1.2, 1.95), 'upperarm01.R': b(1.95, 1.35, 1.95, rot=(0, 0, 0.02)), 'upperarm02.R': b(1.85, 1.35, 1.85),
+        'clavicle.R': b(1.6, 1.45, 1.6), 'shoulder01.R': b(1.95, 1.2, 1.95), 'upperarm01.R': b(1.95, 1.35, 1.95, rot=(0, 0, 0.5)), 'upperarm02.R': b(1.85, 1.35, 1.85),
         'lowerarm01.R': b(2.7, 1.35, 2.6, rot=(0, 0, -0.38)), 'lowerarm02.R': b(3.5, 1.25, 3.3), 'wrist.R': dict(grow=2.35, rot=(0.25, 0, -0.12)),
         'pelvis.R': b(1.7, 1.5, 1.6), 'upperleg01.R': b(1.6, 0.56, 1.6, rot=(-0.12, 0, 0.14)), 'upperleg02.R': b(1.6, 0.42, 1.6), 'lowerleg01.R': b(1.75, 0.4, 1.7, rot=(0.2, 0, -0.14)), 'lowerleg02.R': b(2.4, 0.38, 2.1), 'foot.R': dict(grow=1.6),
     }
@@ -79,14 +79,14 @@ for i, x in enumerate((0.03, 0.085, 0.14, 0.192)):   # 上排平牙、下排牙�
 LOCKS = []
 
 
-def hair(pts, w, bone, n=12, thin=0.42, up_=(0, 0, 1), side=False, sym=True):
-    g.add(blade(pts, w, np.array(w) * thin, up_, n, 1.7, bone=bone, mat='hair', k=0.012, side=side, sym=sym)); LOCKS.append((np.array(pts), up_))
+def hair(pts, w, bone, n=12, thin=0.42, up_=(0, 0, 1), side=False, sym=True, k=0.012):
+    g.add(blade(pts, w, np.array(w) * thin, up_, n, 1.7, bone=bone, mat='hair', k=k, side=side, sym=sym)); LOCKS.append((np.array(pts), up_))
     if side: LOCKS.append((np.array(pts) * (-1, 1, 1), np.array(up_) * (-1, 1, 1)))
 
 
 
 for i in range(7):   # 從髮際線往後梳到束髮處
-    a = i / 6 * 1.5; x = np.sin(a) * 0.4; hair([at(x * 0.82, 0.41 + np.cos(a) * 0.1 - (0.1 if i > 3 else 0), 0.24 - 0.3 * a / 1.5), at(x * 1.08, 0.5 + np.cos(a) * 0.09 - 0.05 * a, 0.14 - 0.2 * a), at(x * 0.72, 0.62 - 0.02 * a, -0.1 - 0.1 * a), at(x * 0.2, 0.67, -0.24)], [0.03, 0.1, 0.1, 0.05], 'head', 9, 0.5, (np.sin(a), np.cos(a), 0.3), side=i > 0)
+    a = i / 6 * 1.5; x = np.sin(a) * 0.4; hair([at(x * 0.82, 0.41 + np.cos(a) * 0.1 - (0.1 if i > 3 else 0), 0.24 - 0.3 * a / 1.5), at(x * 1.08, 0.5 + np.cos(a) * 0.09 - 0.05 * a, 0.14 - 0.2 * a), at(x * 0.72, 0.62 - 0.02 * a, -0.1 - 0.1 * a), at(x * 0.2, 0.67, -0.24)], [0.03, 0.1, 0.1, 0.05], 'head', 9, 0.5, (np.sin(a), np.cos(a), 0.3), side=i > 0, k=0.09)
 TIE = at(0, 0.66, -0.24); g.add(cyl(TIE + (0, -0.07, 0.03), TIE + (0, 0.13, -0.05), 0.17, 0.15, r=0.03, bone='mane', mat='gold', k=0.01))
 # 馬尾：先高高揚起，再往後甩成長長的 S
 TAIL = catmull([TIE + (0, 0.05, 0), TIE + (0, 0.62, -0.1), TIE + (0, 1.2, -0.5), TIE + (0, 1.35, -1.25), TIE + (0, 0.95, -2.05), TIE + (0, 0.6, -2.85), TIE + (0, 0.85, -3.6)], 48); q = np.linspace(0, 1, 49); WD = np.interp(q, [0, 0.08, 0.25, 0.45, 0.7, 0.9, 1], [0.12, 0.2, 0.36, 0.38, 0.26, 0.12, 0.02]); TT = np.gradient(TAIL, axis=0); TT /= np.linalg.norm(TT, axis=1, keepdims=True); TN = np.cross(TT, (1, 0, 0))
@@ -124,7 +124,7 @@ def extra():
 
 def where(V):
     """手臂（含手）、前臂、腿的位置遮罩：岩層要順著各自的走向。"""
-    x, y = np.abs(V[:, 0]), V[:, 1]; arm = smooth(-0.12, 0.22, (x - 1.75) + 0.28 * (y - 4.4)) * smooth(0.0, 0.3, x - 1.2); fore = arm * smooth(elb[1] + 0.35, elb[1] - 0.25, y); leg = smooth(2.75, 2.35, y) * (1 - arm); return arm, fore, leg
+    x, y = np.abs(V[:, 0]), V[:, 1]; arm = smooth(-0.12, 0.22, (x - 1.75) + 0.28 * (y - 4.4)) * smooth(0.0, 0.3, x - 1.2); d = wri - elb; fore = arm * smooth(-0.15, 0.4, (np.column_stack([x, y, V[:, 2]]) - elb) @ (d / np.linalg.norm(d))); leg = smooth(2.75, 2.35, y) * (1 - arm); return arm, fore, leg
 
 
 def rockskin(V, q=1.0):
@@ -138,8 +138,8 @@ def rockskin(V, q=1.0):
 def torso(V, N):
     """腹肌與側腹：正中一道深溝、兩側外緣溝，橫向一層層的岩褶。回傳溝的深度 0～1 與鼓起。"""
     x, y = np.abs(V[:, 0]), V[:, 1]; arm, _, _ = where(V); m = (1 - arm) * smooth(2.55, 2.85, y) * smooth(4.75, 4.35, y); fr = smooth(0.1, 0.6, N[:, 2]) * smooth(1.25, 0.95, x)
-    mid = smooth(0.09, 0.0, x + 0.03 * noise(V * 2.0)) * smooth(0.2, 0.6, N[:, 2]); side = smooth(0.1, 0.0, np.abs(x - 0.86 + 0.12 * (y - 3.6) + 0.05 * noise(V * 1.7 + 3))) * fr
-    u = (y + 0.16 * x * x * (1 - fr) + 0.09 * noise(V * (0.9, 1.4, 0.9) + 5) + 0.06 * np.sign(V[:, 0]) * fr * 0.4) / 0.47; t = u - np.floor(u); row = np.maximum(smooth(0.13, 0.0, t), smooth(0.87, 1.0, t)); return m * np.maximum.reduce([0.9 * mid, 0.7 * side, row * (0.75 + 0.25 * (1 - fr))]), m * (1 - (2 * t - 1) ** 4)
+    mid = smooth(0.13, 0.0, x + 0.03 * noise(V * 2.0)) * smooth(0.2, 0.6, N[:, 2]); side = smooth(0.1, 0.0, np.abs(x - 0.86 + 0.12 * (y - 3.6) + 0.05 * noise(V * 1.7 + 3))) * fr
+    u = (y + 0.16 * x * x * (1 - fr) + 0.05 * noise(V * (0.9, 1.4, 0.9) + 5) + 0.06 * np.sign(V[:, 0]) * fr * 0.4) / 0.6; t = u - np.floor(u); row = np.maximum(smooth(0.13, 0.0, t), smooth(0.87, 1.0, t)); return m * np.maximum.reduce([0.9 * mid, 0.7 * side, row * (0.75 + 0.25 * (1 - fr))]), m * (1 - (2 * t - 1) ** 4)
 
 
 def push(head):
@@ -149,9 +149,9 @@ def push(head):
         return go
     def go(k):
         skin, stone = k.g('skin'), k.g('rock'); body = skin + stone; _, fore, _ = where(k.V)
-        groove, bulge = torso(k.V, k.N); k.push(skin * (0.075 * bulge - 0.12 * groove))
-        w = warp(k.V, 0.14, 1.2); arm = where(k.V)[0][:, None]; ids = cells(w * ((1 - arm) * (0.75, 1.5, 0.75) + arm * (1.2, 0.85, 1.2)), 0.5, 12, ids=True)[3]; k.V = facet(k.V, k.N, ids, body * (0.2 + 0.26 * fore)); k.N = normals(k.V, k.F)       # 每塊岩板壓出切面
-        g1, r1, g2, r2, fold = rockskin(k.V); k.push(body * ((0.026 + 0.05 * fore) * (r1 - 0.5) - (0.055 + 0.04 * fore) * g1 - 0.02 * g2 - 0.026 * fold + 0.016 * fbm(k.V * 3.2, 4)))
+        groove, bulge = torso(k.V, k.N); k.push(skin * (0.12 * bulge - 0.15 * groove))
+        w = warp(k.V, 0.14, 1.2); arm = where(k.V)[0][:, None]; ids = cells(w * ((1 - arm) * (0.75, 1.5, 0.75) + arm * (1.2, 0.85, 1.2)), 0.5, 12, ids=True)[3]; k.V = facet(k.V, k.N, ids, body * (0.1 + 0.32 * fore)); k.N = normals(k.V, k.F)       # 每塊岩板壓出切面
+        g1, r1, g2, r2, fold = rockskin(k.V); k.push(body * ((0.012 + 0.05 * fore) * (r1 - 0.5) - (0.034 + 0.05 * fore) * g1 - 0.007 * g2 - 0.008 * fold + 0.007 * fbm(k.V * 3.2, 4)))
     return go
 
 
@@ -167,13 +167,13 @@ def look(head):
         x = np.abs(V[:, 0]); flank = smooth(0.75, 1.3, x) * smooth(4.0, 3.5, V[:, 1]) * smooth(2.6, 3.0, V[:, 1]) * (1 - arm); _, e4, _ = cells(warp(V, 0.16, 1.6) * (1.15, 0.8, 1.15), 0.7, 11); on = smooth(0.1, 0.42, noise(V * 1.1 + 3) + 0.36 * fore + 0.1 * flank - 0.12) * np.clip(fore + 0.75 * flank + 0.5 * leg * smooth(0.7, 1.2, V[:, 1]), 0, 1) * body
         net = smooth(0.022, 0.005, e4 + 0.014 * fine) * on; halo = smooth(0.1, 0.0, e4) * on
         t = 0.36 + 0.3 * mid + 0.24 * (r1 - 0.5) + 0.2 * (r2 - 0.5) + 0.12 * (r3 - 0.5) + 0.2 * fine + 0.12 * pore + 0.08 * lay + 0.4 * np.clip(cv, -0.8, 1)
-        dark = ((1 - 0.78 * g1) * (1 - 0.6 * g2) * (1 - 0.3 * g3) * (1 - 0.62 * fold) * (1 - 0.6 * groove))[:, None]
-        col = ramp(t, 0x0e0b09, 0x2b231d, 0x5c4c3f, 0xa08a72) * body[:, None] * dark; col = mix(col, col * (0.86, 0.8, 1.12), (smooth(2.6, 0.6, V[:, 1]) * 0.7 * body)[:, None] if not head else 0); col = mix(col, ramp(halo, 0x1e0c06, 0x7a2c0c, 0xff8a20), (halo * 0.75)[:, None])
+        dark = ((1 - 0.7 * g1) * (1 - 0.42 * g2) * (1 - 0.3 * g3) * (1 - 0.36 * fold) * (1 - 0.7 * groove))[:, None]
+        col = ramp(t, 0x110b07, 0x35261a, 0x6e5238, 0xb8976c) * body[:, None] * dark; col = mix(col, col * (0.86, 0.8, 1.12), (smooth(2.6, 0.6, V[:, 1]) * 0.7 * body)[:, None] if not head else 0); col = mix(col, ramp(halo, 0x1e0c06, 0x7a2c0c, 0xff8a20), (halo * 0.75)[:, None])
         dust = smooth(0.1, 0.4, noise(V * 1.1 + 21) + 0.3 * fine) * smooth(0.35, 0.85, N[:, 1]) * body * (not head); col = mix(col, rgb(0x6f6450) * (1 + 0.5 * fine)[:, None] * dark, (dust * 0.4)[:, None])
-        col += ramp(0.6 + 0.62 * strand + 0.3 * cv, 0x3e3844, 0x8a8492, 0xc4c0c4, 0xeeeaea) * hr[:, None] + ramp(0.42 + 0.5 * mid + 0.4 * fine + 0.5 * cv, 0x1c1208, 0x55391a, 0xa87c3a, 0xe8c078) * m('gold')[:, None] + ramp(1 - T + 0.1 * mid + 0.1 * lay, 0xf4e8c4, 0xd9c08a, 0x7a5a30) * m('tooth')[:, None] + ramp(0.5 + 0.7 * noise(V * (40, 90, 40)), 0x1c130b, 0x5a4128) * m('cord')[:, None] + rgb(0xa82418) * m('bead')[:, None] + ramp(T + 0.16 * lay + 0.1 * fine, 0x1a1512, 0x4a3f36, 0x9c8a72) * m('nail')[:, None] + rgb(0x3a0f0a) * m('gum')[:, None] + rgb(0xffb020) * m('eye')[:, None]
+        col += ramp(0.6 + 0.62 * strand + 0.3 * cv, 0x35313a, 0x7a7580, 0xb6b2b6, 0xe6e2e0) * (hr * (1 - 0.5 * smooth(TIE[1] + 0.12, TIE[1] - 0.08, V[:, 1])))[:, None] + ramp(0.42 + 0.5 * mid + 0.4 * fine + 0.5 * cv, 0x1c1208, 0x55391a, 0xa87c3a, 0xe8c078) * m('gold')[:, None] + ramp(1 - T + 0.1 * mid + 0.1 * lay, 0xf4e8c4, 0xd9c08a, 0x7a5a30) * m('tooth')[:, None] + ramp(0.5 + 0.7 * noise(V * (40, 90, 40)), 0x1c130b, 0x5a4128) * m('cord')[:, None] + rgb(0xa82418) * m('bead')[:, None] + ramp(T + 0.16 * lay + 0.1 * fine, 0x1a1512, 0x4a3f36, 0x9c8a72) * m('nail')[:, None] + rgb(0x3a0f0a) * m('gum')[:, None] + rgb(0xffb020) * m('eye')[:, None]
         col = np.clip(col * (1 + 0.6 * np.clip(cv, 0, 1) - 0.6 * np.clip(-cv, 0, 1))[:, None], 0, 1)
         emi = mix(rgb(0xff6a08), rgb(0xffc840), net[:, None]) * (net * 0.85 + halo * 0.04)[:, None] + mix(rgb(0xff8a10), rgb(0xffe070), smooth(0.3, 0.95, m('eye'))[:, None]) * (m('eye') * 0.6)[:, None] + rgb(0xcfc8d0) * (hr * 0.008)[:, None]
-        h = body * (0.012 * fine + 0.004 * pore + 0.006 * lay - 0.03 * g1 - 0.022 * g2 - 0.01 * g3 - 0.022 * fold + 0.008 * r2) / q - 0.02 * net + hr * 0.0065 * strand + m('cord') * 0.006 * noise(V * (40, 90, 40)) + m('tooth') * 0.002 * lay + m('nail') * 0.004 * lay + m('gold') * 0.006 * fine
+        h = body * (0.012 * fine + 0.004 * pore + 0.006 * lay - 0.026 * g1 - 0.013 * g2 - 0.009 * g3 - 0.01 * fold + 0.005 * r2) / q - 0.02 * net + hr * 0.0065 * strand + m('cord') * 0.006 * noise(V * (40, 90, 40)) + m('tooth') * 0.002 * lay + m('nail') * 0.004 * lay + m('gold') * 0.006 * fine
         rough = 0.6 * body + 0.48 * hr + 0.42 * m('gold') + 0.4 * m('tooth') + 0.42 * m('nail') + 0.25 * m('bead') + 0.8 * m('cord') + 0.4 * m('eye') + 0.5 * m('gum') + (0.16 * fine + 0.1 * pore - 0.16 * np.clip(cv, 0, 1) + 0.25 * np.maximum(g1, fold) + 0.2 * dust) * body - 0.1 * strand * hr; return col, np.clip(rough, 0.25, 1), 0.9 * m('gold'), np.clip(emi, 0, 1), h
     return go
 

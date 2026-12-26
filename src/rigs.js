@@ -64,7 +64,7 @@ function animateTitan(m, p) {
   b.mane2.rotation.x = sin(t * 1.4 - 0.7) * 0.07 + walk * 0.12 - strike * 0.2; b.mane2.rotation.y = sin(t * 1.1 - 0.6) * 0.08; b.mane3.rotation.x = sin(t * 1.4 - 1.5) * 0.1 + walk * 0.1 - strike * 0.25; b.mane3.rotation.y = sin(t * 1.1 - 1.3) * 0.14;
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
     const sw = sin(phase + k) * walk, lift = max(0, Math.cos(phase + k)) * walk, foot = s === 'R' ? st : 0;
-    b['armU.' + s].rotation.x = -raise * 2.3 - strike * 1.0 + sw * 0.35 + st * 0.35 + br * 0.02; b['armU.' + s].rotation.z = sx * (0.06 + raise * 0.22 + br * 0.015);
+    b['armU.' + s].rotation.x = -raise * 2.1 - strike * 1.0 + sw * 0.35 + st * 0.35 + br * 0.02; b['armU.' + s].rotation.z = sx * (-0.4 + raise * 0.3 + br * 0.015);   // 模型的手臂是張開的（才不會跟身側黏住），待機時放下來
     b['armL.' + s].rotation.x = -0.18 - raise * 0.7 + strike * 0.25 - Math.abs(sw) * 0.2; b['hand.' + s].rotation.x = -raise * 0.2 + strike * 0.2;
     b['legU.' + s].rotation.x = -sw * 0.45 - foot * 0.75 - strike * 0.18; b['legL.' + s].rotation.x = lift * 0.6 + foot * 0.85 + strike * 0.3; b['foot.' + s].rotation.x = -lift * 0.15 - foot * 0.1 - strike * 0.12;
   }
@@ -106,7 +106,7 @@ function animateUltima(m, p) {
   b.spine.rotation.x = 0.03 - raise * 0.1 + strike * 0.16 + br * 0.01; b.chest.rotation.x = 0.03 - raise * 0.14 + strike * 0.22 + br * 0.014; b.chest.rotation.y = (1 - raise) * sin(t * 0.5) * 0.05;
   b.neck.rotation.x = strike * 0.08; b.head.rotation.x = -raise * 0.1 + strike * 0.12 + (1 - raise) * sin(t * 0.7) * 0.04; b.head.rotation.y = (1 - raise) * sin(t * 0.5 - 0.3) * 0.16; b.apron.rotation.x = -walk * 0.15 + sin(t * 1.4) * 0.03;
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
-    b['armU.' + s].rotation.x = -raise * 1.5 - strike * 1.0 + br * 0.03; b['armU.' + s].rotation.z = sx * (0.12 + raise * 0.55 - strike * 0.2); b['armL.' + s].rotation.x = -0.25 - raise * 0.5 + strike * 0.25; b['hand.' + s].rotation.x = -raise * 0.35 + strike * 0.3;
+    b['armU.' + s].rotation.x = -raise * 1.5 - strike * 1.0 + br * 0.03; b['armU.' + s].rotation.z = sx * (0.06 + raise * 0.4 - strike * 0.3); b['armL.' + s].rotation.x = -0.25 - raise * 0.5 + strike * 0.25; b['hand.' + s].rotation.x = -raise * 0.35 + strike * 0.3;
     for (const [q, ph, sg] of [['F', k, 1], ['B', k + PI, -1]]) {
       const sw = sin(phase + ph) * walk, lift = max(0, Math.cos(phase + ph)) * walk;
       b['leg' + q + 'U.' + s].rotation.x = -sw * 0.42 - sg * lift * 0.2; b['leg' + q + 'L.' + s].rotation.x = lift * 0.55; b['foot' + q + '.' + s].rotation.x = -lift * 0.3;

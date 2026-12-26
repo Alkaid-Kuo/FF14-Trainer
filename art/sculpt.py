@@ -154,6 +154,26 @@ def blade(pts, width, thick, up, n=10, p=1.25, **kw):
     return Prim(f, c.min(0) - m, c.max(0) + m, **kw)
 
 
+def plate(outline, o, n, up, form=None, th=0.035, seg=6, t=None, **kw):
+    """照輪廓裁出來的一整片甲。outline：平面上的輪廓 [(u, v)…]，(u, v, 1) 是尖角、其他點之間是平滑曲線；v 朝 up、u 朝 up×n，正面朝 n，o 是原點。
+    form(u, v)：每一點往正面隆起多少（弧度、中脊、翻邊）；th：半厚。T 預設是離邊的距離（0 在邊上、離邊 0.25 以上為 1），t(u, v, d) 可以換成別的。回傳的零件有 .at(u, v, lift)：甲面上的點。"""
+    o, n = v3(o), v3(n); n = n / np.linalg.norm(n); up = v3(up) - n * (v3(up) @ n); up /= np.linalg.norm(up); r = np.cross(up, n); form = form or (lambda u, v: 0 * u)
+    q = [tuple(p) for p in outline]; k = next((i for i, p in enumerate(q) if len(p) > 2), None)
+    if k is None: m = len(q); C = catmull([p[:2] for p in q[-2:] + q + q[:2]], (m + 3) * seg)[2 * seg:(m + 2) * seg]
+    else:
+        q = q[k:] + q[:k + 1]; cut = [i for i, p in enumerate(q) if len(p) > 2]; C = np.vstack([catmull([p[:2] for p in q[a:b + 1]], (b - a) * seg if b - a > 1 else 1)[:-1] for a, b in zip(cut, cut[1:])])
+    A, B = C, np.roll(C, -1, 0)
+    def f(X, Y, Z):
+        px, py, pz = X - F(o[0]), Y - F(o[1]), Z - F(o[2]); u, v, w = (px * F(a[0]) + py * F(a[1]) + pz * F(a[2]) for a in (r, up, n)); d = np.full(u.shape, 1e6, F); s = np.ones(u.shape, F)
+        for (ax, ay), (bx, by) in zip(A.astype(F), B.astype(F)):
+            ex, ey = bx - ax, by - ay; wx, wy = u - ax, v - ay; c = np.clip((wx * ex + wy * ey) / max(ex * ex + ey * ey, F(1e-9)), 0, 1); d = np.minimum(d, (wx - ex * c) ** 2 + (wy - ey * c) ** 2)
+            c1, c2, c3 = v >= ay, v < by, ex * wy > ey * wx; s = np.where((c1 & c2 & c3) | (~c1 & ~c2 & ~c3), -s, s)
+        d2 = s * np.sqrt(d); e = F(0.01); gu, gv = (form(u + e, v) - form(u - e, v)) / (2 * e), (form(u, v + e) - form(u, v - e)) / (2 * e); dw = np.abs(w - form(u, v)) / np.sqrt(1 + gu * gu + gv * gv) - th
+        c = th * 0.6; a, b = d2 + c, dw + c; return np.hypot(np.maximum(a, 0), np.maximum(b, 0)) + np.minimum(np.maximum(a, b), 0) - c, np.clip(-d2 / 0.25, 0, 1) if t is None else t(u, v, d2)
+    at = lambda u, v, lift=0.0: o + r * u + up * v + n * (float(form(np.float64(u), np.float64(v))) + lift)
+    S_ = np.array([at(a * k, b * k) for a, b in C for k in (0.33, 0.66, 1.0)]); m = th + 0.06; p = Prim(f, S_.min(0) - m, S_.max(0) + m, **kw); p.at = at; return p
+
+
 def cyl(a, b, r1, r2=None, r=0.004, **kw):
     """平口圓柱／圓台（護腕、束環、帽身）。"""
     a, b = v3(a), v3(b); r2 = r1 if r2 is None else r2; L = np.linalg.norm(b - a); d = (b - a) / L; m = max(r1, r2) + 0.01
@@ -355,6 +375,12 @@ def grain(V, curves, n=16):
         c = catmull(pts, n); t = np.gradient(c, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True); u = v3(up) * np.ones((n + 1, 1)); u = u - (u * t).sum(1, keepdims=True) * t; u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-6); P.append(c); U.append(u); A.append(np.cross(t, u)); L.append(np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]); Q.append(np.linspace(0, 1, n + 1)); I.append(np.full(n + 1, i))
     P, A, U, L, Q, I = map(np.concatenate, (P, A, U, L, Q, I)); d, j = cKDTree(P).query(V, k=3, workers=-1); w = 1 / (d + 1e-3); w = w * (I[j] == I[j[:, :1]]); w /= w.sum(1, keepdims=True); r = V[:, None] - P[j]
     return [(w * x).sum(1) for x in ((r * A[j]).sum(2), (r * U[j]).sum(2), L[j], Q[j])] + [I[j[:, 0]]]
+
+
+def fibers(V, flow, q=1.0):
+    """順著最近那條中線走的纖維（左右對稱）。flow：[(控制點, 扁面朝向)…]。回傳 (粗稜 -1～1, 細紋 -1～1, 深溝 0～1)。"""
+    P = V * (np.where(V[:, :1] < 0, -1, 1) * (1, 0, 0) + (0, 1, 1)); ac, lf, al, _, ii = grain(warp(P, 0.05 / q, 2.2 * q), flow, 24); r = np.hypot(ac, lf) + 1e-4; u, v = ac / r, lf / r; k = np.clip(r / 0.32, 0.6, 2.6); sd = ii * 7.31
+    c = lambda f, g_, o: noise(np.column_stack([u * f * k + sd + o, v * f * k, al * g_ * q])); big = c(4.2, 0.9, 0); fine = 0.6 * c(11, 1.7, 3) + 0.4 * c(24, 3.0, 5); gr = np.maximum(smooth(0.13, 0.0, np.abs(c(3.4, 0.7, 9))), 0.7 * smooth(0.16, 0.0, np.abs(c(7.5, 1.2, 12)))); return big, fine, gr
 
 
 def pair(name, parent, p, paired=()):
