@@ -1,6 +1,6 @@
 """產生模型：
   python make.py bake ifrit titan …      寫出 assets/<名稱>.glb（多個會並行）
-  python make.py preview ifrit out.png [中心高度 距離]   高模快速預覽
+  python make.py preview ifrit out.png [中心高度 距離]   高模快速預覽（角色沒有預覽，直接 bake 後在遊戲裡看）
 需要 Python 套件：bpy、numpy、scipy、scikit-image、pillow。"""
 import importlib, os, subprocess, sys
 
@@ -8,7 +8,7 @@ import importlib, os, subprocess, sys
 MODELS = {
     'ifrit': ('ifrit', {}, 15000, 1536), 'titan': ('titan', {}, 15000, 1536), 'garuda': ('garuda', {}, 20000, 1536), 'ultima': ('ultima', {}, 22000, 1536),
 }
-MODELS.update({'char_' + j.lower(): ('chara', dict(job=j), 0, 896) for j in ('MT', 'OT', 'H1', 'H2', 'D1', 'D2', 'D3', 'D4')})
+MODELS.update({'char_' + j.lower(): ('chara', dict(job=j), 0, 1024) for j in ('MT', 'OT', 'H1', 'H2', 'D1', 'D2', 'D3', 'D4')})
 
 MODELS['lahabrea'] = ('chara', dict(job='LA'), 0, 1024)
 MODELS.update({n: ('props', dict(prop=n), t, z) for n, t, z in (('nail', 1800, 512), ('bomb', 1300, 512), ('gaol', 2200, 512), ('spiny', 1600, 384), ('plume', 420, 256), ('bit', 1700, 384), ('pine', 1500, 512), ('spire', 1400, 512), ('pylon', 1500, 512))})
@@ -16,9 +16,8 @@ MODELS.update({n: ('props', dict(prop=n), t, z) for n, t, z in (('nail', 1800, 5
 
 def one(cmd, name, out=None, view=None):
     mod, var, tris, size = MODELS[name]; m = importlib.import_module(mod); at = lambda x: x[var['prop']] if isinstance(x, dict) else x
-    if mod == 'chara' and cmd == 'bake':
-        import outfit
-        if var['job'] in outfit.SUITS: return outfit.bake_job(name, var['job'], m.LOOK[var['job']], m.BONES, 1024)   # 新做法：一件件衣服與盔甲
+    if mod == 'chara':   # 角色：一件件衣服與盔甲，不是雕刻的
+        assert cmd == 'bake', '角色沒有預覽'; import outfit; return outfit.bake_job(name, var['job'], m.LOOK[var['job']], m.BONES, size)
     parts = m.surface(at(m.H) * (1.5 if cmd == 'preview' and not view else 1), **var)
     if isinstance(parts, tuple): parts = [dict(zip(('V', 'F', 'col', 'rough', 'metal', 'emi', 'weights'), parts), tris=tris, cage=at(m.CAGE))]   # 整隻一件
     if cmd == 'preview':

@@ -32,13 +32,14 @@ python3 build.py
 
 ## 美術素材
 
-模型、貼圖都是自己用程式雕刻、烘焙的，沒有使用遊戲原本的素材。要改外型才需要重新產生：
+沒有使用遊戲原本的素材。Boss、物件、地面，以及角色的服裝與武器，都是自己用程式做的；角色的臉、頭髮和身體底子取自 VRoid Studio 官方樣本角色（CC0，可自由使用與修改），第一次烘焙時會自動下載到 `art/.cache/` 並核對雜湊。要改外型才需要重新產生：
 
 ```sh
 pip install bpy numpy scipy scikit-image pillow   # 需要 bpy 支援的 Python 版本
 cd art
 python make.py preview ifrit /tmp/ifrit.png        # 快速預覽
 python make.py bake ifrit                          # 寫出 assets/ifrit.glb（可一次給多個名稱）
+python make.py bake char_mt char_h1 lahabrea       # 角色（char_ 加職位小寫），每個約 15 秒
 python ground.py grass dirt amber hex              # 四種地面
 cd .. && python3 build.py
 ```
@@ -46,12 +47,15 @@ cd .. && python3 build.py
 | 檔案 | 內容 |
 | --- | --- |
 | `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss |
-| `chara.py` | 八個職位的角色與拉哈布雷亞（身體、頭髮、臉三件分開雕刻，再合成一個網格） |
-| `face.py` | 共用的臉：五官形狀與臉部上色（`python face.py f out.png` 單獨預覽，`m` 是男性） |
+| `outfit.py` | 八個職位與拉哈布雷亞各穿什麼：一個職位一個函式，要改服裝從這裡改 |
+| `kit.py`、`arms.py` | 服裝零件庫（盔甲、外套、長袍、披風、腰帶…）；武器、帽子、眼鏡等配件 |
+| `head.py`、`vrm.py` | 臉與髮型：每個職位用哪個樣本、怎麼換色；讀取 VRM 檔 |
+| `body.py`、`tailor.py`、`assemble.py` | 身體底子、布料與板甲的製作工具、合併成一個 GLB |
+| `chara.py` | 角色共用的骨架與各職位顏色 |
 | `props.py` | 火楔、爆破岩石、石牢、羽毛、浮游炮、松樹、岩柱、塔柱 |
 | `sculpt.py`、`bake.py` | 共用：雕刻、減面、展 UV、烘焙、寫 GLB |
 
-Cloudflare 單一檔案上限 25 MB，`server/public/index.html` 目前約 18 MB。
+Cloudflare 單一檔案上限 25 MB，`server/public/index.html` 目前約 23 MB，再加新模型前要先注意大小。
 
 ## 部署到 Cloudflare（第一次設定）
 
