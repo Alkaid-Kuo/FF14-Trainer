@@ -93,7 +93,7 @@ function animateGaruda(m, p) {
     b['wingB2.' + s].rotation.z = sx * (g2 * amp * 1.3 - strike * 0.2); b['wingB2.' + s].rotation.y = sx * 0.1;
     b['armU.' + s].rotation.z = sx * (0.35 + raise * 1.25 - strike * 0.2); b['armU.' + s].rotation.x = -0.1 - raise * 0.4 - strike * 1.3 + sin(t * 1.2 + sx) * 0.05;
     b['armL.' + s].rotation.x = -0.35 - raise * 0.5 + strike * 0.2; b['armL.' + s].rotation.z = sx * raise * 0.5; b['hand.' + s].rotation.x = -0.1 - raise * 0.4 + strike * 0.3;
-    const lg = s === 'R' ? 0.28 : -0.06; b['legU.' + s].rotation.x = lg + sin(t * 1.5 + sx) * 0.05 - walk * 0.1; b['legL.' + s].rotation.x = 0.3 + lg * 0.6 + walk * 0.35; b['foot.' + s].rotation.x = 0.45 + sin(t * 1.3 + sx) * 0.08;
+    const lg = s === 'R' ? 0.2 : -0.08; b['legU.' + s].rotation.x = lg + sin(t * 1.5 + sx) * 0.05 - walk * 0.1; b['legL.' + s].rotation.x = 0.14 + lg * 0.8 + walk * 0.35; b['foot.' + s].rotation.x = 0.3 + sin(t * 1.3 + sx) * 0.08;
   }
   m.mat.emissiveIntensity = 3.5 + raise * 3;
 }

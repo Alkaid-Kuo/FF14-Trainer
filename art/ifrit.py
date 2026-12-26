@@ -1,4 +1,4 @@
-"""伊弗利特：低伏前撲的赤紅火龍。頭小、壓低往前伸，兩根帶橫肋的大角往上繞、再往前挑；頸背隆起蟹鉗般的厚甲塊；
+"""伊弗利特：低伏前撲的赤紅火龍。頭小、張著嘴水平往前伸；兩根大角從後腦往上拱、越過頭頂往前，尖端再往外上挑，外側一條深色稜脊、內側一格格的角質節片；頸背隆起蟹鉗般的厚甲塊；
 肩頭蚌殼狀圓甲、前臂往後長成骨刺、大手長爪；皮膚是沿著四肢走的木紋狀纖維，縫裡透橘；節甲長尾高高揚起，尾端一把橘黃長刃。"""
 import numpy as np
 from sculpt import *
@@ -7,7 +7,7 @@ H = 0.031; VIEW = ((0, 3.2, -1.0), 18)
 S = dict(side=True); R = np.random.RandomState(3); Y, Z = np.array([0, 1.0, 0]), np.array([0, 0, 1.0])
 s = Sculpt()
 # ---------------------------------------------------------------- 頸背到臀的中軸：(y, z, 半徑)
-AX = np.array([(3.62, 2.35, 0.34), (3.86, 1.98, 0.44), (4.24, 1.5, 0.62), (4.52, 0.85, 0.86), (4.45, 0.1, 0.84), (4.0, -0.6, 0.6), (3.55, -1.2, 0.44), (3.3, -1.8, 0.56)])
+AX = np.array([(4.0, 2.45, 0.32), (4.14, 2.02, 0.43), (4.36, 1.5, 0.62), (4.54, 0.85, 0.86), (4.45, 0.1, 0.84), (4.0, -0.6, 0.6), (3.55, -1.2, 0.44), (3.3, -1.8, 0.56)])
 ax = catmull(AX, 70); tg = np.gradient(ax[:, :2], axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True); up = np.column_stack([-tg[:, 1], tg[:, 0]]); up *= np.sign(up[:, :1])
 bone_at = lambda z: 'neck' if z > 1.8 else 'chest' if z > -0.3 else 'spine' if z > -1.2 else 'hips'
 for i in range(0, 70, 5): a, b = ax[i], ax[i + 5]; s.add(limb((0, a[0], a[1]), (0, b[0], b[1]), a[2], b[2], bone=bone_at((a[1] + b[1]) / 2), k=0.18))
@@ -16,12 +16,12 @@ mus = lambda pts, r, bone, k=0.12, n=8, **q: s.add(tube(pts, r, n, bone=bone, k=
 s.add(
     blob((0, 3.75, 0.75), (0.86, 0.92, 1.15), (0.15, 0, 0), bone='chest', k=0.3), blob((0, 3.1, 1.0), (0.4, 0.42, 0.85), (0.3, 0, 0), bone='chest', k=0.3),      # 肋骨籠、龍骨突
     limb((0, 3.5, 0.0), (0, 3.15, -1.35), 0.62, 0.36, bone='spine', k=0.3), blob((0, 3.05, -1.85), (0.58, 0.56, 0.68), bone='hips', k=0.25), blob((0.72, 4.15, 0.35), (0.7, 0.52, 0.8), (0, 0, -0.35), bone='chest', k=0.25, **S),
-    limb(SHO, ELB, 0.4, 0.32, bone='armU', k=0.2, **S), limb(ELB, WRI, 0.42, 0.19, bone='armL', k=0.15, **S),
+    limb(SHO, ELB, 0.33, 0.25, bone='armU', k=0.2, **S), limb(ELB, WRI, 0.33, 0.155, bone='armL', k=0.15, **S),
     limb(HIP, KNE, 0.58, 0.32, bone='legU', mat='red', k=0.22, **S), limb(KNE, ANK, 0.3, 0.16, bone='legL', k=0.12, **S), limb(ANK, FOO, 0.18, 0.16, bone='foot', k=0.08, **S),
 )
 # 上臂三束、前臂四束肌肉：從肩、肘出發收成腱
-mus([SHO + (0.1, -0.1, 0.25), (1.75, 3.55, 0.28), (1.98, 2.95, -0.1), ELB + (-0.05, -0.12, 0.35)], [0.16, 0.27, 0.22, 0.09], 'armU'); mus([SHO + (0.2, -0.1, -0.2), (1.92, 3.5, -0.42), (2.14, 2.95, -0.75)], [0.16, 0.26, 0.13], 'armU'); mus([SHO + (-0.15, -0.2, 0.0), (1.48, 3.45, -0.02), (1.88, 2.8, -0.42)], [0.16, 0.24, 0.11], 'armU')
-mus([ELB + (0.12, 0.12, 0.1), (2.28, 2.35, 0.1), (2.16, 1.7, 0.72), WRI + (0.08, 0.1, -0.08)], [0.2, 0.3, 0.2, 0.08], 'armL'); mus([ELB + (-0.1, 0.12, 0.25), (1.98, 2.45, 0.28), (1.96, 1.75, 0.85), WRI + (0, 0.14, 0.02)], [0.16, 0.27, 0.17, 0.08], 'armL'); mus([ELB + (-0.12, -0.1, 0.0), (1.9, 2.1, -0.05), (1.88, 1.5, 0.62), WRI + (-0.08, 0.02, -0.1)], [0.17, 0.25, 0.16, 0.07], 'armL'); mus([ELB + (0.05, -0.15, -0.05), (2.12, 1.95, -0.08), (2.05, 1.35, 0.68), WRI + (0.05, -0.05, -0.12)], [0.18, 0.24, 0.14, 0.07], 'armL')
+mus([SHO + (0.1, -0.1, 0.25), (1.75, 3.55, 0.28), (1.98, 2.95, -0.1), ELB + (-0.05, -0.12, 0.35)], [0.138, 0.232, 0.189, 0.077], 'armU'); mus([SHO + (0.2, -0.1, -0.2), (1.92, 3.5, -0.42), (2.14, 2.95, -0.75)], [0.138, 0.224, 0.112], 'armU'); mus([SHO + (-0.15, -0.2, 0.0), (1.48, 3.45, -0.02), (1.88, 2.8, -0.42)], [0.138, 0.206, 0.095], 'armU')
+mus([ELB + (0.12, 0.12, 0.1), (2.28, 2.35, 0.1), (2.16, 1.7, 0.72), WRI + (0.08, 0.1, -0.08)], [0.172, 0.258, 0.172, 0.069], 'armL'); mus([ELB + (-0.1, 0.12, 0.25), (1.98, 2.45, 0.28), (1.96, 1.75, 0.85), WRI + (0, 0.14, 0.02)], [0.138, 0.232, 0.146, 0.069], 'armL'); mus([ELB + (-0.12, -0.1, 0.0), (1.9, 2.1, -0.05), (1.88, 1.5, 0.62), WRI + (-0.08, 0.02, -0.1)], [0.146, 0.215, 0.138, 0.060], 'armL'); mus([ELB + (0.05, -0.15, -0.05), (2.12, 1.95, -0.08), (2.05, 1.35, 0.68), WRI + (0.05, -0.05, -0.12)], [0.155, 0.206, 0.120, 0.060], 'armL')
 s.add(blob(WRI + (0.02, 0.05, 0.0), (0.27, 0.22, 0.25), bone='armL', k=0.05, **S), blob(WRI + (0.15, 0.12, -0.02), (0.15, 0.14, 0.15), bone='armL', k=0.03, **S), blob(WRI + (-0.14, 0.1, 0.02), (0.13, 0.12, 0.14), bone='armL', k=0.03, **S))     # 腕骨突
 # 大腿的旋渦狀肌肉、膝、收緊的小腿、腳踝像袖口一樣外翻
 mus([HIP + (0.1, 0.5, -0.1), (1.12, 3.0, -1.35), (1.36, 2.55, -0.92)], [0.2, 0.34, 0.16], 'legU', mat='red', k=0.08); mus([HIP + (0.25, 0.1, -0.45), (1.12, 2.5, -1.75), (1.3, 2.15, -1.2)], [0.2, 0.34, 0.14], 'legU', mat='red', k=0.08); mus([HIP + (0.35, 0.35, -0.35), (1.3, 2.8, -1.6), (1.44, 2.35, -1.1)], [0.14, 0.24, 0.1], 'legU', mat='red', k=0.06)
@@ -65,11 +65,11 @@ def shell(c, n, fwd, w, L, th, bone, side=True, k=0.018, mat='red'):
 
 
 # 駝峰：正中一排最大，兩側各兩排交錯、越往下越小；每塊大小、角度都不同
-for col, (a, sc, off, n) in enumerate(((0.0, 1.0, 0.0, 8), (0.72, 0.95, 0.5, 8), (1.3, 0.8, 0.0, 7), (1.74, 0.6, 0.5, 5))):
+for col, (a, sc, off, n) in enumerate(((0.0, 1.12, 0.0, 6), (0.66, 1.2, 0.5, 6), (1.24, 1.0, 0.0, 5), (1.72, 0.74, 0.5, 4))):
     for j in range(n):
-        q = (j + off) / 7.4; u = 1.5 + 58 * min(q, 1.0); i = int(u); y0, z0, rad = ax[i]; n2, t2 = up[i], tg[i]; nn = np.array([np.sin(a), n2[0] * np.cos(a), n2[1] * np.cos(a)]); big = np.interp(rad, [0.34, 0.5, 0.86], [0.21, 0.36, 0.56]) * sc * R.uniform(0.88, 1.12)
+        q = (j + off) / 5.4; u = 1.5 + 58 * min(q, 1.0); i = int(u); y0, z0, rad = ax[i]; n2, t2 = up[i], tg[i]; nn = np.array([np.sin(a), n2[0] * np.cos(a), n2[1] * np.cos(a)]); big = np.interp(rad, [0.34, 0.5, 0.86], [0.21, 0.36, 0.56]) * sc * R.uniform(0.88, 1.12)
         if a > 1.5 and not -0.2 < z0 < 1.9: continue
-        shell(np.array([0, y0, z0]) + nn * (rad - 0.02), nn + R.uniform(-0.12, 0.12, 3) * (a > 0), np.array([R.uniform(-0.2, 0.2) * (a > 0), t2[0], t2[1]]) * np.sign(t2[1] if abs(t2[1]) > 1e-6 else 1), big * (1.12 if a == 0 else 1.0), big * 1.4, big * R.uniform(0.6, 0.8), bone_at(z0), side=a > 0)
+        shell(np.array([0, y0, z0]) + nn * (rad - 0.02), nn + R.uniform(-0.12, 0.12, 3) * (a > 0), np.array([R.uniform(-0.2, 0.2) * (a > 0), t2[0], t2[1]]) * np.sign(t2[1] if abs(t2[1]) > 1e-6 else 1), big * (0.86 if a == 0 else 0.9), big * 1.35, big * R.uniform(0.66, 0.9), bone_at(z0), side=a > 0)
 # 肩甲：一片大蚌殼罩住肩頭，下緣外翻；臀甲
 CAP = v3((1.5, 4.12, 0.3)); CR = euler(0.1, 0, -0.55); s.add(blob(CAP, (0.66, 0.46, 0.8), CR, bone='armU', mat='cap', k=0.03, **S), blob(CAP + CR @ v3((0.1, -0.2, 0)), (0.7, 0.17, 0.86), CR, bone='armU', mat='cap', k=0.14, **S), blade([CAP + CR @ v3(c) for c in ((-0.35, 0.36, 0.1), (0.1, 0.47, 0.05), (0.5, 0.26, 0.0), (0.74, -0.12, -0.02), (0.8, -0.42, -0.02))], [0.1, 0.17, 0.2, 0.17, 0.02], [0.06, 0.08, 0.09, 0.08, 0.02], CR @ v3((0.7, 1, 0)), 8, 1.5, bone='armU', mat='cap', k=0.12, **S))
 for x, y, z, w in ((0.0, 3.72, -1.6, 0.27), (0.42, 3.55, -1.75, 0.27), (0.0, 3.68, -2.05, 0.26), (0.62, 3.2, -2.15, 0.25), (0.35, 3.45, -2.3, 0.24)): shell((x, y, z), (x * 1.3, 1, -0.2), (0, 0.1, 1), w, w * 1.4, w * 0.6, 'hips', side=x > 0)
@@ -77,10 +77,10 @@ for i in range(20):   # 尾巴兩排珠狀節甲
     r = tr[i]; nz = np.cross(tt[i], (1, 0, 0)); nz *= np.sign(nz[1] if abs(nz[1]) > 0.2 else -nz[2])
     for a in (0.42, 1.2): nn = np.array([np.sin(a), 0, 0]) + np.cos(a) * nz; w = r * (0.5 if a < 1 else 0.42); shell(tc[i] + nn * r * 0.9, nn, -tt[i], w, max(0.13, w * 1.25), w * 0.75, tb(i), k=0.015)
 # 腹側的肋狀皺板：從胸口的龍骨往兩側斜上
-for i in range(9): z = 1.75 - i * 0.3; yb = 3.05 - 0.42 * np.sin(np.clip((1.9 - z) / 2.6, 0, 1) * np.pi) + 0.16 * (z < 0) * -z; w = 0.62 if i < 6 else 0.42; s.add(blade([(0, yb + 0.06, z + 0.12), (w * 0.45, yb + 0.16, z + 0.02), (w * 0.95, yb + 0.5, z - 0.14), (w * 1.18, yb + 0.9, z - 0.22)], [0.12, 0.13, 0.11, 0.03], [0.07, 0.075, 0.06, 0.02], (0.4, -1, 0.1), 8, 2.0, bone='chest' if z > -0.3 else 'spine', mat='belly', k=0.04, **S))
+for i in range(1, 9): z = 1.75 - i * 0.3; yb = 3.05 - 0.42 * np.sin(np.clip((1.9 - z) / 2.6, 0, 1) * np.pi) + 0.16 * (z < 0) * -z; w = 0.62 if i < 6 else 0.42; s.add(blade([(0, yb + 0.06, z + 0.12), (w * 0.45, yb + 0.16, z + 0.02), (w * 0.95, yb + 0.5, z - 0.14), (w * 1.18, yb + 0.9, z - 0.22)], [0.12, 0.13, 0.11, 0.03], [0.07, 0.075, 0.06, 0.02], (0.4, -1, 0.1), 8, 2.0, bone='chest' if z > -0.3 else 'spine', mat='belly', k=0.04, **S))
 
 # ---------------------------------------------------------------- 頭：另外一件，格子細一倍。先照「頭朝 +z」做，再低頭
-P0 = np.array([0, 3.45, 2.95]); PITCH = 0.24; HR = euler(PITCH, 0, 0); K = 1.22
+P0 = np.array([0, 3.98, 3.02]); PITCH = 0.1; HR = euler(PITCH, 0, 0); K = 1.22
 g = Sculpt(); at = lambda *q: P0 + HR @ (np.array(q, float) * K); dr = lambda *q: HR @ np.array(q, float); HS = dict(bone='head', **S)
 hb = lambda c, r, rot=(0, 0, 0), **kw: blob(at(*c), np.array(r) * K, HR @ euler(*rot), **kw); hl = lambda a, b, r1, r2, **kw: limb(at(*a), at(*b), r1 * K, r2 * K, **kw); ht = lambda pts, r, n=8, **kw: tube([at(*q) for q in pts], np.array(r) * K, n, **kw)
 hs = lambda pts, w, th, u, n=8, p=1.35, **kw: blade([at(*q) for q in pts], np.array(w) * K, np.array(th) * K, dr(*u), n, p, **kw)
@@ -104,13 +104,34 @@ for x, y, z, L in ((0.33, -0.02, 0.1, 0.34), (0.3, 0.12, -0.2, 0.3), (0.34, -0.1
 for i in range(6):   # 上下兩排尖牙
     f = i / 5; z = 0.36 + 0.55 * f; x = 0.185 - 0.115 * f; L = (0.12, 0.09, 0.14, 0.1, 0.17, 0.15)[i]; g.add(hs([(x, -0.11 - 0.02 * f, z), (x * 1.04, -0.14 - L * 0.6, z + 0.012), (x * 0.98, -0.13 - L, z + 0.03)], [0.026, 0.02, 0.003], [0.024, 0.017, 0.003], (0, 0, 1), 4, 2.0, bone='head', mat='tooth', k=0.006, **S))
     z -= 0.09; yj = -0.29 - 0.09 * f; g.add(hs([(x * 0.86, yj - 0.02, z), (x * 0.94, yj + L * 0.4, z + 0.02), (x * 0.98, yj + L * 1.05, z + 0.04)], [0.026, 0.02, 0.003], [0.024, 0.017, 0.003], (0, 0, 1), 4, 2.0, bone='jaw', mat='tooth', k=0.006, **S))
-# 大角：從後腦長出，先往上往外繞過頭側，再往前伸、尖端往上挑
-HORN = [(0.2, 0.2, -0.22), (0.42, 0.62, -0.42), (0.72, 0.92, -0.22), (0.96, 0.86, 0.32), (1.06, 0.5, 0.86), (1.04, 0.22, 1.42), (0.94, 0.24, 1.96), (0.84, 0.5, 2.42)]; HR_ = [0.175, 0.19, 0.188, 0.17, 0.142, 0.108, 0.064, 0.005]
-g.add(ht(HORN, HR_, 28, bone='head', mat='horn', k=0.03, **S))
+# 大角：後腦長出，根部最粗，往上往外拱過頭頂、往前伸，尖端再往外上挑成細長的象牙尖
+HORN = [(0.2, 0.12, -0.12), (0.42, 0.5, -0.27), (0.64, 0.86, -0.16), (0.82, 1.05, 0.2), (0.95, 1.0, 0.65), (1.04, 0.84, 1.1), (1.13, 0.72, 1.52), (1.28, 0.78, 1.96), (1.5, 1.06, 2.38)]; HW = [0.2, 0.225, 0.23, 0.222, 0.2, 0.165, 0.115, 0.065, 0.004]
+g.add(ht(HORN, HW, 36, bone='head', mat='horn', k=0.03, **S)); HC = catmull([at(*q) for q in HORN], 240); HT = np.gradient(HC, axis=0); HT /= np.linalg.norm(HT, axis=1, keepdims=True)
+HO = dr(0.12, 0.8, -0.6) * np.ones((241, 1)); HO -= (HO * HT).sum(1, keepdims=True) * HT; HO /= np.linalg.norm(HO, axis=1, keepdims=True); HB = np.cross(HT, HO); HWR = np.interp(np.linspace(0, 1, 241), np.linspace(0, 1, 9), HW) * K      # 外側（稜脊）的方向、橫向、半徑
+for i in range(26): u = 12 + i * 6.4; j = int(u); r = HWR[j]; c = HC[j] + HO[j] * r * 0.93; g.add(blade([c - HT[j] * r * 0.42, c + HO[j] * r * 0.1, c + HT[j] * r * 0.4 + HO[j] * r * 0.16], [r * 0.34, r * 0.42, r * 0.3], [r * 0.16, r * 0.24, r * 0.1], HO[j], 4, 2.0, bone='head', mat='keel', k=0.012, **S))      # 稜脊：一節疊一節
+
+
+def horn_uv(V):
+    """角的表面座標：沿長度 0～1、離稜脊的角度（1＝稜脊、-1＝內側）、橫向。"""
+    from scipy.spatial import cKDTree
+    P = V * (np.sign(V[:, :1]) * (1, 0, 0) + (0, 1, 1)); j = cKDTree(HC).query(P)[1]; d = P - HC[j]; d = d - (d * HT[j]).sum(1, keepdims=True) * HT[j]; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6); t = j / 240 + ((P - HC[j]) * HT[j]).sum(1) / np.linalg.norm(np.diff(HC, axis=0), axis=1).sum(); return t, (d * HO[j]).sum(1), (d * HB[j]).sum(1)
+
+
+def plates(V):
+    """內側的角質節片：回傳 (沿長度, 節縫 0～1, 節片區 0～1, 縱向分界)。"""
+    t, c, b = horn_uv(V); q = t * (17 + 11 * t) + 0.16 * np.sin(b * 3) + 0.16 * noise(V * 3.5); e = np.abs(q % 1.0 - 0.5) * 2; ln = smooth(0.12, 0.03, np.abs(c - 0.42 + 0.06 * noise(V * 4))); zone = smooth(0.5, 0.36, c) * smooth(0.78, 0.66, t); return t, smooth(0.8, 0.97, e) * smooth(-1.0, 0.1, c + 0.3 * noise(V * 5)), zone, ln * smooth(0.8, 0.68, t)
+
+
 _s = s; s = g     # shell() 往 g 加
 for i in range(5): a = i * 0.42; shell(at(np.sin(a) * 0.29, 0.03 + np.cos(a) * 0.25, -0.3), dr(np.sin(a), np.cos(a), 0), dr(0, 0.1, 1), 0.15 * K, 0.24 * K, 0.085 * K, 'neck' if i else 'head', side=i > 0)
 s = _s
 
+JO = at(0, -0.17, 0.02); JR = euler(0.24, 0, 0)      # 嘴張開：下顎整組繞關節往下轉
+for p in g.prims:
+    if p.bone != 'jaw': continue
+    c = np.array([[x, y, z] for x in (p.lo[0], p.hi[0]) for y in (p.lo[1], p.hi[1]) for z in (p.lo[2], p.hi[2])]); c = (c - JO) @ JR.T + JO; p.lo, p.hi = c.min(0), c.max(0)
+    p.f = (lambda f: lambda X, Y_, Z_: f(X, *(lambda y, z: (JR[1, 1] * y + JR[2, 1] * z + JO[1], JR[1, 2] * y + JR[2, 2] * z + JO[2]))(Y_ - JO[1], Z_ - JO[2])))(p.f)
+PIECES = [(s, 1), (g, 0.5)]
 PR = ('armU', 'armL', 'legU', 'legL')
 BONES = [('root', None, (0, 0, 0)), ('hips', 'root', (0, 3.1, -1.7)), ('spine', 'hips', (0, 3.4, -1.0)), ('chest', 'spine', (0, 3.8, -0.2)), ('neck', 'chest', (0, 3.9, 1.75)), ('head', 'neck', tuple(at(0, 0, -0.35))), ('jaw', 'head', tuple(at(0, -0.17, 0.02)))]
 BONES += pair('armU', 'chest', SHO) + pair('armL', 'armU', ELB, PR) + pair('hand', 'armL', WRI, PR)
@@ -126,25 +147,25 @@ FLOW += [([(0, a, b) for a, b, _ in AX[::-1]], (0, 1, 0)), ([tuple(c) for c in t
 def push(head):
     q = 2.0 if head else 1.0
     def go(k):
-        V, T, m = k.V, k.T, k.g; w = warp(V, 0.05 / q, 2.5 * q); red, skin = m('red'), m('skin') + 0.8 * m('belly'); big, fine, gr = fibers(V, FLOW, q); ring = np.abs(((T * 33) % 1.0) - 0.5) * 2
+        V, T, m = k.V, k.T, k.g; w = warp(V, 0.05 / q, 2.5 * q); red, skin = m('red'), m('skin') + 0.8 * m('belly'); big, fine, gr = fibers(V, FLOW, q)
         ids = cells(w * (1, 1.1, 1), 0.2 / q, 9, ids=True)[3]; k.V = facet(V, k.N, ids, red * (0.3 if not head else 0.25)); k.N = normals(k.V, k.F)       # 甲塊表面削出不規則的稜面
-        k.push((skin * (0.034 * big + 0.016 * fine - 0.036 * gr) + red * (0.012 * noise(w * 4 * q) + 0.005 * noise(V * 11 * q)) + m('cap') * (0.012 * big) + m('spur') * (0.012 * noise(V * (5, 5, 3)) + 0.006 * np.sin(T * 60) * smooth(0.35, 0.6, T) * smooth(1.0, 0.85, T)) + m('horn') * 0.026 * (smooth(0.0, 0.5, ring) - 0.7) * smooth(0.9, 0.62, T)) / q)
+        k.push((skin * (0.034 * big + 0.016 * fine - 0.036 * gr) + red * (0.012 * noise(w * 4 * q) + 0.005 * noise(V * 11 * q)) + m('cap') * (0.012 * big) + m('spur') * (0.012 * noise(V * (5, 5, 3)) + 0.006 * np.sin(T * 60) * smooth(0.35, 0.6, T) * smooth(1.0, 0.85, T)) + (m('horn') * (lambda P: 0.03 * P[2] * (0.45 - P[1]) - 0.018 * P[3])(plates(V)) if head else 0) + m('keel') * 0.01 * noise(V * 14)) / q)
     return go
 
 
 def look(head):
     q = 2.0 if head else 1.0
     def go(V, N, f):
-        m = GET(f); T, cv = f['T'], np.clip(f['cv'], -1, 1); skin, red, cap, belly, spur, tail, horn, claw, tooth = (m(k) for k in ('skin', 'red', 'cap', 'belly', 'spur', 'tail', 'horn', 'claw', 'tooth')); w = warp(V, 0.05 / q, 2.5 * q); w2 = warp(V, 0.02 / q, 9 * q)
+        m = GET(f); T, cv = f['T'], np.clip(f['cv'], -1, 1); skin, red, cap, belly, spur, tail, horn, keel, claw, tooth = (m(k) for k in ('skin', 'red', 'cap', 'belly', 'spur', 'tail', 'horn', 'keel', 'claw', 'tooth')); hu, seam, zone, ln = plates(V) if head else (0 * T,) * 4; w = warp(V, 0.05 / q, 2.5 * q); w2 = warp(V, 0.02 / q, 9 * q)
         mid, fin, grit = fbm(V * 2.6 * q, 3), fbm(V * 24 * q, 3), noise(V * 75 * q); big, fib, gr = fibers(V, FLOW, q); hair = noise(np.column_stack([fib * 9, big * 14, (V[:, 0] + V[:, 1] + V[:, 2]) * 3 * q]))
         # 甲：木紋般的同心刻紋、細裂縫
         k1, k2 = crease(w * 3.0 * q + 40, 0.04), crease(w2 * 7 * q + 60, 0.07); swirl = np.sin(noise(w * (1.2, 2.6, 0.9) * q + 5) * 15 + 3.5 * noise(w2 * 2.4 * q)) * (0.35 + 0.65 * smooth(-0.3, 0.3, noise(V * 2.3 + 8))); sl = smooth(-0.55, -0.95, swirl)
-        ring = np.abs(((T * 33) % 1.0) - 0.5) * 2; groove = smooth(0.26, 0.05, ring); lam = noise(np.column_stack([T * 260, V[:, 0] * 3, V[:, 2] * 3])); grain_ = noise(w2 * (38, 6, 38) * q)
+        lam = noise(np.column_stack([T * 260, V[:, 0] * 3, V[:, 2] * 3])); grain_ = noise(w2 * (38, 6, 38) * q)
         body = skin + belly; limb_ = 0 * T if head else smooth(1.1, 1.5, np.abs(V[:, 0])); low = 0 * T if head else smooth(3.2, 1.6, V[:, 1]) * limb_
-        h = body * (0.011 * fib + 0.005 * hair - 0.016 * gr + 0.0018 * grit) + (red + cap) * (0.004 * fin - 0.012 * k1 - 0.007 * k2 - 0.006 * sl + 0.0015 * grit) + (spur + tail) * (0.007 * grain_ + 0.004 * lam) + horn * (0.004 * lam + 0.003 * grain_ - 0.012 * groove) + claw * 0.002 * grain_
+        h = body * (0.011 * fib + 0.005 * hair - 0.016 * gr + 0.0018 * grit) + (red + cap) * (0.004 * fin - 0.012 * k1 - 0.007 * k2 - 0.006 * sl + 0.0015 * grit) + (spur + tail) * (0.007 * grain_ + 0.004 * lam) + horn * (0.0035 * grain_ + 0.002 * lam - 0.012 * seam * zone - 0.008 * ln) + keel * 0.006 * grain_ + claw * 0.002 * grain_
         # 皮：深褐近黑的稜、橘紅的溝，溝裡最深處透亮；手臂偏灰紫
         t = 0.36 + 0.3 * big + 0.36 * fib + 0.14 * hair + 0.18 * mid + 0.3 * cv; c_skin = mix(ramp(t, 0x120908, 0x34180f, 0x6e3820, 0xb87848), ramp(t, 0x0e0a0c, 0x2a1d1e, 0x54403a, 0x947668), (np.clip(0.55 * limb_ + 0.3 * low, 0, 1))[:, None])
-        glow_ = gr * smooth(-0.1, 0.35, noise(V * 0.9 * q + 17) + 0.1); c_skin = mix(c_skin * (1 - 0.72 * gr)[:, None], ramp(0.5 + 0.5 * fib, 0x7a2408, 0xe0701c), (glow_ * 0.7)[:, None]); c_skin = mix(c_skin, ramp(0.42 + 0.35 * fib + 0.4 * cv + 0.2 * mid, 0x2a0f08, 0x7a3a18, 0xc88444, 0xf0c078), (belly * 0.8)[:, None])
+        glow_ = gr * smooth(0.0, 0.45, noise(V * 0.9 * q + 17) + 0.1 - 0.12 * limb_); c_skin = mix(c_skin * (1 - 0.72 * gr)[:, None], ramp(0.5 + 0.5 * fib, 0x7a2408, 0xe0701c), (glow_ * (0.7 - 0.38 * limb_))[:, None]); c_skin = mix(c_skin, ramp(0.42 + 0.35 * fib + 0.4 * cv + 0.2 * mid, 0x2a0f08, 0x7a3a18, 0xc88444, 0xf0c078), (belly * 0.8)[:, None])
         # 前臂、上臂一排排淡橘的斑點
         P = np.abs(V[:, :1]) * (1, 0, 0) + V * (0, 1, 1); spot = 0 * T
         for A, B, o, n_ in (((2.42, 2.35, -0.05), (2.12, 1.25, 1.02), 0.0, 9), ((2.02, 2.72, 0.3), (1.98, 1.3, 1.2), 0.0, 10), ((1.72, 3.75, 0.72), (1.98, 2.95, 0.18), 0.0, 6)):
@@ -154,14 +175,15 @@ def look(head):
         # 甲：暗紅到黑，稜邊磨出橘紅；甲塊根部偏黑
         c_red = ramp(0.36 + 0.26 * mid + 0.44 * cv + 0.1 * fin - 0.1 * T + 0.08 * swirl, 0x120304, 0x480c0c, 0x8e1e16, 0xc84a2c, 0xf09a66) * (1 - 0.72 * k1 - 0.42 * k2 - 0.25 * sl)[:, None]
         c_cap = ramp(0.44 + 0.16 * swirl + 0.26 * mid + 0.34 * cv, 0x1c0505, 0x6a130e, 0xa82a18, 0xe07a34, 0xf6c070) * (1 - 0.5 * k2 - 0.45 * sl)[:, None]
-        c_spur = ramp(T + 0.08 * mid + 0.1 * grain_ + 0.03 * lam, 0x0f0d10, 0x1a1416, 0x2e1a14, 0x6e3818, 0xb8742c, 0xf6e2a8) * (1 - 0.35 * (grain_ < -0.25))[:, None]; c_horn = ramp(T * 0.86 + 0.06 * lam + 0.06 * grain_ - 0.34 * smooth(0.0, 0.8, N[:, 1]) * smooth(0.85, 0.5, T), 0x1c0c0a, 0x4a1c10, 0xa04a1c, 0xd88a38, 0xf0d890, 0xfffae0) * (1 - 0.78 * groove * smooth(0.95, 0.7, T))[:, None]
-        col = c_skin * body[:, None] + c_red * red[:, None] + c_cap * cap[:, None] + c_spur * spur[:, None] + ramp(0.3 + 0.7 * T + 0.14 * grain_, 0x6a2410, 0xb8561c, 0xe8963a, 0xffd078) * tail[:, None] + c_horn * horn[:, None] + ramp(T * 1.05 + 0.1 * grain_, 0x4a2014, 0xb06a2c, 0xecc878, 0xfdf4d0) * claw[:, None] + ramp(T + 0.1 * grain_, 0xb88a50, 0xf0deb0, 0xfff8e4) * tooth[:, None] + ramp(0.5 + fin, 0x2c0706, 0x7a1a14) * m('gum')[:, None] + rgb(0xffb020) * m('eye')[:, None]
+        c_spur = ramp(T + 0.08 * mid + 0.1 * grain_ + 0.03 * lam, 0x0f0d10, 0x1a1416, 0x2e1a14, 0x6e3818, 0xb8742c, 0xf6e2a8) * (1 - 0.35 * (grain_ < -0.25))[:, None]; body_ = ramp(0.1 + 0.95 * hu + 0.12 * grain_ + 0.05 * lam, 0x160907, 0x2c100a, 0x4a1c0e, 0x8a4418, 0xd89a44, 0xf8e8b0, 0xfffbe8)
+        inner = ramp(0.02 + 0.98 * hu + 0.18 * fin + 0.16 * grain_ + 0.1 * (1 - seam), 0x1c0a07, 0x4a190c, 0x8e3e14, 0xc8742c, 0xeeb860, 0xfff0c0) * (1 - 0.7 * seam)[:, None]; c_horn = mix(body_, inner, (zone * 0.95)[:, None]) * (1 - 0.6 * ln)[:, None]; c_keel = ramp(0.3 + 0.25 * mid + 0.5 * cv + 0.3 * smooth(0.55, 0.85, hu), 0x0c0605, 0x24100c, 0x4c2618, 0x8a5a38)
+        col = c_skin * body[:, None] + c_red * red[:, None] + c_cap * cap[:, None] + c_spur * spur[:, None] + ramp(0.3 + 0.7 * T + 0.14 * grain_, 0x6a2410, 0xb8561c, 0xe8963a, 0xffd078) * tail[:, None] + c_horn * horn[:, None] + c_keel * keel[:, None] + ramp(T * 1.05 + 0.1 * grain_, 0x4a2014, 0xb06a2c, 0xecc878, 0xfdf4d0) * claw[:, None] + ramp(T + 0.1 * grain_, 0xb88a50, 0xf0deb0, 0xfff8e4) * tooth[:, None] + ramp(0.5 + fin, 0x2c0706, 0x7a1a14) * m('gum')[:, None] + rgb(0xffb020) * m('eye')[:, None]
         col = np.clip(col * (1 + 0.55 * np.clip(cv, 0, 1) - 0.8 * np.clip(-cv, 0, 1))[:, None], 0, 1)
         ember = np.clip(-cv - 0.25, 0, 1) * red * smooth(0.0, 0.5, noise(V * 0.9 * q + 11) + 0.1)   # 甲縫裡透出餘燼
         emi = rgb(0xff5a14) * (ember * 0.16 + glow_ * body * 0.1 + spot * 0.05)[:, None] + mix(rgb(0xff7a08), rgb(0xffe88a), smooth(0.35, 0.95, m('eye'))[:, None]) * (m('eye') * 0.8)[:, None] + rgb(0xff3a10) * (m('gum') * 0.04)[:, None]
-        rough = 0.5 * body + 0.4 * red + 0.36 * cap + 0.42 * (spur + tail) + 0.4 * horn + 0.28 * (claw + tooth) + 0.3 * m('eye') + 0.35 * m('gum') + 0.1 * fin + 0.25 * gr * body + 0.25 * k1 * red - 0.1 * np.clip(cv, 0, 1); return col, np.clip(rough, 0.2, 1), 0 * T, emi, h
+        rough = 0.5 * body + 0.4 * red + 0.36 * cap + 0.42 * (spur + tail) + 0.4 * (horn + keel) + 0.28 * (claw + tooth) + 0.3 * m('eye') + 0.35 * m('gum') + 0.1 * fin + 0.25 * gr * body + 0.25 * k1 * red - 0.1 * np.clip(cv, 0, 1); return col, np.clip(rough, 0.2, 1), 0 * T, emi, h
     return go
 
 
 def surface(h):
-    return [part(s, h, NAMES, push(False), look(False), 22000, 0.07, sharp=('skin',), gain=1.5, limit=0.045, soft=0.02), part(g, h * 0.42, NAMES, push(True), look(True), 11000, 0.03, lambda c: np.full(len(c), 1.45), sharp=None, soft=0.012, bone_soft=0.04)]
+    return [part(s, h, NAMES, push(False), look(False), 22000, 0.07, sharp=('skin',), gain=0.9, limit=0.035, soft=0.02), part(g, h * 0.42, NAMES, push(True), look(True), 11000, 0.03, lambda c: np.full(len(c), 1.45), sharp=None, soft=0.012, bone_soft=0.04)]

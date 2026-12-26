@@ -32,10 +32,10 @@ python3 build.py
 
 ## 美術素材
 
-沒有使用遊戲原本的素材。Boss、物件、地面，以及角色的服裝與武器，都是自己用程式做的；角色的臉、頭髮和身體底子，以及迦樓羅的臉，取自 VRoid Studio 官方樣本角色；泰坦與迦樓羅的身體底子（肌肉結構）取自 MakeHuman 的人體網格。兩者都是 CC0（可自由使用與修改），第一次烘焙時會自動下載到 `art/.cache/` 並核對雜湊。要改外型才需要重新產生：
+沒有使用遊戲原本的素材。Boss、物件、地面，以及角色的服裝與武器，都是自己用程式做的；角色的臉、頭髮和身體底子取自 VRoid Studio 官方樣本角色，是 CC0（可自由使用與修改），第一次烘焙時會自動下載到 `art/.cache/` 並核對雜湊。要改外型才需要重新產生：
 
 ```sh
-pip install bpy numpy scipy scikit-image pillow pysdf   # 需要 bpy 支援的 Python 版本
+pip install bpy numpy scipy scikit-image pillow   # 需要 bpy 支援的 Python 版本
 cd art
 python make.py preview ifrit /tmp/ifrit.png        # 快速預覽
 python make.py bake ifrit                          # 寫出 assets/ifrit.glb（可一次給多個名稱）
@@ -46,8 +46,8 @@ cd .. && python3 build.py
 
 | 檔案 | 內容 |
 | --- | --- |
-| `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss：`surface()` 是雕刻的身體（伊弗利特、究極神兵從零雕刻；泰坦、迦樓羅以人體底模變形後再雕），`look()` 逐像素算顏色與細紋，`extra()` 附加羽毛、髮絲、頭 |
-| `human.py`、`human.json` | 人體底模：調體型、逐骨縮放、擺姿勢，轉成能跟雕刻零件融合的形狀；後者是下載清單與雜湊 |
+| `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss，都是從零雕刻：`surface()` 是身體，`look()` 逐像素算顏色與細紋，`extra()` 附加羽毛、髮絲 |
+| `clay.py` | 泥模快速對照：不烘焙，幾秒鐘就能看輪廓並跟參考圖並排 |
 | `plume.py` | 羽毛與髮絲卡片（迦樓羅的翅膀、泰坦的馬尾） |
 | `outfit.py` | 八個職位與拉哈布雷亞各穿什麼：一個職位一個函式，要改服裝從這裡改 |
 | `kit.py`、`arms.py` | 服裝零件庫（盔甲、外套、長袍、披風、腰帶…）；武器、帽子、眼鏡等配件 |

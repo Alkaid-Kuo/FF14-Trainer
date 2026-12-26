@@ -1,7 +1,7 @@
 """產生模型：
   python make.py bake ifrit titan …      寫出 assets/<名稱>.glb（多個會並行）
   python make.py preview ifrit out.png [中心高度 距離]   高模快速預覽（角色沒有預覽，直接 bake 後在遊戲裡看）
-需要 Python 套件：bpy、numpy、scipy、scikit-image、pillow、pysdf。"""
+需要 Python 套件：bpy、numpy、scipy、scikit-image、pillow。"""
 import importlib, os, subprocess, sys
 
 # 名稱：(模組, 變體參數, 三角形數（0＝由模組分件指定）, 貼圖邊長)
