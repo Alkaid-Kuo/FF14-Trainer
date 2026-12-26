@@ -27,7 +27,7 @@ BOSS = dict(garuda=10000, ifrit=6000, titan=6000, ultima=7500)
 
 def budget(name, tris, total, head):
     """一塊網格減到幾個三角形（同一個模型的各塊照原本的比例分）。"""
-    if name.startswith('char_') or name == 'lahabrea': return int((4200 if head else 6000) * tris / total)   # head：頭另外算
+    if name.startswith('char_') or name == 'lahabrea': return int((5600 if head else 6000) * tris / total)   # head：頭另外算
     return int(BOSS[name] * tris / total) if name in BOSS else max(int(tris * 0.5), 250)
 
 

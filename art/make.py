@@ -16,6 +16,9 @@ MODELS.update({n: ('props', dict(prop=n), t, z) for n, t, z in (('nail', 1800, 5
 
 def one(cmd, name, out=None, view=None):
     mod, var, tris, size = MODELS[name]; m = importlib.import_module(mod); at = lambda x: x[var['prop']] if isinstance(x, dict) else x
+    if mod == 'chara' and cmd == 'bake':
+        import outfit
+        if var['job'] in outfit.SUITS: return outfit.bake_job(name, var['job'], m.LOOK[var['job']], m.BONES, 1024)   # 新做法：一件件衣服與盔甲
     parts = m.surface(at(m.H) * (1.5 if cmd == 'preview' and not view else 1), **var)
     if isinstance(parts, tuple): parts = [dict(zip(('V', 'F', 'col', 'rough', 'metal', 'emi', 'weights'), parts), tris=tris, cage=at(m.CAGE))]   # 整隻一件
     if cmd == 'preview':

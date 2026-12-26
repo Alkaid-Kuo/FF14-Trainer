@@ -18,14 +18,14 @@ function hook(mt, rim, o) {
   mt.onBeforeCompile = (sh) => {
     sh.uniforms.uFade = mt.userData.fade;
     let f = BAYER + sh.fragmentShader.replace('void main() {', 'void main() {\nif ( uFade < 0.999 && bayer4( gl_FragCoord.xy ) + 0.03 > uFade ) discard;');
-    if (mt.side === T.DoubleSide) f = f.replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));   // 頭髮與臉：背面不翻法線，輪廓邊才不會冒出亮點
+    if (mt.side === T.DoubleSide && mt.alphaTest > 0) f = f.replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));   // 頭髮與臉：背面不翻法線，輪廓邊才不會冒出亮點
     if (mt.alphaToCoverage) f = '#undef OPAQUE\n' + f.replace('#include <alphatest_fragment>', 'diffuseColor.a = saturate( ( diffuseColor.a - 0.5 ) / max( fwidth( diffuseColor.a ), 0.0001 ) + 0.5 ); if ( diffuseColor.a < 0.01 ) discard;');   // 睫毛、眉毛的邊緣用多重取樣抹平
     if (rim) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ vec3 vv = normalize( vViewPosition ); float nv = dot( normal, vv ); if ( nv < 0.12 ) normal = normalize( normal + vv * ( 0.12 - nv ) ); }');   // 平滑法線在輪廓上會背對鏡頭，反光算出來是一圈白點
     if (rim) { sh.uniforms.uRim = RIM; f = 'uniform vec3 uRim;\n' + f.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 ) * ' + rimK.toFixed(2) + ';\n#include <opaque_fragment>'); }
     if (swap) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n' + (swap === 'gbr' ? 'if ( diffuseColor.g > diffuseColor.r ) ' : '') + 'diffuseColor.rgb = diffuseColor.' + swap + ';').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = totalEmissiveRadiance.' + swap + ';');
     sh.fragmentShader = f;
   };
-  mt.customProgramCacheKey = () => (mt.side === T.DoubleSide ? 'two' : '') + (rim ? 'rim' + rimK : 'fade') + (swap || '');
+  mt.customProgramCacheKey = () => (mt.side === T.DoubleSide && mt.alphaTest > 0 ? 'two' : '') + (rim ? 'rim' + rimK : 'fade') + (swap || '');
   return mt;
 }
 const glowMat = (color, intensity, o) => hook(new T.MeshStandardMaterial(Object.assign({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.4 }, o || {})), false);
