@@ -1,105 +1,117 @@
-"""迦樓羅：修長的鳥人女王。四片大翼（羽毛一根根刻）、長腿利爪、羽冠與長髮。"""
+"""迦樓羅：冷豔高傲的風之女王。白色羽髮、兩根高高豎起的長羽冠；青銅底、淡綠尖的兩對大翼，前緣各有一根鐮刀狀主羽；深綠鱗甲長腿與利爪。
+身體是雕刻的（羽毛與甲片蓋滿），羽毛是一根根的卡片（plume.py），臉借 VRoid 的樣本角色（head.py）。"""
 import numpy as np
 from sculpt import *
 
-H, CAGE, VIEW = 0.02, 0.04, ((0, 3.4, 0), 15)
-S = dict(side=True); R = np.random.RandomState(9)
-s = Sculpt()
+H = 0.017; VIEW = ((0, 2.9, 0), 11)
+S = dict(side=True); s = Sculpt(); V = v3
 s.add(
-    blob((0, 2.62, -0.02), (0.33, 0.27, 0.24), bone='hips', k=0.12),
-    blob((0, 3.05, 0.0), (0.2, 0.34, 0.16), bone='spine', k=0.14),
-    blob((0, 3.55, 0.0), (0.31, 0.36, 0.21), bone='chest', mat='armor', k=0.16),
-    blob((0.14, 3.58, 0.14), (0.16, 0.17, 0.14), (0.1, 0.25, 0), bone='chest', mat='armor', k=0.09, **S),
-    limb((0, 3.82, -0.02), (0, 4.18, 0.03), 0.1, 0.08, bone='neck', k=0.09),
-    limb((0, 3.82, 0), (0.42, 3.82, -0.02), 0.11, 0.1, bone='chest', mat='armor', k=0.1, **S),
-    # 臂：細長，前臂覆羽甲，長爪
-    blob((0.46, 3.82, -0.02), (0.13, 0.12, 0.12), bone='armU', mat='armor', k=0.05, **S),
-    limb((0.46, 3.8, -0.02), (0.78, 3.25, 0.02), 0.085, 0.06, bone='armU', k=0.06, **S),
-    limb((0.78, 3.25, 0.02), (1.0, 2.68, 0.22), 0.07, 0.045, bone='armL', mat='dark', k=0.05, **S),
-    blob((1.02, 2.6, 0.25), (0.06, 0.09, 0.05), (-0.3, 0, 0.3), bone='hand', mat='dark', k=0.04, **S),
-    # 腿
-    limb((0.17, 2.55, 0), (0.27, 1.62, 0.16), 0.185, 0.1, bone='legU', k=0.12, **S),
-    blob((0.22, 2.2, 0.1), (0.14, 0.34, 0.13), (-0.15, 0, 0.1), bone='legU', k=0.06, **S),
-    limb((0.27, 1.6, 0.16), (0.32, 0.72, -0.14), 0.095, 0.05, bone='legL', mat='dark', k=0.05, **S),
-    blob((0.28, 1.35, 0.02), (0.075, 0.24, 0.09), (0.3, 0, 0), bone='legL', mat='dark', k=0.05, **S),
-    blob((0.27, 1.64, 0.22), (0.1, 0.13, 0.07), bone='legL', mat='gold', k=0.02, **S),
-    limb((0.32, 0.72, -0.14), (0.33, 0.52, -0.06), 0.055, 0.07, bone='foot', mat='dark', k=0.04, **S),
-    # 頭
-    blob((0, 4.42, 0.05), (0.19, 0.235, 0.2), bone='head', k=0.05), blob((0, 4.29, 0.13), (0.115, 0.13, 0.12), bone='head', k=0.06),
-    blob((0, 4.36, 0.25), (0.03, 0.07, 0.035), bone='head', k=0.03),
-    blob((0.082, 4.415, 0.235), (0.05, 0.028, 0.04), (0, 0.25, 0.3), op='sub', k=0.02, **S), blob((0.08, 4.415, 0.205), (0.042, 0.02, 0.028), (0, 0.25, 0.3), bone='head', mat='eye', k=0.003, **S),
-    tube([(0, 4.56, 0.24), (0.12, 4.57, 0.2), (0.25, 4.7, 0.05), (0.42, 4.98, -0.2)], [0.045, 0.045, 0.035, 0.006], 10, ((0, 0, 1), 0.6), bone='head', mat='gold', k=0.015, **S),
-    tube([(0, 4.6, 0.25), (0, 4.78, 0.2), (0, 5.05, 0.02)], [0.045, 0.035, 0.005], 7, bone='head', mat='gold', k=0.015),
-    # 腰帶、項圈、腕環
-    tube([(0, 2.74, 0.215), (0.2, 2.76, 0.17), (0.3, 2.8, 0), (0.2, 2.82, -0.18), (0, 2.82, -0.22)], [0.045] * 2, 14, bone='hips', mat='gold', k=0.01, **S),
-    blob((0, 2.72, 0.24), (0.09, 0.1, 0.05), bone='hips', mat='gold', k=0.01),
-    tube([(0, 3.86, 0.17), (0.14, 3.92, 0.1), (0.17, 3.97, -0.02), (0, 3.98, -0.13)], [0.04] * 2, 10, bone='chest', mat='gold', k=0.01, **S),
-    limb((0.92, 2.88, 0.15), (0.97, 2.75, 0.195), 0.07, 0.075, bone='armL', mat='gold', k=0.01, **S),
+    blob((0, 2.62, -0.02), (0.31, 0.25, 0.23), bone='hips', mat='dark', k=0.12), limb((0, 2.75, -0.01), (0, 3.2, 0.0), 0.21, 0.19, bone='spine', mat='dark', k=0.12), blob((0, 3.52, 0.0), (0.3, 0.36, 0.215), bone='chest', mat='white', k=0.14),
+    blob((0.135, 3.56, 0.15), (0.155, 0.165, 0.135), (0.1, 0.3, 0), bone='chest', mat='dark', k=0.08, **S), limb((0, 3.8, -0.03), (0, 4.02, 0.0), 0.12, 0.09, bone='neck', mat='white', k=0.09), limb((0.05, 3.83, -0.02), (0.42, 3.8, -0.03), 0.12, 0.105, bone='chest', mat='white', k=0.1, **S),
+    # 臂：上臂細、前臂是粗一圈的護甲
+    limb((0.45, 3.78, -0.03), (0.76, 3.24, 0.0), 0.098, 0.062, bone='armU', mat='white', k=0.06, **S), limb((0.76, 3.24, 0.0), (0.88, 2.98, 0.1), 0.072, 0.1, bone='armL', mat='dark', k=0.04, **S), limb((0.88, 2.98, 0.1), (1.02, 2.66, 0.22), 0.1, 0.055, bone='armL', mat='dark', k=0.03, **S),
+    blob((1.045, 2.56, 0.255), (0.062, 0.1, 0.045), (-0.3, 0, 0.3), bone='hand', mat='dark', k=0.03, **S),
+    # 腿：大腿白羽，膝上開始變成深綠鱗甲
+    limb((0.17, 2.56, 0.0), (0.27, 1.66, 0.13), 0.215, 0.12, bone='legU', mat='dark', k=0.12, **S), limb((0.262, 1.98, 0.1), (0.27, 1.62, 0.14), 0.142, 0.122, bone='legU', mat='dark', k=0.02, **S), blob((0.225, 2.25, 0.08), (0.14, 0.34, 0.13), (-0.15, 0, 0.1), bone='legU', mat='white', k=0.06, **S),
+    limb((0.27, 1.6, 0.13), (0.32, 0.72, -0.1), 0.108, 0.052, bone='legL', mat='dark', k=0.04, **S), blob((0.285, 1.33, 0.0), (0.092, 0.27, 0.105), (0.26, 0, 0), bone='legL', mat='dark', k=0.05, **S),
+    limb((0.32, 0.72, -0.1), (0.335, 0.4, 0.06), 0.052, 0.06, bone='foot', mat='dark', k=0.03, **S),
 )
-for a in (-0.55, 0, 0.55): s.add(tube([(0.33 + np.sin(a) * 0.05, 0.52, -0.04 + np.cos(a) * 0.05), (0.33 + np.sin(a) * 0.24, 0.5, -0.04 + np.cos(a) * 0.24), (0.33 + np.sin(a) * 0.38, 0.3, -0.04 + np.cos(a) * 0.38), (0.33 + np.sin(a) * 0.4, 0.08, -0.04 + np.cos(a) * 0.38)], [0.055, 0.05, 0.035, 0.006], 9, bone='foot', mat='claw', k=0.02, **S))
-s.add(tube([(0.33, 0.54, -0.12), (0.33, 0.5, -0.3), (0.33, 0.28, -0.42)], [0.05, 0.04, 0.006], 7, bone='foot', mat='claw', k=0.02, **S))
-for i, a in enumerate((-0.35, -0.1, 0.15, 0.4)): s.add(tube([(1.02 + a * 0.1, 2.56, 0.26), (1.06 + a * 0.3, 2.38, 0.36), (1.06 + a * 0.38, 2.16, 0.4), (1.02 + a * 0.36, 1.98, 0.34)], [0.03, 0.028, 0.02, 0.004], 8, bone='hand', mat='claw', k=0.012, **S))
+bl = lambda pts, w, th, up, bone, mat='dark', n=8, p=1.3, k=0.012: s.add(blade(pts, w, th, up, n, p, bone=bone, mat=mat, k=k, **S))
+# 胸腹的甲：中央一片尖甲往下收，兩側肋甲一片壓一片
+s.add(blade([(0, 3.4, 0.2), (0, 3.12, 0.225), (0, 2.84, 0.245), (0, 2.5, 0.25)], [0.05, 0.1, 0.085, 0.006], [0.02, 0.035, 0.035, 0.006], (0, 0, 1), 8, 1.2, bone='spine', mat='dark', k=0.012))
+for i in range(5): y = 3.3 - i * 0.115; bl([(0.03, y - 0.05, 0.2), (0.13, y, 0.175), (0.21, y + 0.06, 0.06), (0.2, y + 0.12, -0.08)], [0.02, 0.05, 0.05, 0.006], [0.012, 0.025, 0.024, 0.006], (0.6, 0, 1) if i < 9 else 0, 'spine')
+bl([(0.03, 3.42, 0.235), (0.13, 3.38, 0.285), (0.26, 3.44, 0.2), (0.33, 3.6, 0.04)], [0.02, 0.05, 0.05, 0.006], [0.012, 0.03, 0.026, 0.006], (0.3, -0.4, 1), 'chest'); bl([(0.02, 3.66, 0.25), (0.1, 3.72, 0.23), (0.24, 3.84, 0.12), (0.4, 3.9, -0.02)], [0.02, 0.04, 0.045, 0.006], [0.012, 0.022, 0.024, 0.006], (0.3, 0.4, 1), 'chest')
+s.add(blade([(0, 2.72, 0.215), (0, 2.52, 0.245), (0, 2.3, 0.2), (0, 2.12, 0.16)], [0.12, 0.13, 0.08, 0.004], [0.025, 0.04, 0.03, 0.004], (0, 0.1, 1), 8, 1.3, bone='hips', mat='dark', k=0.012), blade([(0, 2.75, -0.22), (0, 2.5, -0.27), (0, 2.22, -0.2)], [0.14, 0.17, 0.004], [0.03, 0.04, 0.004], (0, 0.1, -1), 8, 1.3, bone='hips', mat='dark', k=0.012))
+for i in range(3): bl([(0.02, 3.6 - i * 0.075, 0.27 + 0.012 * i), (0.13, 3.62 - i * 0.075, 0.3), (0.25, 3.66 - i * 0.07, 0.21), (0.34, 3.74 - i * 0.06, 0.05)], [0.03, 0.055, 0.05, 0.004], [0.014, 0.024, 0.022, 0.004], (0.3, 0.1, 1), 'chest')
+# 肩甲、手肘往後的三把刀羽、手背
+for i, (a, L) in enumerate(((0.1, 0.42), (0.5, 0.36), (0.95, 0.3))): c = V((0.3 + 0.07 * i, 3.93 - 0.05 * i, -0.02)); bl([c - (0.08, -0.01, 0), c + V((0.14, 0.02, 0.02)) * (1.1 - 0.1 * i), c + V((0.32, 0.03 - 0.05 * i, -0.04)) * (1.1 - 0.1 * i)], [0.07, 0.11, 0.004], [0.025, 0.035, 0.004], (0.15, 1, 0.25), 'chest')
+for i in range(3): q = V((0.8, 3.2, 0.02)) + V((0.055, -0.13, 0.055)) * i; bl([q, q + V((0.12, 0.1, -0.12)) * (1 - 0.12 * i), q + V((0.2, 0.36, -0.3)) * (1 - 0.15 * i)], [0.05, 0.055, 0.004], [0.03, 0.022, 0.004], (1, 0, 0.6), 'armL')
+bl([(0.84, 3.06, 0.14), (0.95, 2.86, 0.23), (1.05, 2.62, 0.31)], [0.05, 0.065, 0.006], [0.02, 0.026, 0.006], (0.3, 0.3, 1), 'armL'); 
+for i, a in enumerate((-0.36, -0.11, 0.14, 0.38)):   # 長指、鉤爪，爪尖橘紅
+    b = V((1.045 + a * 0.1, 2.5, 0.27)); k1, k2 = b + (0.02 + a * 0.18, -0.17, 0.1), b + (0.02 + a * 0.26, -0.33, 0.12); s.add(limb(b, k1, 0.032, 0.028, bone='hand', mat='dark', k=0.012, **S), limb(k1, k2, 0.03, 0.022, bone='hand', mat='dark', k=0.006, **S)); bl([k2 + (0, 0.02, 0), k2 + (0.0, -0.09, 0.0), k2 + (-0.02, -0.21, -0.07)], [0.026, 0.024, 0.003], [0.024, 0.018, 0.003], (1, 0, 0), 'hand', 'claw', 6, 1.6, 0.006)
+s.add(limb((1.0, 2.58, 0.3), (0.93, 2.46, 0.4), 0.03, 0.024, bone='hand', mat='dark', k=0.012, **S)); bl([(0.93, 2.47, 0.39), (0.91, 2.38, 0.43), (0.92, 2.28, 0.41)], [0.024, 0.02, 0.003], [0.02, 0.016, 0.003], (1, 0, 0), 'hand', 'claw', 5, 1.6, 0.006)
+# 髖側三片尖甲、膝甲、小腿外側一排鋸齒刀羽、足尖
+for i, (a, L) in enumerate(((0.7, 0.8), (1.3, 0.95), (1.95, 0.85))): c = V((np.sin(a) * 0.29, 2.74, np.cos(a) * 0.21)); d = V((np.sin(a) * 0.36, -0.9, np.cos(a) * 0.3)); bl([c + (0, 0.05, 0), c + d * L * 0.35 + V((np.sin(a), 0, np.cos(a))) * 0.05, c + d * L * 0.75 + V((np.sin(a), 0, np.cos(a))) * 0.05, c + d * L], [0.09, 0.15, 0.11, 0.004], [0.022, 0.042, 0.03, 0.004], (np.sin(a), 0.2, np.cos(a)), 'hips', 'white' if i == 1 else 'dark')
+bl([(0.27, 1.5, 0.22), (0.27, 1.66, 0.29), (0.28, 1.84, 0.29), (0.29, 2.06, 0.25)], [0.05, 0.085, 0.07, 0.004], [0.03, 0.04, 0.03, 0.004], (0, 0, 1), 'legL'); bl([(0.27, 1.46, 0.2), (0.3, 1.1, 0.11), (0.325, 0.74, -0.02)], [0.05, 0.055, 0.01], [0.03, 0.035, 0.01], (0, 0, 1), 'legL')
+for i in range(5): q = V((0.35 - 0.004 * i, 1.55 - i * 0.165, 0.08 - i * 0.035)); L = (0.75, 1.0, 1.0, 0.85, 0.65)[i]; bl([q - (0.03, 0.02, 0), q + V((0.11, 0.03, -0.06)) * L, q + V((0.19, 0.14, -0.1)) * L, q + V((0.21, 0.31, -0.11)) * L], [0.06, 0.055, 0.04, 0.003], [0.026, 0.024, 0.016, 0.003], (0, 0.2, 1), 'legL')
+for dx in (-0.05, 0.05): bl([(0.335 + dx * 0.5, 0.44, 0.04), (0.335 + dx, 0.28, 0.12), (0.335 + dx * 1.1, 0.12, 0.17), (0.335 + dx * 0.9, -0.04, 0.14)], [0.05, 0.05, 0.035, 0.003], [0.05, 0.042, 0.028, 0.003], (1, 0, 0), 'foot', 'claw', 8, 1.6)
+bl([(0.33, 0.5, -0.02), (0.33, 0.34, -0.12), (0.33, 0.16, -0.17)], [0.035, 0.03, 0.003], [0.03, 0.024, 0.003], (1, 0, 0), 'foot', 'claw', 6, 1.6)
 
-TH = 0.026   # 羽毛半厚
+# ---------------------------------------------------------------- 翅膀的骨架：根 → 翼角（高點）→ 翼尖
+UP = V([(0.18, 3.7, -0.18), (0.72, 3.56, -0.42), (1.35, 3.78, -0.56), (1.92, 4.38, -0.6), (2.3, 4.95, -0.55)]); UH = V([(2.3, 4.95, -0.55), (2.62, 5.08, -0.55), (2.95, 5.08, -0.52)])
+DN = V([(0.16, 3.05, -0.16), (0.66, 2.82, -0.4), (1.22, 2.86, -0.55), (1.78, 3.2, -0.6), (2.12, 3.62, -0.55)]); DH = V([(2.12, 3.62, -0.55), (2.42, 3.7, -0.55), (2.72, 3.64, -0.52)])
+for A, Q, b in ((UP, UH, 'wingA'), (DN, DH, 'wingB')):
+    c = catmull(A, 10); [s.add(limb(c[i], c[i + 1], 0.1 - 0.004 * i, 0.096 - 0.004 * i, bone=b if i < 5 else b + '2', mat='wing', k=0.03, **S)) for i in range(10)]; s.add(tube(Q, [0.075, 0.055, 0.02], 6, bone=b + '2', mat='wing', k=0.03, **S)); w = A[-1]
+    bl([w + (-0.02, -0.04, 0.02), w + (0.02, 0.12, 0.05), w + (0.16, 0.2, 0.1), w + (0.27, 0.12, 0.14)], [0.07, 0.065, 0.04, 0.003], [0.05, 0.045, 0.03, 0.003], (0, 0.3, 1), b + '2', 'claw', 8, 1.6)
 
-
-def feather(p, d, L, w, n, bone, mat, side=True, k=0.008, droop=0.0):
-    """一根羽毛：從 p 往 d 長 L，半寬 w，扁平面的法線是 n；中間有羽軸，兩側微微下彎。"""
-    p, d, n = v3(p), v3(d), v3(n); d = d / np.linalg.norm(d); n = n - d * (n @ d); n = n / np.linalg.norm(n); c = np.cross(d, n)
-    def f(X, Y, Z):
-        x, y, z = X - p[0], Y - p[1], Z - p[2]; u = (x * d[0] + y * d[1] + z * d[2]) / L; a = np.abs(x * c[0] + y * c[1] + z * c[2]); q = np.clip(u, 0, 1)
-        wd = w * np.minimum(1, 0.35 + 2.6 * q) * np.sqrt(np.maximum(1 - (np.maximum(q - 0.5, 0) / 0.5) ** 2.4, 0)) + 0.004
-        b = x * n[0] + y * n[1] + z * n[2] - droop * q * q + 0.25 * a * a / w; th = TH * (1.15 - 0.45 * q) + 0.014 * np.clip(1 - a / 0.022, 0, 1) * (1 - q)
-        e = np.maximum(np.abs(u - 0.5) - 0.5, 0) * L; dx, dy = np.maximum(a - wd, 0), np.maximum(np.abs(b) - th, 0)
-        return np.where((a < wd) & (np.abs(b) < th) & (e <= 0), np.maximum(a - wd, np.abs(b) - th), np.sqrt(dx * dx + dy * dy + e * e)), q
-    ends = np.array([p, p + d * L, p + d * L + n * droop]); m = w + 0.05
-    s.add(custom(f, ends.min(0) - m, ends.max(0) + m, bone=bone, mat=mat, k=k, side=side))
-
-
-def wing(pts, bones, rows, face):
-    c = catmull(pts, 24); arc = np.linspace(0, 1, 25)
-    at = lambda u: np.array([np.interp(u, arc, c[:, k]) for k in range(3)]); mid = 0.5
-    for i in range(12): s.add(limb(c[2 * i], c[2 * i + 2], 0.13 - 0.0095 * i, 0.12 - 0.0095 * i, bone=bones[0] if (i + 0.5) / 12 < mid else bones[1], mat='cover', k=0.04, **S))
-    for n, u0, u1, l0, l1, w, a0, a1, mat, dz in rows:
-        for i in range(n):
-            f = i / (n - 1); u = u0 + (u1 - u0) * f; a = a0 + (a1 - a0) * f + R.uniform(-0.03, 0.03); L = (l0 + (l1 - l0) * f) * R.uniform(0.95, 1.05)
-            d = np.array([np.sin(a), -np.cos(a), -0.12 - 0.1 * f])     # a=0 朝下、π/2 朝外
-            feather(at(u) + (0, 0, dz), d, L, w, face, bones[0] if u < mid else bones[1], mat, droop=-0.12 * L)
-
-
-UP = [(0.2, 3.72, -0.2), (0.85, 4.35, -0.42), (1.75, 4.75, -0.52), (2.6, 5.4, -0.48), (3.2, 6.15, -0.36)]
-DN = [(0.14, 3.1, -0.18), (1.0, 3.25, -0.42), (2.0, 3.42, -0.55), (3.0, 3.3, -0.5), (3.75, 2.95, -0.34)]
-wing(UP, ('wingA', 'wingA2'), [(12, 0.04, 0.98, 0.42, 0.62, 0.12, 0.2, 1.75, 'cover', 0.075), (11, 0.08, 0.8, 0.95, 1.35, 0.145, 0.15, 1.35, 'second', 0.02), (10, 0.5, 1.0, 1.55, 1.95, 0.135, 0.9, 2.5, 'prime', -0.035)], (0.1, 0.1, 1))
-wing(DN, ('wingB', 'wingB2'), [(12, 0.04, 0.98, 0.4, 0.6, 0.12, 0.05, 0.95, 'cover', 0.075), (11, 0.08, 0.8, 0.85, 1.25, 0.145, 0.02, 0.62, 'second', 0.02), (10, 0.5, 1.0, 1.4, 2.0, 0.135, 0.42, 1.5, 'prime', -0.035)], (0.1, 0.1, 1))
-# 腰羽、尾羽、膝羽、前臂羽、羽冠、長髮
-for i in range(9):
-    a = i / 8 * 2.9 + 0.12; d = np.array([np.sin(a) * 0.42, -1, np.cos(a) * 0.36]); feather((np.sin(a) * 0.27, 2.68, np.cos(a) * 0.2), d, 0.62 + 0.22 * (a > 1.5), 0.1, (np.sin(a), 0.4, np.cos(a)), 'hips', 'second' if i % 2 else 'cover')
-for i in range(4): feather((0.05 + i * 0.045, 2.62, -0.2), (0.06 + i * 0.13, -0.8, -0.62), 1.95 - i * 0.18, 0.13, (0, 0.6, -0.8), 'tail', 'prime')
-for i in range(5): a = i / 4 * 5.2 + 0.5; feather((0.27 + np.sin(a) * 0.08, 1.72, 0.16 + np.cos(a) * 0.08), (np.sin(a) * 0.3, -1, np.cos(a) * 0.3), 0.42, 0.065, (np.sin(a), 0.3, np.cos(a)), 'legL', 'cover')
-for i in range(4): feather((0.8 + i * 0.05, 3.2 - i * 0.12, 0.02 + i * 0.045), (0.55, -0.35, -0.75), 0.6 - i * 0.07, 0.07, (0.5, 0.8, 0), 'armL', 'second')
-for i in range(5):
-    x = i * 0.038; s.add(tube([(x, 4.6, 0.12), (x * 2.0, 4.86, -0.08), (x * 3.4, 5.02 - i * 0.05, -0.42), (x * 4.6, 5.02 - i * 0.12, -0.86 + i * 0.06)], [0.05, 0.075, 0.06, 0.008], 9, ((1, 0.2, 0), 0.5), bone='head', mat='hair', k=0.015, side=i > 0))
-for i in range(5):
-    x = i * 0.05; s.add(tube([(x, 4.5, -0.1), (x * 1.9, 4.15, -0.3 - 0.05 * (i % 2)), (x * 3.0, 3.45, -0.5 - 0.09 * (i % 2)), (x * 3.4, 2.8, -0.62 - 0.05 * (i % 2)), (x * 4.4, 2.25 + 0.22 * (i % 2) + 0.05 * i, -0.5)], [0.06, 0.07, 0.065, 0.045, 0.006], 13, bone='hair', mat='hair', k=0.012, side=i > 0))
-s.add(tube([(0.15, 4.5, 0.12), (0.22, 4.25, 0.14), (0.24, 3.95, 0.12), (0.2, 3.6, 0.22)], [0.04, 0.045, 0.035, 0.005], 9, bone='hair', mat='hair', k=0.02, **S))
-
-PR = ('armU', 'armL', 'legU', 'legL', 'wingA', 'wingB')
-BONES = [('root', None, (0, 0, 0)), ('hips', 'root', (0, 2.65, 0)), ('spine', 'hips', (0, 2.95, 0)), ('chest', 'spine', (0, 3.3, 0)), ('neck', 'chest', (0, 3.95, 0)), ('head', 'neck', (0, 4.25, 0.03)), ('hair', 'head', (0, 4.45, -0.12)), ('tail', 'hips', (0, 2.62, -0.2))]
-BONES += pair('armU', 'chest', (0.44, 3.82, -0.02)) + pair('armL', 'armU', (0.78, 3.25, 0.02), PR) + pair('hand', 'armL', (1.0, 2.68, 0.22), PR)
-BONES += pair('legU', 'hips', (0.17, 2.55, 0)) + pair('legL', 'legU', (0.27, 1.62, 0.16), PR) + pair('foot', 'legL', (0.32, 0.72, -0.14), PR)
+PR = ('armU', 'armL', 'legU', 'legL', 'wingA', 'wingB'); HEAD = V((0, 4.2, 0.0)); K = 1.72
+BONES = [('root', None, (0, 0, 0)), ('hips', 'root', (0, 2.65, 0)), ('spine', 'hips', (0, 2.95, 0)), ('chest', 'spine', (0, 3.3, 0)), ('neck', 'chest', (0, 3.95, 0)), ('head', 'neck', tuple(HEAD)), ('hair', 'head', (0, 4.5, -0.15)), ('tail', 'hips', (0, 2.62, -0.2))]
+BONES += pair('armU', 'chest', (0.44, 3.78, -0.03)) + pair('armL', 'armU', (0.76, 3.24, 0.0), PR) + pair('hand', 'armL', (1.02, 2.66, 0.22), PR)
+BONES += pair('legU', 'hips', (0.17, 2.56, 0)) + pair('legL', 'legU', (0.27, 1.63, 0.13), PR) + pair('foot', 'legL', (0.32, 0.72, -0.1), PR)
 BONES += pair('wingA', 'chest', UP[0]) + pair('wingA2', 'wingA', UP[2], PR) + pair('wingB', 'chest', DN[0]) + pair('wingB2', 'wingB', DN[2], PR)
+NAMES = [b[0] for b in BONES]
 
 
-def surface(h):
-    k = Skin(s, h, [b[0] for b in BONES], it=4, gain=1.0, limit=0.02); V, T, g = k.V, k.T, k.g
-    fth = g('cover') + g('second') + g('prime'); hair = g('hair')
-    barb = np.sin((np.abs(V[:, 0]) * 0.6 + V[:, 1] + V[:, 2] * 0.5) * 80 + 3 * noise(V * 5)); fine = fbm(V * 20, 3); strand = noise(V * (40, 6, 40)); _, e, r = cells(V, 0.05, 3)
-    k.push(fth * 0.0035 * barb + hair * 0.008 * strand + g('dark') * 0.006 * smooth(0, 0.25, e) + g('gold') * 0.003 * fine + g('armor') * 0.012 * smooth(0, 0.3, e))
-    var = 0.5 * noise(V * 2.2)
-    cover = ramp(T * 0.8 + 0.25 * var + 0.1, 0x0f4a4c, 0x2f9a8e, 0x9fe6c8); second = ramp(T * 1.1 + 0.12 * var - 0.05, 0x0a3a44, 0x1f7f86, 0x58d2bc, 0xd8fff0); prime = ramp(T * 1.05 + 0.1 * var - 0.05, 0x07303c, 0x176a78, 0x3fbdb8, 0xf2fff6)
-    col = np.zeros((len(V), 3)) + ramp(0.5 + 0.7 * fine + 0.35 * noise(V * (3, 9, 3)), 0x5c4a34, 0x9a7f58, 0xc4a87c) * (g('skin') + g('eye'))[:, None]
-    col += cover * g('cover')[:, None] + second * g('second')[:, None] + prime * g('prime')[:, None] + ramp(T + 0.15 * strand, 0x1c7a72, 0x7fdcc0, 0xf0fff4) * hair[:, None]
-    col += rgb(0xd8a548) * g('gold')[:, None] + ramp(0.3 + 0.7 * r + fine * 0.3, 0x17595a, 0x2f9a8e, 0x8fdcc4) * g('armor')[:, None] + ramp(r, 0x3a2c24, 0x6a5040) * g('dark')[:, None] + ramp(T, 0x2a211c, 0xcdb48c) * g('claw')[:, None]
-    col = k.wear(col, 0.6, 0.7); emi = rgb(0xaefcff) * g('eye')[:, None] + rgb(0x6ffff0) * (g('prime') * smooth(0.72, 1.0, T) * 0.05)[:, None]
-    rough = np.clip(0.62 * fth + 0.45 * hair + 0.5 * g('skin') + 0.28 * g('gold') + 0.4 * g('armor') + 0.55 * g('dark') + 0.35 * g('claw') + 0.06 * fine, 0.2, 1); metal = 0.95 * g('gold') + 0.15 * g('armor')
-    return k.V, k.F, col, rough, metal, np.clip(emi, 0, 1), k.bones
+def push(k): V_ = k.V; k.push(k.g('dark') * 0.006 * noise(V_ * 9) + k.g('white') * 0.004 * noise(V_ * 7))
+
+
+def look(V, N, f):
+    m = lambda k: f.get(k, 0 * f['T']); T, cv = f['T'], f['cv']; white, dark, claw, wing = m('white'), m('dark'), m('claw'), m('wing'); w = warp(V, 0.02, 6)
+    mid, fine = fbm(V * 5, 3), fbm(V * 42, 3)
+    # 白羽：一片片往下疊的小羽；深綠甲：細鱗＋順著長的刻紋
+    def shingle(P, a, b):   # 錯開的瓦片：a 橫、b 直的間距；回傳 (片內由根到尖 0～1, 離邊距離, 每片亂數)
+        th = np.arctan2(P[:, 0] - np.sign(P[:, 0]) * smooth(2.65, 2.4, P[:, 1]) * 0.24, P[:, 2]) * 0.24; y = -P[:, 1] / b; best = np.full(len(P), -1.0); ed, rn = np.zeros(len(P)), np.zeros(len(P))
+        for o in (1, 0):   # 上面一排蓋住下面一排的根部
+            r = np.floor(y) - o; c = (th / a + 0.5 * (r % 2)); i = np.floor(c); x = np.abs(c - i - 0.5) * 2; t = (y - r) / 2; e = 1 - np.hypot(x * 0.92, np.maximum(t - 0.45, 0) / 0.55); ok = (e > 0) & (best < 0); best = np.where(ok, t, best); ed = np.where(ok, e, ed); q = np.sin(r * 12.9898 + i * 78.233) * 43758.5453; rn = np.where(ok, q - np.floor(q), rn)
+        return np.maximum(best, 0), ed, rn
+    t1, e1, r1 = shingle(w, 0.085, 0.075); barb = noise(np.column_stack([V[:, 0] * 60 + V[:, 1] * 50, V[:, 1] * 22, V[:, 2] * 60])); _, e2, r2 = cells(w * (1, 0.62, 1), 0.036, 5); sc = smooth(0.0, 0.3, e2); groove = crease(w * (9, 2.2, 9), 0.09); line = noise(warp(V, 0.012, 15) * (60, 7, 60)); lam = noise(np.column_stack([T * 90, V[:, 0] * 6, V[:, 2] * 6]))
+    h = white * (0.006 * smooth(0, 0.25, e1) + 0.005 * t1 + 0.0016 * barb) + dark * (0.0042 * sc + 0.002 * line - 0.007 * groove) + claw * 0.0012 * line + wing * (0.004 * sc + 0.002 * line)
+    low = smooth(2.7, 1.95, V[:, 1]); c_white = ramp(0.62 + 0.28 * t1 + 0.12 * barb + 0.14 * (r1 - 0.5) + 0.1 * mid, 0x34463a, 0x73897a, 0xa3b3a0, 0xc4cfbf); c_white = mix(c_white, ramp(0.35 + 0.5 * t1 + 0.14 * barb + 0.12 * (r1 - 0.5), 0x2a3a1c, 0x6a7c3a, 0xc4d49a), (low * 0.85)[:, None]) * (0.55 + 0.45 * smooth(0.0, 0.16, e1))[:, None]
+    gild = smooth(0.35, 0.9, cv); c_dark = ramp(0.34 + 0.2 * mid + 0.24 * (r2 - 0.5) + 0.16 * line + 0.34 * np.clip(cv, -1, 1), 0x060d0b, 0x10281f, 0x2a5540, 0x7f9a4c, 0xd8cf7a) * (1 - 0.6 * groove - 0.45 * (1 - sc))[:, None]; c_dark = mix(c_dark, rgb(0xb79a4a), (gild * 0.55)[:, None])
+    col = c_white * white[:, None] + c_dark * dark[:, None] + ramp(T * 1.05 + 0.08 * line + 0.05 * lam, 0x14201a, 0x3a1a10, 0xa83412, 0xf0742a, 0xffc070) * claw[:, None] + ramp(0.45 + 0.3 * mid + 0.3 * (r2 - 0.5), 0x241a0a, 0x6a5422, 0xa88f48) * (wing * (0.5 + 0.5 * sc))[:, None]
+    col = np.clip(col * (1 + 0.35 * np.clip(cv, 0, 1) - 0.6 * np.clip(-cv, 0, 1))[:, None], 0, 1); emi = rgb(0xff5a18) * (claw * smooth(0.55, 1.0, T) * 0.1)[:, None]
+    return col, np.clip(0.62 * white + 0.3 * dark + 0.28 * claw + 0.5 * wing + 0.12 * fine + 0.2 * groove * dark, 0.15, 1), 0.45 * dark * gild, emi, h
+
+
+def feathers():
+    from plume import Plume
+    p = Plume(BONES); R = np.random.RandomState(9); Z = V((0, 0.12, 1)); D = lambda a, z=-0.1: V((np.sin(a), -np.cos(a), z)); lerp = lambda a, b, t: a + (b - a) * t
+    for A, Q, b, k in ((UP, UH, 'wingA', 1.0), (DN, DH, 'wingB', 0.86)):
+        c, q = catmull(A, 60), catmull(Q, 20); on = lambda u: c[int(np.clip(u, 0, 1) * 60)]; two = lambda u: {b: 1 - smooth(0.36, 0.62, u), b + '2': smooth(0.36, 0.62, u)}; da = 0.0 if b == 'wingA' else -0.2
+        def put(kind, o, a, L, w, W, bend=0.0, z=0.0, back=False, rows=8, tw=0.0): d = D(a); e = D(a + np.pi / 2, 0); p.add(kind, [o + (0, 0, z), o + d * L * 0.36 + e * bend * L * 0.45 + (0, 0, z), o + d * L * 0.7 + e * bend * L * 0.3 + (0, 0, z * 0.8), o + d * L + (0, 0, z * 0.5 - 0.05 * L)], w, Z * (-1 if back else 1), W, rows=rows, flip=back)
+        for i in range(17): u = lerp(0.04, 0.97, i / 16); put('second' if i % 2 else 'second2', on(u), lerp(0.22, 1.08, u) + da + R.uniform(-0.03, 0.03), lerp(0.62, 1.75, u ** 1.2) * k * R.uniform(0.95, 1.05), lerp(0.085, 0.165, u), two(u), 0.05, -0.012 * (i % 3))   # 次級飛羽
+        for i in range(8): f = i / 7; o = q[int(f * 17)]; put('prime', o, lerp(1.12, 1.6, f) + da * 0.6 + R.uniform(-0.02, 0.02), lerp(1.75, 2.35, f) * k, 0.165, {b + '2': 1.0}, 0.07, 0.01 * i)   # 初級飛羽
+        put('scythe', q[18], 1.74 + da * 0.7, 3.0 * k, 0.27, {b + '2': 1.0}, 0.13, 0.08, rows=12)   # 鐮刀狀前緣主羽
+        for back in (False, True):
+            z = -1 if back else 1
+            for i in range(15): u = lerp(0.05, 1.0, i / 14); put('cover' if i % 2 else 'cover2', on(u), lerp(0.25, 1.15, u) + da + R.uniform(-0.05, 0.05), lerp(0.4, 1.12, u) * k, lerp(0.07, 0.14, u), two(u), 0.05, z * (0.05 + 0.006 * (i % 2)), back, 6)
+            for i in range(4): f = i / 3; put('cover', q[int(f * 14)], lerp(1.2, 1.6, f) + da * 0.6, 1.05 * k, 0.13, {b + '2': 1.0}, 0.06, z * (0.055 + 0.006 * (i % 2)), back, 6)
+            for r_, (n, l0, l1, zz) in enumerate(((16, 0.22, 0.5, 0.085), (17, 0.15, 0.28, 0.105))):
+                for i in range(n): u = lerp(0.03, 1.0, (i + 0.5 * r_) / n); put('lesser', on(u) + (0, 0.03 + 0.05 * r_, 0), lerp(0.4, 1.3, u) + da + R.uniform(-0.1, 0.1), lerp(l0, l1, u) * k, lerp(0.05, 0.085, u), two(u), 0, z * zz, back, 4)
+    # 羽冠：兩根長羽從額頂往外彎、再往內收，像豎琴；頭側各三片下垂的大綠羽
+    at = lambda *o: HEAD + V(o); h = {'head': 1.0}
+    p.add('crest', [at(0.05, 0.31, 0.06), at(0.2, 0.62, -0.1), at(0.46, 1.12, -0.16), at(0.5, 1.62, -0.06), at(0.34, 2.02, 0.08)], 0.13, (-0.5, 0.2, 1), h, rows=14, cup=0.5); p.add('crest', [at(0.06, 0.3, 0.02), at(0.2, 0.54, -0.16), at(0.4, 0.9, -0.24), at(0.46, 1.28, -0.2)], 0.11, (-0.4, 0.2, 1), h, rows=10, cup=0.5)
+    for y, z, a, L, w in ((0.25, 0.02, 0.2, 0.8, 0.115), (0.19, 0.0, -0.12, 0.72, 0.105), (0.29, -0.03, 0.5, 0.56, 0.08), (0.13, -0.03, -0.42, 0.55, 0.08)): d = V((np.cos(a), np.sin(a), -0.3)); o = at(0.13, y, z); p.add('down2', [o, o + d * L * 0.45 + (0, 0.07, 0), o + d * L * 0.8 + (0, 0.0, 0.02), o + d * L + (0.0, -0.14, 0.06)], w, (-0.1, 0.45, 1), h, rows=8, cup=0.35)
+    # 白色羽髮：從額頭的髮線往後梳，一層層披到背上
+    for r_, (n, y0, L, w, up) in enumerate(((6, 0.275, 0.5, 0.08, 0.1), (6, 0.33, 0.85, 0.09, 0.1), (6, 0.33, 1.25, 0.1, 0.07), (6, 0.27, 1.6, 0.11, 0.04), (5, 0.17, 1.45, 0.11, 0.0))):
+        for i in range(n):
+            a = lerp(0.08, 1.35, i / (n - 1)); q = L * R.uniform(0.85, 1.12); sw = R.uniform(-0.04, 0.04); z0 = (0.142, 0.085, 0.0, -0.08, -0.14)[r_]; o = at(np.sin(a) * 0.15, y0 - 0.16 * (1 - np.cos(a)), z0 * np.cos(a) - 0.03 * r_ * (1 - np.cos(a)) + 0.01); s_ = np.sin(a); W = {'head': 0.8, 'hair': 0.2} if r_ < 1 else {'head': 0.3, 'hair': 0.7}
+            p.add('down' if r_ == 0 else 'tress', [o, o + V((s_ * 0.1, up, -0.16)), o + V((s_ * 0.2 + sw, up * 0.4 - 0.12 * q, -0.3 - 0.06 * q)), o + V((s_ * 0.26 + sw * 2, -0.5 * q, -0.34 - 0.16 * q)), o + V((s_ * 0.34 + sw * 3, -0.92 * q, -0.3 - 0.34 * q))], w, (s_ * 0.9, 1, 0.25 - 0.3 * r_), W, rows=9, cup=0.5)
+    for x, y, L, o_ in ((0.012, 0.285, 0.3, 0.5), (0.05, 0.29, 0.36, 0.8), (0.09, 0.27, 0.42, 1.0), (0.12, 0.235, 0.48, 1.1)): o = at(x, y, 0.135 - 0.35 * x); p.add('tress', [o + (0, 0.02, -0.05), o + (0.02 * o_, 0.015, 0.03), o + (0.07 * o_, -0.08, 0.035), o + (0.115 * o_ + 0.02, -L * 0.62, -0.01), o + (0.12 * o_ + 0.04, -L, 0.02)], 0.042, (0.5 + x * 3, 0.3, 1), {'head': 1.0}, rows=9, cup=0.5)   # 額前往兩側分開的髮絲
+    for x, L in ((0.0, 0.13), (0.032, 0.11), (0.064, 0.085)): o = at(x, 0.3, 0.115 - 0.2 * x); p.add('down', [o, o + (x * 0.2, -0.02, 0.045), o + (x * 0.7, -0.03 - L * 0.55, 0.05), o + (x * 0.9, -0.03 - L, 0.045)], 0.034, (x * 2, 0.4, 1), h, side=x > 0, rows=6)   # 髮際線的小羽，中央成美人尖
+    for i, (x, L) in enumerate(((0.145, 0.62), (0.165, 0.85))): o = at(x, 0.2 - 0.05 * i, 0.03 - 0.05 * i); p.add('tress', [o, o + (0.05, -0.06, 0.03), o + (0.09, -L * 0.5, 0.05), o + (0.06, -L, 0.12)], 0.055, (0.8, 0.1, 0.6), {'head': 0.5, 'hair': 0.5}, rows=8, cup=0.5)   # 臉側的長鬢
+    # 頸圈、肩口、腰臀、大腿的羽毛，後面的長尾羽
+    for r_, (n, y, rad, L, w) in enumerate(((10, 4.07, 0.085, 0.24, 0.06), (11, 3.98, 0.115, 0.27, 0.07), (11, 3.9, 0.15, 0.36, 0.085), (12, 3.8, 0.2, 0.36, 0.09), (13, 3.66, 0.25, 0.34, 0.085))):
+        for i in range(n): a = lerp(0.12, np.pi - 0.1, (i + 0.5 * (r_ % 2)) / n); o = V((np.sin(a) * rad, y, np.cos(a) * rad * 0.85 - 0.02)); fl = (0.8, 0.75, 0.62, 0.42, 0.2)[r_]; d = V((np.sin(a) * fl, -0.5 - 0.5 * (1 - fl), np.cos(a) * fl)); p.add('down', [o, o + d * L * 0.5 + V((np.sin(a), 0.4, np.cos(a))) * 0.035, o + d * L], w, (np.sin(a), 0.9, np.cos(a)), {'chest': 0.6, 'neck': 0.4}, rows=5)
+    for i in range(6): a = lerp(0.5, 2.9, i / 5); o = V((np.sin(a) * 0.27, 2.7, np.cos(a) * 0.2)); d = V((np.sin(a) * 0.4, -1, np.cos(a) * 0.38)); L = (0.5, 0.62, 0.7, 0.78, 0.86, 0.9)[i]; p.add('second' if i % 2 else 'down2', [o, o + d * L * 0.5 + V((np.sin(a), 0, np.cos(a))) * 0.05, o + d * L], 0.115, (np.sin(a), 0.3, np.cos(a)), {'hips': 1.0}, rows=6)
+    for i in range(4): d = V((0.06 + i * 0.16, -0.82, -0.6)); o = V((0.04 + i * 0.045, 2.64, -0.18)); L = 2.1 - i * 0.2; p.add('prime', [o, o + d * L * 0.5 + (0, 0.05, 0), o + d * L], 0.14, (0, 0.6, -0.8), {'tail': 1.0}, rows=8)
+    return p.prim('garuda_feather')
+
+
+def extra():
+    import head
+    L = dict(skin=0xa9b3a6, hair=(0x75867b, 0xb4c2b6), gem=0xf0c030); body = Sculpt(); body.dist = lambda V: np.full(len(V), 1.0)
+    p = head.build('GA', L, BONES, body); p['pos'] = ((p['pos'] - head.JOINT) * K + HEAD).astype(np.float32); return [p, feathers()]
+
+
+def surface(h): return [part(s, h, NAMES, push, look, 15000, 0.03, sharp=None, soft=0.01, bone_soft=0.05)]

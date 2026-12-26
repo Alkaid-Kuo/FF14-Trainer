@@ -30,7 +30,7 @@ function ifrit(variant) {
   const m = make('ifrit', 'ifrit', { glow: 5, swap: variant === 'blue' ? 'bgr' : undefined, scale: variant === 'boss' ? 1 : 0.86 });
   m.flameCol = variant === 'blue' ? 0x5ab4ff : 0xff7a2a;
   for (const s of [-1, 1]) emitter(m, 'chest', [s * 0.75, 3.95, 0.7]);
-  emitter(m, 'spine', [0, 3.6, -0.6]); emitter(m, 'tail4', [0, 2.2, -5.6]);
+  emitter(m, 'spine', [0, 4.3, -0.4]); emitter(m, 'tail4', [0, 3.3, -5.9]);
   return m;
 }
 function animateIfrit(m, p) {
@@ -61,6 +61,7 @@ function animateTitan(m, p) {
   b.spine.rotation.x = 0.08 - raise * 0.14 + strike * 0.26 + st * 0.08; b.chest.rotation.x = 0.12 - raise * 0.22 + strike * 0.3 + br * 0.018; b.chest.rotation.y = sin(phase) * walk * 0.12;
   b.neck.rotation.x = -0.05 - br * 0.02; b.head.rotation.x = -0.12 + raise * 0.05 + strike * 0.1 + sin(t * 0.7) * 0.03; b.head.rotation.y = (1 - raise) * sin(t * 0.45) * 0.14;
   b.jaw.rotation.x = 0.03 + raise * 0.3 + strike * 0.35; b.mane.rotation.x = sin(t * 1.4) * 0.05 + walk * 0.15; b.mane.rotation.z = sin(t * 1.1) * 0.04;
+  b.mane2.rotation.x = sin(t * 1.4 - 0.7) * 0.07 + walk * 0.12 - strike * 0.2; b.mane2.rotation.y = sin(t * 1.1 - 0.6) * 0.08; b.mane3.rotation.x = sin(t * 1.4 - 1.5) * 0.1 + walk * 0.1 - strike * 0.25; b.mane3.rotation.y = sin(t * 1.1 - 1.3) * 0.14;
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
     const sw = sin(phase + k) * walk, lift = max(0, Math.cos(phase + k)) * walk, foot = s === 'R' ? st : 0;
     b['armU.' + s].rotation.x = -raise * 2.3 - strike * 1.0 + sw * 0.35 + st * 0.35 + br * 0.02; b['armU.' + s].rotation.z = sx * (0.06 + raise * 0.22 + br * 0.015);
@@ -74,7 +75,7 @@ function animateTitan(m, p) {
 function garuda(tint, scale) {
   const warm = !!tint && new T.Color(tint).r > new T.Color(tint).b;
   const m = make('garuda', 'garuda', { glow: 4, scale: scale || 1.05, swap: warm ? 'gbr' : undefined });
-  if (tint && !warm) m.mat.color.set(0xd8f4ff);
+  if (tint && !warm) for (const q of m.fades) q.color.set(0xd8f4ff);
   m.float = m.b.root; return m;
 }
 function animateGaruda(m, p) {

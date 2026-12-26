@@ -30,6 +30,7 @@ HEADS = {
     'D3': dict(face='Victoria_Rubin', hair='HairSample_Female', scale=0.96, eye=0.12, tris=5500, drop=(0, 1, 2, 3, 4, 5) + TAIL[0] + TAIL[1], tail=('HairSample_Female', *TAIL, 14, (0, -0.085, -0.012), 1.35), hat=(0.152, 0.109, 0.1, 0.1)),
     'D4': dict(face='Sendagaya_Shibu', hair='Sendagaya_Shibu', scale=0.96, eye=0.13, tris=4800, drop=(40, 41, 42), hat=(0.154, 0.109, 0.13, 0.13)),
     'LA': dict(face='Sakurada_Fumiriya', hair='Vita', scale=0.96, eye=0.16, tris=5200, drop=(51, 52, 56, 64), mark=0xa81c20),
+    'GA': dict(face='Sendagaya_Shino', hair='Sendagaya_Shino', scale=0.96, eye=0.16, tris=0, lid=0x2f6a4c, slit=(0.38, 0.3), fierce=0.5, glow=0.6),   # 迦樓羅：只借臉（細長上挑的眼），頭髮與羽冠用羽毛做
 }
 JOINT = np.array([0, 1.64, -0.005])   # 頭的關節在我們骨架上的位置（對準 VRoid 的頭骨）
 # 合併貼圖 1024×1024 的配置：(x, y, 寬, 高)
@@ -60,13 +61,15 @@ def resize(a, w, h):
     return np.dstack([np.clip(c, 0, 1), np.clip(al, 0, 1)])
 
 
-def paint(face, hair, L, mark=None):
+def paint(face, hair, L, mark=None, lid=None):
     """各部位的貼圖重新上色 → {部位: 線性 RGBA}。"""
     tex = {}; skin, dark, light, gem = rgb(L['skin']), *map(rgb, L['hair']), rgb(L['gem'])
     def img(src, mesh, key):
         q = next(q for q in src.prims(mesh) if key in q['name'] and np.ptp(src.image(q['tex'])[..., 3]) + src.image(q['tex'])[..., 3].max() > 0); a = src.image(q['tex']); return np.dstack([lin(a[..., :3]), a[..., 3]])
     grey = lambda a: srgb(a[..., :3]).mean(-1)
     f = img(face, 'Face', 'Face_00_SKIN'); base = np.median(f[300:620, 300:724, :3].reshape(-1, 3), 0); tone = np.minimum(skin * 1.1, 0.95) / base; f[..., :3] = np.clip(f[..., :3] * tone, 0, 1); tex['face'] = f
+    if lid is not None:   # 眼影：眼睛上方往外側挑，唇色加深
+        h, w = f.shape[:2]; Y, X = np.mgrid[0:h, 0:w]; x = np.abs((X + 0.5) / w - 0.5) / 4.02; y = (0.757 - 0.03 - (Y + 0.5) / h) / 3.96; up = y - 0.068 - 0.28 * (x - 0.034); m = smooth(0.022, 0.004, np.abs(up)) * smooth(0.012, 0.03, x) * smooth(0.085, 0.055, x); m = np.maximum(m, smooth(0.0035, 0.0008, np.abs(y - 0.05 - 0.55 * (x - 0.05))) * smooth(0.05, 0.056, x) * smooth(0.082, 0.07, x))[..., None] * 0.75; f[..., :3] = f[..., :3] * (1 - m) + rgb(lid) * m
     if mark:   # 臉上的紅紋：額頭一道尖紋、眼睛下面各兩道爪痕（貼圖座標約為 u＝0.5＋4.02x、v＝0.757−3.96y−0.37z）
         h, w = f.shape[:2]; Y, X = np.mgrid[0:h, 0:w]; x = np.abs((X + 0.5) / w - 0.5) / 4.02; y = (0.757 - 0.03 - (Y + 0.5) / h) / 3.96; line = lambda x0, y0, x1, y1, r: smooth(0.0011, -0.0004, np.hypot(x - x0 - (x1 - x0) * (t := np.clip(((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / ((x1 - x0) ** 2 + (y1 - y0) ** 2), 0, 1)), y - y0 - (y1 - y0) * t) - r * (1 - t))
         m = np.max([line(0.034, 0.036, 0.045, -0.004, 0.0034), line(0.05, 0.038, 0.06, 0.006, 0.0028), line(0.0, 0.118, 0.0, 0.088, 0.0038), line(0.013, 0.122, 0.008, 0.1, 0.0026)], 0)[..., None]; f[..., :3] = f[..., :3] * (1 - m * 0.92) + rgb(mark) * m * 0.92
@@ -142,7 +145,9 @@ def build(job, L, bones, body):
     def fit(v, V): return (V - origin(v)) * o['scale'] + JOINT
     white = fit(face, next(q['V'] for q in face.prims('Face') if 'EyeWhite' in q['name'])); eye = white[white[:, 0] > 0].mean(0)
     def small(V):   # 眼睛縮小一點（眼皮、睫毛、眼珠一起，往外漸漸不動）
-        V = V.copy(); c = eye * np.where(V[:, :1] > 0, 1, -1) ** np.array([1, 0, 0]); d = np.linalg.norm((V - c) * (0.75, 1, 0.5), axis=1); k = 1 - o['eye'] * smooth(0.062, 0.026, d); V[:, :2] = c[:, :2] + (V[:, :2] - c[:, :2]) * k[:, None]; return V
+        V = V.copy(); c = eye * np.where(V[:, :1] > 0, 1, -1) ** np.array([1, 0, 0]); d = np.linalg.norm((V - c) * (0.75, 1, 0.5), axis=1); k = 1 - o['eye'] * smooth(0.062, 0.026, d); V[:, :2] = c[:, :2] + (V[:, :2] - c[:, :2]) * k[:, None]
+        if 'slit' in o: f = smooth(0.06, 0.024, d); q = V - c; V[:, 1] = c[:, 1] + q[:, 1] * (1 - o['slit'][0] * f) + o['slit'][1] * f * (np.abs(V[:, 0]) - eye[0])   # 眼睛壓扁、眼尾往上挑
+        return V
     def calm(V, N, k=0.72): r = (V - JOINT - (0, 0.075, -0.012)) / (0.09, 0.13, 0.11); N = N * (1 - k) + r / np.linalg.norm(r, axis=1, keepdims=True) * k; return N / np.linalg.norm(N, axis=1, keepdims=True)   # 臉照一顆蛋的形狀受光：明暗是一整片，鼻子嘴巴旁不會有髒陰影
     def add(slot, V, N, T, UV, W): out.append((slot, V, N, T, UV, W))
     def one(n, **kw): W = np.zeros((n, len(names))); [W.__setitem__((slice(None), names.index(k)), w) for k, w in kw.items()]; return W
@@ -151,7 +156,9 @@ def build(job, L, bones, body):
     for q in face.prims('Face'):
         k = next((s for key, s in KEY.items() if key in q['name']), None)
         if k is None or face.image(q['tex'])[..., 3].max() == 0: continue   # 反光點已畫進虹膜；男生沒有睫毛
-        V = small(fit(face, q['V'])); add(k, V, calm(V, q['N']), q['F'], q['UV'], one(len(q['V']), head=1))
+        V = small(fit(face, q['V']))
+        if k == 'brow' and 'fierce' in o: V[:, 1] += o['fierce'] * (np.abs(V[:, 0]) - eye[0]) - 0.005   # 眉頭壓低、眉尾揚起
+        add(k, V, calm(V, q['N']), q['F'], q['UV'], one(len(q['V']), head=1))
     # 脖子與頭皮：權重照原本的，胸口以下蓋在衣服裡的不要
     sj = [face.g['nodes'][i].get('name') for i in face.g['skins'][0]['joints']]; to = lambda n: 'head' if n == 'J_Bip_C_Head' else 'neck' if n == 'J_Bip_C_Neck' else 'chest'; idx = np.array([names.index(to(n)) for n in sj])
     for q in face.prims('Body'):
@@ -163,24 +170,26 @@ def build(job, L, bones, body):
         low = smooth(JOINT[1] - 0.05, JOINT[1] - 0.12, V[:, 1]); r = np.hypot(V[:, 0], V[:, 2] + 0.02); f = mix(1, np.minimum(1, 0.05 / np.maximum(r, 1e-6)), low); V = np.column_stack([V[:, 0] * f, V[:, 1], (V[:, 2] + 0.02) * f - 0.02])   # 脖子根收窄，直直插進領口，不要露出裁切邊
         u, inv = np.unique(T, return_inverse=True); scalp = q['V'][:, 1].min() > origin(face)[1]
         add('hair' if scalp else 'skin', V[u], q['N'][u], inv.reshape(-1, 3), np.full((len(u), 2), 0.5) if not scalp else np.column_stack([q['UV'][u, 0], np.full(len(u), 0.3)]), W[u])
-    # 頭髮：每束的 UV 收進 0～1，減面後把穿進衣服的推出來；越往下越跟著 hair 骨頭晃
-    P, T, U, n = [], [], [], 0
-    for i, q in enumerate(hair.prims('Hair')):
-        if i in o.get('drop', ()) or o.get('skip') and o['skip'] in q['name']: continue
-        uv = q['UV'] - np.floor(q['UV'].min(0) + 1e-3); uv = uv / np.maximum(uv.max(0), 1); P.append(fit(hair, q['V'])); T.append(q['F'] + n); U.append(uv); n += len(uv)
-    if 'tail' in o:   # 雙馬尾轉到腦後併成一束
-        src, *sides, deg, off, grow = o['tail']; hs = list(source(src).prims('Hair'))
-        for sg, ids in zip((1, -1), sides):
-            a = np.radians(deg) * sg; c, s = np.cos(a), np.sin(a); R = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-            for i in ids: q = hs[i]; v = (fit(source(src), q['V']) - JOINT) @ R.T; v = (v - (0, 0.17, -0.07)) * (1, grow, 1) + (0, 0.17, -0.07) + off; uv = q['UV'] - np.floor(q['UV'].min(0) + 1e-3); P.append(v + JOINT); T.append(q['F'] + n); U.append(uv / np.maximum(uv.max(0), 1)); n += len(v)
-    V, T, U = decimate(np.vstack(P), np.vstack(T), np.vstack(U), o['tris']); V = push(V, body.dist); V = under_hat(V, o['hat']) if 'hat' in o else V
-    fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); N = np.zeros_like(V); [np.add.at(N, T[:, c], fn) for c in range(3)]; N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
-    same = cKDTree(V).query(V, k=6, distance_upper_bound=1e-5)[1]; N = sum(np.vstack([N, np.zeros(3)])[same[:, c]] for c in range(6)); N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9) * 0.55 + outward(V) * 0.45; N /= np.linalg.norm(N, axis=1, keepdims=True)   # 混入朝外的方向：亮暗才是一整片，不會每束各閃各的
-    w = smooth(JOINT[1] + 0.05, JOINT[1] - 0.14, V[:, 1]) * mix(0.35, 1.0, smooth(0.03, -0.03, V[:, 2])); add('hair', V, N, T, U, one(len(V), head=1 - w, hair=w))
+    def strands():
+        # 頭髮：每束的 UV 收進 0～1，減面後把穿進衣服的推出來；越往下越跟著 hair 骨頭晃
+        P, T, U, n = [], [], [], 0
+        for i, q in enumerate(hair.prims('Hair')):
+            if i in o.get('drop', ()) or o.get('skip') and o['skip'] in q['name']: continue
+            uv = q['UV'] - np.floor(q['UV'].min(0) + 1e-3); uv = uv / np.maximum(uv.max(0), 1); P.append(fit(hair, q['V'])); T.append(q['F'] + n); U.append(uv); n += len(uv)
+        if 'tail' in o:   # 雙馬尾轉到腦後併成一束
+            src, *sides, deg, off, grow = o['tail']; hs = list(source(src).prims('Hair'))
+            for sg, ids in zip((1, -1), sides):
+                a = np.radians(deg) * sg; c, s = np.cos(a), np.sin(a); R = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+                for i in ids: q = hs[i]; v = (fit(source(src), q['V']) - JOINT) @ R.T; v = (v - (0, 0.17, -0.07)) * (1, grow, 1) + (0, 0.17, -0.07) + off; uv = q['UV'] - np.floor(q['UV'].min(0) + 1e-3); P.append(v + JOINT); T.append(q['F'] + n); U.append(uv / np.maximum(uv.max(0), 1)); n += len(v)
+        V, T, U = decimate(np.vstack(P), np.vstack(T), np.vstack(U), o['tris']); V = push(V, body.dist); V = under_hat(V, o['hat']) if 'hat' in o else V
+        fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); N = np.zeros_like(V); [np.add.at(N, T[:, c], fn) for c in range(3)]; N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+        same = cKDTree(V).query(V, k=6, distance_upper_bound=1e-5)[1]; N = sum(np.vstack([N, np.zeros(3)])[same[:, c]] for c in range(6)); N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9) * 0.55 + outward(V) * 0.45; N /= np.linalg.norm(N, axis=1, keepdims=True)   # 混入朝外的方向：亮暗才是一整片，不會每束各閃各的
+        w = smooth(JOINT[1] + 0.05, JOINT[1] - 0.14, V[:, 1]) * mix(0.35, 1.0, smooth(0.03, -0.03, V[:, 2])); add('hair', V, N, T, U, one(len(V), head=1 - w, hair=w))
+    if o['tris']: strands()
     for q in hair.prims('Body'):   # 貼著頭皮的底層頭髮
         if 'HairBack' in q['name']: add('back', under_hat(fit(hair, q['V']), o['hat']) if 'hat' in o else fit(hair, q['V']), q['N'], q['F'], q['UV'], one(len(q['V']), head=1))
     # 合併：UV 搬到大貼圖上的位置（留半格邊）
-    tex = paint(face, hair, L, o.get('mark')); A = np.zeros((SIZE, SIZE, 4)); emi = np.zeros((SIZE, SIZE, 3)); orm = np.zeros((SIZE, SIZE, 3)) + (1, 0.62, 0); GLOW = dict(face=(0.13, 0.085, 0.075), skin=(0.12, 0.078, 0.068), white=0.09, iris=0.1, hair=0.03, back=0.025)
+    tex = paint(face, hair, L, o.get('mark'), o.get('lid')); A = np.zeros((SIZE, SIZE, 4)); emi = np.zeros((SIZE, SIZE, 3)); orm = np.zeros((SIZE, SIZE, 3)) + (1, 0.62, 0); GLOW = dict(face=(0.13, 0.085, 0.075), skin=(0.12, 0.078, 0.068), white=0.09, iris=o.get('glow', 0.1), hair=0.03, back=0.025)
     for k, (x, y, w, h) in SLOT.items():
         s = (slice(y, y + h), slice(x, x + w)); A[s] = resize(tex[k], w, h); emi[s] = A[s][..., :3] * GLOW.get(k, 0.02); orm[s] = (1, dict(hair=0.62, back=0.7, iris=0.35, white=0.5).get(k, 0.78), 0)
         if k in ('face', 'skin', 'white', 'mouth'): A[s][..., 3] = 1

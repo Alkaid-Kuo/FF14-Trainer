@@ -19,8 +19,17 @@ def rgb(h):
 
 
 def euler(rx, ry, rz):
+    """繞 x、y、z 的旋轉矩陣（各欄是零件自己的 x、y、z 軸）。"""
     cx, sx, cy, sy, cz, sz = np.cos(rx), np.sin(rx), np.cos(ry), np.sin(ry), np.cos(rz), np.sin(rz)
     return np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+
+
+def axes(y, z):
+    """零件的 +y 朝 y、+z 盡量朝 z 的旋轉矩陣，可以直接當 rot 用。"""
+    y = v3(y) / np.linalg.norm(y); z = v3(z) - y * (v3(z) @ y); z = z / np.linalg.norm(z); return np.column_stack([np.cross(y, z), y, z])
+
+
+def turn(rot): return rot if isinstance(rot, np.ndarray) else euler(*rot)
 
 
 def catmull(pts, n):
@@ -75,7 +84,7 @@ def limb(a, b, ra, rb, flat=None, **kw):
 
 def blob(c, r, rot=(0, 0, 0), **kw):
     """橢球（肌肉塊）。"""
-    c, r = v3(c), v3(r); R = euler(*rot); e = np.sqrt(((R * r) ** 2).sum(1))
+    c, r = v3(c), v3(r); R = turn(rot); e = np.sqrt(((R * r) ** 2).sum(1))
     def f(X, Y, Z):
         x, y, z = X - c[0], Y - c[1], Z - c[2]
         u, v, w = (R[0, 0] * x + R[1, 0] * y + R[2, 0] * z) / r[0], (R[0, 1] * x + R[1, 1] * y + R[2, 1] * z) / r[1], (R[0, 2] * x + R[1, 2] * y + R[2, 2] * z) / r[2]
@@ -86,7 +95,7 @@ def blob(c, r, rot=(0, 0, 0), **kw):
 
 def box(c, b, rot=(0, 0, 0), r=0.03, taper=0.0, **kw):
     """圓角方塊（裝甲片）；taper：往 +y 端縮小的比例。"""
-    c, b = v3(c), v3(b); R = euler(*rot); e = np.abs(R * b).sum(1) + 0.02
+    c, b = v3(c), v3(b); R = turn(rot); e = np.abs(R * b).sum(1) + 0.02
     def f(X, Y, Z):
         x, y, z = X - c[0], Y - c[1], Z - c[2]
         u, v, w = R[0, 0] * x + R[1, 0] * y + R[2, 0] * z, R[0, 1] * x + R[1, 1] * y + R[2, 1] * z, R[0, 2] * x + R[1, 2] * y + R[2, 2] * z
@@ -122,6 +131,23 @@ def strip(pts, radii, up, thin=0.45, n=10, **kw):
             a, ba = c[i], c[i + 1] - c[i]; px, py, pz = X - a[0], Y - a[1], Z - a[2]; t = np.clip((px * ba[0] + py * ba[1] + pz * ba[2]) / float(ba @ ba), 0, 1)
             qx, qy, qz = px - ba[0] * t, py - ba[1] * t, pz - ba[2] * t; ux, uy, uz = (u[i, k] + (u[i + 1, k] - u[i, k]) * t for k in range(3)); g = qx * ux + qy * uy + qz * uz
             d = (np.sqrt(np.maximum(qx * qx + qy * qy + qz * qz + g * g * (1 / thin ** 2 - 1), 0)) - r[i] - (r[i + 1] - r[i]) * t) * (thin + 0.25); t = (i + t) / n
+            if best is None: best, tt = d, t
+            else: near = d < best; best = np.where(near, d, best); tt = np.where(near, t, tt)
+        return best, tt
+    return Prim(f, c.min(0) - m, c.max(0) + m, **kw)
+
+
+def blade(pts, width, thick, up, n=10, p=1.25, **kw):
+    """有稜線、兩側開刃的刺（獠牙、骨刺、甲片尖角、羽毛）：半寬 width、半厚 thick 沿長度變化，扁面朝 up；p：1＝菱形斷面、2＝橢圓。"""
+    c = catmull(pts, n); q = np.linspace(0, 1, n + 1); w, h = (np.maximum(np.interp(q, np.linspace(0, 1, len(a)), a), 0.004) for a in (width, thick)); m = max(w.max(), h.max())
+    tg = np.gradient(c, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True); u = v3(up) * np.ones((n + 1, 1)); u = u - (u * tg).sum(1, keepdims=True) * tg; u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-6); s = np.cross(tg, u)
+    def f(X, Y, Z):
+        best = tt = None
+        for i in range(n):
+            a, ba = c[i], c[i + 1] - c[i]; px, py, pz = X - a[0], Y - a[1], Z - a[2]; raw = (px * ba[0] + py * ba[1] + pz * ba[2]) / float(ba @ ba); t = np.clip(raw, 0, 1); e = np.abs(raw - t) * float(np.linalg.norm(ba))
+            dot = lambda A: px * (A[i, 0] + (A[i + 1, 0] - A[i, 0]) * t) + py * (A[i, 1] + (A[i + 1, 1] - A[i, 1]) * t) + pz * (A[i, 2] + (A[i + 1, 2] - A[i, 2]) * t)
+            W, H = w[i] + (w[i + 1] - w[i]) * t, h[i] + (h[i + 1] - h[i]) * t; k = ((np.abs(dot(s)) / W) ** p + (np.abs(dot(u)) / H) ** p) ** (1 / p); d = (k - 1) * W * H / np.sqrt(W * W + H * H) * 1.15
+            d = np.where(e > 0, np.hypot(np.maximum(d, 0), e), d); t = (i + t) / n
             if best is None: best, tt = d, t
             else: near = d < best; best = np.where(near, d, best); tt = np.where(near, t, tt)
         return best, tt
@@ -300,10 +326,33 @@ class Skin:
     def wear(self, col, hi=0.9, lo=0.72): return np.clip(col * (1 + hi * np.clip(self.cv, 0, 1) - lo * np.clip(-self.cv, 0, 1))[:, None], 0, 1)
 
 
+def crease(P, w=0.1):
+    """細細的皺褶線（雜訊的零交界）：線上是 1。"""
+    return smooth(w, 0.0, np.abs(noise(P)))
+
+
+def warp(P, amp, freq): return P + amp * np.column_stack([noise(P * freq), noise(P * freq + 5.3), noise(P * freq + 9.7)])
+
+
+def part(sculpt, h, names, push, look, tris, cage, dense=None, **kw):
+    """一件：雕刻體 → 高模。push(k)：看得出輪廓的大起伏；look(P, N, f)：上色與細紋，回傳 (col, rough, metal, emi, 高度)，頂點（預覽）與貼圖像素（烘焙）都用它算。"""
+    k = Skin(sculpt, h, names, **kw); push(k); f = {'T': k.T, 'cv': k.cv, **k.mats}; col, rough, metal, emi, _ = look(k.V, k.N, f)
+    return dict(V=k.V, F=k.F, col=np.clip(col, 0, 1), rough=rough, metal=metal, emi=np.clip(emi, 0, 1), weights=k.bones, look=look, fields=f, tris=tris, cage=cage, **({'gain': dense} if dense else {}))
+
+
 def ramp(t, *stops):
     """顏色漸層：stops 平均分布在 0～1。"""
     c = np.array([rgb(s) for s in stops]); u = np.clip(t, 0, 1) * (len(stops) - 1); i = np.minimum(u.astype(int), len(stops) - 2); f = (u - i)[:, None]
     return c[i] * (1 - f) + c[i + 1] * f
+
+
+def grain(V, curves, n=16):
+    """髮束、羽毛的紋路方向：每個頂點對應到最近的曲線 [(控制點, 扁面朝向)…]，回傳 (橫向距離, 厚度方向距離, 沿曲線的長度, 0～1 的位置, 第幾條)。"""
+    P, A, U, L, Q, I = [], [], [], [], [], []
+    for i, (pts, up) in enumerate(curves):
+        c = catmull(pts, n); t = np.gradient(c, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True); u = v3(up) * np.ones((n + 1, 1)); u = u - (u * t).sum(1, keepdims=True) * t; u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-6); P.append(c); U.append(u); A.append(np.cross(t, u)); L.append(np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]); Q.append(np.linspace(0, 1, n + 1)); I.append(np.full(n + 1, i))
+    P, A, U, L, Q, I = map(np.concatenate, (P, A, U, L, Q, I)); d, j = cKDTree(P).query(V, k=3, workers=-1); w = 1 / (d + 1e-3); w = w * (I[j] == I[j[:, :1]]); w /= w.sum(1, keepdims=True); r = V[:, None] - P[j]
+    return [(w * x).sum(1) for x in ((r * A[j]).sum(2), (r * U[j]).sum(2), L[j], Q[j])] + [I[j[:, 0]]]
 
 
 def pair(name, parent, p, paired=()):

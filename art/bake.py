@@ -159,7 +159,15 @@ def nearest(Vh, Nh, P, N, w, k=24):
     return out
 
 
-def bake(hi, lo, size, cage, ao=24, attrs=('col', 'orm', 'emi'), paint=None):
+def detail(P, N, near_k, used, look, fields, nrm):
+    """直接在貼圖的每個像素上畫：把高模的材質、曲率內插到像素，再算紋路、顏色與細凹凸（不受高模格距限制，才會清楚）。回傳 (col, rough, metal, emi, 加上細凹凸的 nrm)。"""
+    j, w = near_k; f = {k: (np.asarray(a)[j] * w).sum(1) for k, a in fields.items()}; col, rough, metal, emi, h = look(P, N, f); size = used.shape[0]
+    idx = ndimage.distance_transform_edt(~used, return_distances=False, return_indices=True); img = np.zeros((size, size)); img[used] = h; img = img[idx[0], idx[1]]
+    pos = np.zeros((size, size, 3)); pos[used] = P; ok = ndimage.binary_erosion(used, np.ones((3, 3))); step = np.sqrt(np.linalg.norm(np.gradient(pos, axis=1), axis=2) * np.linalg.norm(np.gradient(pos, axis=0), axis=2)); i2 = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=True); step = ndimage.median_filter(step[i2[0], i2[1]], 5); mid = np.median(step[used]); step = np.clip(step, 0.3 * mid, 3 * mid)
+    gy, gx = np.gradient(img); sx, sy = (np.clip(g / step, -1.6, 1.6)[used] for g in (gx, gy)); n = nrm * 2 - 1; n = np.column_stack([n[:, 0] - sx * n[:, 2], n[:, 1] + sy * n[:, 2], n[:, 2]]); n /= np.linalg.norm(n, axis=1, keepdims=True); print(f'  detail {1 / mid:.0f} px/unit'); return col, rough, metal, emi, n * 0.5 + 0.5
+
+
+def bake(hi, lo, size, cage, ao=24, attrs=('col', 'orm', 'emi'), paint=None, look=None, fields=None):
     """高模的頂點顏色、法線、環境遮蔽 → 低模貼圖。回傳 {名稱: (size,size,3) float 陣列（已上下翻正）}。
     薄片（披風、裙擺）的射線常打到背面或落空：用打到的位置與法線檢查，打錯的像素改用同方向的最近高模頂點。
     回傳 (貼圖, 這一件用到的像素)。"""
@@ -198,6 +206,10 @@ def bake(hi, lo, size, cage, ao=24, attrs=('col', 'orm', 'emi'), paint=None):
         at = np.empty(len(Vh) * 4, np.float32); hi.data.color_attributes[k].data.foreach_get('color', at); a = out[k][used]; a[bad] = at.reshape(-1, 4)[near[bad], :3]; out[k][used] = a
     a = out['nrm'][used]; a[bad] = (0.5, 0.5, 1); out['nrm'][used] = a
     if ao: a = out['ao'][used]; a[bad] = av.reshape(-1, 4)[near[bad], :3]; out['ao'][used] = a
+    if look:
+        from scipy.spatial import cKDTree
+        Q = np.where((bad & (np.linalg.norm(hp - P, axis=1) > cage))[:, None], P, hp); d, j = cKDTree(Vh).query(Q, k=4, workers=-1); w = (np.einsum('ijk,ik->ij', Nh[j], N) > 0.2) / (d + 1e-4); lone = w.sum(1) == 0; j[lone] = near[lone, None]; w[lone] = 1; w /= w.sum(1, keepdims=True); Nq = np.einsum('ijk,ij->ik', Nh[j], w); Nq /= np.maximum(np.linalg.norm(Nq, axis=1, keepdims=True), 1e-6)
+        c, r, mt, e, n = detail(Q, Nq, (j, w), used, look, fields, out['nrm'][used]); out['col'], out['emi'] = np.zeros_like(out['nrm']), np.zeros_like(out['nrm']); out['col'][used] = c; out['emi'][used] = e; out['nrm'][used] = n; o = out['orm'][used]; o[:, 1], o[:, 2] = np.clip(r, 0.05, 1), np.clip(mt, 0, 1); out['orm'][used] = o
     print(f'  used {used.mean() * 100:.0f}%  miss {(out["orm"][used][:, 0] < 0.9).mean() * 100:.1f}%  back {((hn * N).sum(1) < 0.25).mean() * 100:.1f}%  other {far.mean() * 100:.1f}%  fixed {bad.mean() * 100:.1f}%')
     if paint:
         a, o = out['col'][used], out['orm'][used]; paint(P, N, near, a, o); out['col'][used] = a; out['orm'][used] = o
@@ -292,7 +304,7 @@ def tris(ob):
 def finish(name, parts, bones, size=1024, ao_mix=0.75, extra=()):
     """整條流程：高模 → assets/<name>.glb。parts：一或多件，各自減面、各自烘焙（互不沾色），最後合成同一張貼圖、同一個網格；extra：另外附上、已經有貼圖的塊（頭）。每件：
     V、F、col、rough、metal、emi；weights：{骨頭: 每個高模頂點的權重}；tris 三角形數；cage 射線往外退多少；normal(P, N)：自訂頂點法線（不烘凹凸），要一起給 ao 遮蔽的強度；soften 減面前磨平次數；
-    hide(P)：回傳要丟掉的頂點（整片三角形都看不見就不要）；front(中心)：自成一塊 UV 的面；gain(中心)：像素密度倍率；paint：直接畫貼圖。"""
+    hide(P)：回傳要丟掉的頂點（整片三角形都看不見就不要）；front(中心)：自成一塊 UV 的面；gain(中心)：像素密度倍率；paint：直接畫貼圖；look(P, N, fields)：每個像素重新算顏色與細凹凸（fields 是高模頂點上的材質、曲率）。"""
     from scipy.spatial import cKDTree
     t = time.time(); reset(); his, low = [], []
     for i, p in enumerate(parts):
@@ -307,7 +319,7 @@ def finish(name, parts, bones, size=1024, ao_mix=0.75, extra=()):
     m, used = {}, np.zeros((size, size), bool); alls = tris(lo)[1]
     for i, p in enumerate(parts):
         f = slice(nf[i], nf[i + 1]); one = to_object(f'lo{i}', low[i][0], alls[f] - nv[i]); one.data.uv_layers.new(name='uv').data.foreach_set('uv', uv[f].ravel())
-        out, u = bake(his[i], one, size, p['cage'], paint=p.get('paint')); used |= u
+        out, u = bake(his[i], one, size, p['cage'], attrs=('orm',) if 'look' in p else ('col', 'orm', 'emi'), paint=p.get('paint'), look=p.get('look'), fields=p.get('fields')); used |= u
         if 'normal' in p: out['nrm'][:] = (0.5, 0.5, 1); out['ao'] = 1 - p['ao'] * (1 - out['ao'])
         for k, a in out.items(): m.setdefault(k, np.zeros_like(a))[u] = a[u]
     idx = ndimage.distance_transform_edt(~used, return_distances=False, return_indices=True)   # 塊的外圍往外延伸，縮小貼圖時才不會滲進黑邊

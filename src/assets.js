@@ -6,11 +6,52 @@ const COMP = { 5120: Int8Array, 5121: Uint8Array, 5123: Uint16Array, 5125: Uint3
 const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 const cache = {}, pending = [], textures = [];
 
+/** 解壓縮（RFC 1951 deflate）：src 從第 at 個位元組開始，解出剛好 size 個位元組。 */
+const LEN = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], LEN_X = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DIST = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+function inflate(src, at, size) {
+  const out = new Uint8Array(size); let k = 0, acc = 0, have = 0, last = 0;
+  const bits = (n) => { while (have < n) { acc |= src[at++] << have; have += 8; } const v = acc & ((1 << n) - 1); acc >>>= n; have -= n; return v; };
+  // 霍夫曼表：直接用接下來的 15 個位元查（值 << 4 | 碼長）
+  const table = (lens) => {
+    const count = new Uint16Array(16), next = new Uint16Array(16), t = new Uint16Array(32768);
+    for (const l of lens) count[l]++;
+    count[0] = 0; for (let i = 1, c = 0; i < 16; i++) { c = (c + count[i - 1]) << 1; next[i] = c; }
+    lens.forEach((l, s) => { if (!l) return; let c = next[l]++, r = 0; for (let i = 0; i < l; i++) { r = r << 1 | c & 1; c >>= 1; } for (let i = r; i < 32768; i += 1 << l) t[i] = s << 4 | l; });
+    return t;
+  };
+  const sym = (t) => { while (have < 15) { acc |= src[at++] << have; have += 8; } const e = t[acc & 32767]; acc >>>= e & 15; have -= e & 15; return e >> 4; };
+  while (!last) {
+    last = bits(1); const kind = bits(2);
+    if (kind === 0) { at -= have >> 3; acc = have = 0; const n = src[at] | src[at + 1] << 8; out.set(src.subarray(at + 4, at + 4 + n), k); at += 4 + n; k += n; continue; }
+    let lit, dist;
+    if (kind === 1) { lit = table(Array.from({ length: 288 }, (_, i) => i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)); dist = table(new Array(30).fill(5)); }
+    else {
+      const nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4, cl = new Array(19).fill(0), all = [];
+      for (let i = 0; i < nc; i++) cl[ORDER[i]] = bits(3);
+      const ct = table(cl);
+      while (all.length < nl + nd) { const s = sym(ct); if (s < 16) all.push(s); else for (let v = s === 16 ? all[all.length - 1] : 0, n = s === 16 ? 3 + bits(2) : s === 17 ? 3 + bits(3) : 11 + bits(7); n > 0; n--) all.push(v); }
+      lit = table(all.slice(0, nl)); dist = table(all.slice(nl));
+    }
+    for (let s = sym(lit); s !== 256; s = sym(lit)) {
+      if (s < 256) { out[k++] = s; continue; }
+      const n = LEN[s - 257] + bits(LEN_X[s - 257]), d = sym(dist), from = DIST[d] + bits(d < 4 ? 0 : (d >> 1) - 1);
+      for (let i = 0; i < n; i++, k++) out[k] = out[k - from];
+    }
+  }
+  if (k !== size) throw new Error('素材解壓縮長度不符：' + k + ' / ' + size);
+  return out;
+}
+/** build.py 的 pack()：每個字元 7 個位元；¡¢£¤ 代表空字元、換行、歸位、<。開頭 4 個位元組是原始長度，後面是壓縮內容。 */
+const SAFE = { 0xA1: 0, 0xA2: 10, 0xA3: 13, 0xA4: 60 };
 function bytes(name) {
-  const el = document.getElementById('asset-' + name), s = atob(el.textContent.trim()), a = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+  const el = document.getElementById('asset-' + name), s = el.textContent, n = s.length, a = new Uint8Array(Math.floor(n * 7 / 8));
+  for (let i = 0, k = 0, acc = 0, have = 0; i < n; i++) {
+    const c = s.charCodeAt(i); acc = (acc << 7 | (c < 128 ? c : SAFE[c])) & 0x3FFF; have += 7;
+    if (have >= 8) { have -= 8; a[k++] = acc >> have; }
+  }
   el.remove();
-  return a;
+  return inflate(a, 4, a[0] | a[1] << 8 | a[2] << 16 | a[3] << 24);
 }
 /** WebP → 貼圖。圖片非同步解碼，解好之前先用一個灰點。 */
 function image(data, srgb, repeat) {
