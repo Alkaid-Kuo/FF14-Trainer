@@ -120,11 +120,11 @@ function animateUltima(m, p) {
 // 站姿：[右上臂 x,z, 右前臂 x, 武器 x,z, 左上臂 x,z, 左前臂 x, 左手武器 x]。武器在建模時是直立的，x 往前倒、z 往旁倒。
 const STANCE = {
   MT: [0.12, 0.3, -0.75, 1.75, 0.1, -0.12, -0.38, -1.0, 0], OT: [0.1, 0.28, -0.55, 0.62, -0.28, -0.05, -0.32, -0.35, 0],
-  H1: [-0.12, 0.26, -0.75, 0.87, 0, 0.0, -0.42, -0.25, 0], H2: [0.05, 0.4, -0.25, 0, 0, -0.18, -0.36, -1.15, 1.33],
+  H1: [-0.12, 0.04, -0.75, 0.87, 0, -0.1, -0.12, -0.35, 0], H2: [0.05, 0.1, -0.25, 0, 0, -0.18, -0.22, -1.15, 1.33],
   D1: [0.22, 0.34, -0.35, 2.55, 0.0, -0.05, -0.34, -0.4, 0], D2: [0.0, 0.22, -1.0, 1.9, 0.25, 0.0, -0.22, -1.0, 1.9],
-  D3: [0.08, 0.4, -0.3, 0, 0, -0.25, -0.26, -0.55, 0.8], D4: [-0.12, 0.24, -0.75, 0.87, 0, 0.0, -0.4, -0.3, 0],
+  D3: [0.08, 0.16, -0.3, 0, 0, -0.25, -0.02, -0.55, 0.8], D4: [-0.12, 0.04, -0.75, 0.87, 0, -0.1, -0.1, -0.4, 0],
 };
-const BULK = { MT: 1.1, OT: 1.14, D1: 1.05 };
+const BULK = { MT: 1.1, OT: 1.14, D1: 1.05 }, ROBE = { H1: 0.55, D4: 0.55 };   // ROBE：穿長袍的步幅小一點，腿才不會踢穿袍子
 function character(role) {
   const m = make('char_' + role.key.toLowerCase(), 'char', { glow: 4, scale: 1.08, rim: 0.09 });
   m.group.traverse((q) => { q.receiveShadow = false; });   // 頭髮的影子打在臉上會變成一塊塊髒污
@@ -147,10 +147,11 @@ function animateCharacter(m, p) {
   b.spine.rotation.set(a * 0.08 - q * 0.04 + br * 0.012 * idle, w * 0.1 * a + idle * 0.1 - wind * 0.35 + hit * 0.3, 0);
   b.chest.rotation.set(a * 0.06 - q * 0.08 + br * 0.016 * idle + hit * 0.12 - m.hold * 0.1, w * 0.16 * a + idle * 0.08 - wind * 0.4 + hit * 0.45, 0);
   b.neck.rotation.x = -a * 0.1; b.head.rotation.set(-a * 0.14 - q * 0.12 - m.hold * 0.1 + D * 0.25, -w * 0.1 * a - hit * 0.4 + wind * 0.4, D * 0.3);
+  const step = ROBE[m.key] || 1;
   for (const [side, k, sx] of [['L', 1, -1], ['R', -1, 1]]) {
     const v = w * k, lift = max(0, c * k);
-    b['legU.' + side].rotation.set(-v * 0.85 * a - 0.12 * a + idle * (k > 0 ? 0.14 : -0.24) - hit * (k > 0 ? -0.2 : 0.25), 0, sx * (0.05 * idle + 0.02));
-    b['legL.' + side].rotation.x = (0.25 + lift * 1.15) * a + idle * (k > 0 ? 0.1 : 0.26) + D * 0.25; b['foot.' + side].rotation.x = (0.1 - lift * 0.1 + v * 0.25) * a + idle * (k > 0 ? -0.2 : 0.0) + D * 0.5;
+    b['legU.' + side].rotation.set(-v * 0.85 * a * step - 0.12 * a + idle * (k > 0 ? 0.14 : -0.24) - hit * (k > 0 ? -0.2 : 0.25), 0, sx * (0.05 * idle + 0.02));
+    b['legL.' + side].rotation.x = (0.25 + lift * 1.15) * a * step + idle * (k > 0 ? 0.1 : 0.26) + D * 0.25; b['foot.' + side].rotation.x = (0.1 - lift * 0.1 + v * 0.25) * a + idle * (k > 0 ? -0.2 : 0.0) + D * 0.5;
   }
   const melee = m.key === 'MT' || m.key === 'OT' || m.key === 'D1' || m.key === 'D2', two = m.key === 'D2', bow = m.key === 'D3', book = m.key === 'H2', run = a * 0.7;
   // 右手（主手）
@@ -163,8 +164,8 @@ function animateCharacter(m, p) {
   else { const g = max(hit, wind); ux += -g * 0.9; lx += g * 0.2; wx += g * 0.75; vx += -g * 1.2; }
   // 讀條：法杖／書舉到身前；復活：雙手高舉
   const sway = sin(t * 3) * 0.05;
-  if (!melee) { ux += q * (-0.95 + sway); lx += q * -0.1; wx += q * 1.0; vx += q * (-1.15 - sway); vz += q * -0.15; kx += q * -0.25; if (book) yx += q * 1.35; }
-  ux -= m.hold * 1.1; vx -= m.hold * 1.3; wx += m.hold * 1.2; if (book) yx += m.hold * 1.3;
+  if (!melee) { ux += q * (-0.95 + sway); lx += q * -0.1; wx += q * 1.0; vx += q * ((book ? -0.25 : -0.95) - sway); vz += q * 0.22; kx += q * (book ? 0 : -0.25); if (book || bow) yx += q * (book ? 0.25 : 1.2); }   // 書和弓保持水平／直立
+  ux -= m.hold * 1.1; vx -= m.hold * (book ? 0.55 : 1.3); vz += m.hold * 0.25; wx += m.hold * 1.2; if (book || bow) yx += m.hold * (book ? 0.55 : 1.3);
   const L = (x, y) => x + (y - x) * D;
   b['armU.L'].rotation.set(L(ux, -0.3), 0, L(uz, -0.5)); b['armL.L'].rotation.x = L(lx, -0.2); b['hand.L'].rotation.x = 0; b['wp.L'].rotation.set(L(wx, 1.4), 0, L(wz, 1.2));
   b['armU.R'].rotation.set(L(vx, 0.1), 0, L(vz, 0.6)); b['armL.R'].rotation.x = L(kx, -0.4); b['wp.R'].rotation.set(L(yx, 1.4), 0, L(two ? -0.25 : 0, -1.2));
@@ -188,7 +189,7 @@ function animateLahabrea(m, p) {
   b.spine.rotation.x = -raise * 0.08 + strike * 0.12; b.chest.rotation.x = -raise * 0.16 + strike * 0.2 + fl * 0.015; b.head.rotation.x = -raise * 0.12 + strike * 0.12 + 0.04;
   b.head.rotation.y = (1 - raise) * sin(t * 0.6) * 0.16;
   for (const [s, sx] of [['R', 1], ['L', -1]]) {
-    b['armU.' + s].rotation.set(-0.12 - raise * 0.75 - strike * 1.1, 0, sx * (-0.28 + raise * 1.0 - strike * 0.35)); b['armL.' + s].rotation.x = -0.45 - raise * 0.35 + strike * 0.3; b['hand.' + s].rotation.x = -raise * 0.5;
+    b['armU.' + s].rotation.set(-0.12 - raise * 0.75 - strike * 1.1, 0, sx * (-0.06 + raise * 0.8 - strike * 0.35)); b['armL.' + s].rotation.x = -0.45 - raise * 0.35 + strike * 0.3; b['hand.' + s].rotation.x = -raise * 0.5;
     b['legU.' + s].rotation.x = 0.1 + sin(t * 1.3 + sx) * 0.05; b['legL.' + s].rotation.x = 0.25 + sin(t * 1.3 + sx) * 0.05;
   }
   b.hair.rotation.x = 0.12 + fl * 0.05 + raise * 0.2; b.cape1.rotation.x = 0.14 + fl * 0.04 + raise * 0.25; b.cape2.rotation.x = 0.16 + sin(t * 1.6 - 0.9) * 0.08 + raise * 0.2;
