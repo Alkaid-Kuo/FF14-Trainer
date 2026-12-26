@@ -228,6 +228,11 @@ def _img(a, q, mode='WEBP'):
     b = io.BytesIO(); Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)).save(b, mode, quality=q, method=6); return b.getvalue()
 
 
+def webp(a, q, size):
+    """0～1 的 RGB(A) 陣列 → 指定邊長的 WebP（透明處的顏色照樣保留）。"""
+    b = io.BytesIO(); im = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)); im = im if im.width == size else im.resize((size, size), Image.BOX); im.save(b, 'WEBP', quality=q, method=6, exact=True); return b.getvalue()
+
+
 def write_glb(name, prims, bones=None):
     """prims：[{ pos, nrm, uv, idx, joints?, weights?, tex: {col,nrm,orm,emi}, mat: {...} }]；bones：[(名稱, 父, 世界座標)]。"""
     bin_, views, accs, images, textures, mats, meshes = bytearray(), [], [], [], [], [], []
@@ -284,8 +289,8 @@ def tris(ob):
     return co.reshape(-1, 3), vi.reshape(-1, 3)
 
 
-def finish(name, parts, bones, size=1024, ao_mix=0.75):
-    """整條流程：高模 → assets/<name>.glb。parts：一或多件，各自減面、各自烘焙（互不沾色），最後合成同一張貼圖、同一個網格。每件：
+def finish(name, parts, bones, size=1024, ao_mix=0.75, extra=()):
+    """整條流程：高模 → assets/<name>.glb。parts：一或多件，各自減面、各自烘焙（互不沾色），最後合成同一張貼圖、同一個網格；extra：另外附上、已經有貼圖的塊（頭）。每件：
     V、F、col、rough、metal、emi；weights：{骨頭: 每個高模頂點的權重}；tris 三角形數；cage 射線往外退多少；normal(P, N)：自訂頂點法線（不烘凹凸），要一起給 ao 遮蔽的強度；soften 減面前磨平次數；
     hide(P)：回傳要丟掉的頂點（整片三角形都看不見就不要）；front(中心)：自成一塊 UV 的面；gain(中心)：像素密度倍率；paint：直接畫貼圖。"""
     from scipy.spatial import cKDTree
@@ -318,4 +323,4 @@ def finish(name, parts, bones, size=1024, ao_mix=0.75):
     if max(np.max(p['emi']) for p in parts) > 0: tex['emi'] = _img(half(srgb(m['emi'])), 80)
     if os.environ.get('ART_DEBUG'):
         for k, a in m.items(): Image.fromarray((np.clip(srgb(a) if k in ('col', 'emi') else a, 0, 1) * 255).astype(np.uint8)).save(f'{TMP}/{name}_{k}.png')
-    path = write_glb(name, [dict(pos=P, nrm=N, uv=UV, idx=I, joints=J, weights=Q, tex=tex)], bones); print(f'  {time.time() - t:.0f}s'); return path
+    path = write_glb(name, [dict(pos=P, nrm=N, uv=UV, idx=I, joints=J, weights=Q, tex=tex), *extra], bones); print(f'  {time.time() - t:.0f}s'); return path

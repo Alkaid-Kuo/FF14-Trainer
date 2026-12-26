@@ -7,3 +7,4 @@ node_modules/
 shots/
 deploy/k8s/*.yaml
 !deploy/k8s/*.example.yaml
+art/.cache/

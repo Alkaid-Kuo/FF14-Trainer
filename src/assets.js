@@ -38,7 +38,7 @@ function load(name) {
     const p = m.pbrMetallicRoughness, orm = tex(p.metallicRoughnessTexture), o = { map: tex(p.baseColorTexture, true), roughnessMap: orm, metalnessMap: orm, aoMap: orm, roughness: 1, metalness: 1, normalMap: tex(m.normalTexture), normalScale: new T.Vector2(1, -1) };
     if (m.emissiveTexture) { o.emissiveMap = tex(m.emissiveTexture, true); o.emissive = new T.Color(0xffffff); }
     if (m.doubleSided) o.side = T.DoubleSide;
-    if (m.alphaMode === 'MASK') o.alphaTest = 0.5;
+    if (m.alphaMode === 'MASK') { o.alphaTest = 0.5; o.alphaToCoverage = true; }
     return { name: m.name, o };
   });
   const meshes = {};
