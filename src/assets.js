@@ -4,10 +4,7 @@
 const T = root.THREE;
 const COMP = { 5120: Int8Array, 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
-const cache = {}, pending = [], textures = [], geos = [];
-let light = false, job = Promise.resolve();   // light：現在該用輕量版（流暢畫質）嗎
-/** 輕量版貼圖的邊長：減半，最大 512、最小 256（本來就更小的不動）。 */
-const lightSize = (w) => Math.min(w, Math.max(256, Math.min(512, Math.round(w / 2))));
+const cache = {}, pending = [], textures = [];
 
 function bytes(name) {
   const el = document.getElementById('asset-' + name), s = atob(el.textContent.trim()), a = new Uint8Array(s.length);
@@ -15,35 +12,13 @@ function bytes(name) {
   el.remove();
   return a;
 }
-/** 解碼一張貼圖的原圖；on＝縮成輕量版。 */
-function decode(t, on) {
-  const o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-  return createImageBitmap(t.userData.blob, o).then((b) => {
-    const w = on ? lightSize(b.width) : b.width; if (w === b.width) return b;
-    return createImageBitmap(b, Object.assign({ resizeWidth: w, resizeHeight: Math.round(b.height * w / b.width), resizeQuality: 'high' }, o)).then((s) => { b.close(); return s; });
-  });
-}
-/** 換上新圖。大小會變，所以顯示卡上的舊貼圖要整張釋放再重建。 */
-function swap(t, b, on) {
-  const old = t.image; t.dispose(); t.image = b; t.needsUpdate = true; t.userData.light = on;
-  if (old) old.close();   // 第一次載入時還沒有舊圖
-}
-const useIndex = (geo) => geo.setIndex(geo.userData.lod[light ? 1 : 0]);
-/** 切換輕量版：模型用三角形較少的索引、貼圖縮小。新圖全部解碼好才一次換上，畫面不會閃黑；連續切換會排隊，最後停在最新的選擇。 */
-function setLight(on) {
-  light = on;
-  return (job = job.then(() => Promise.all(pending)).then(() => {
-    const now = light, list = textures.filter((t) => t.userData.light !== now);
-    return Promise.all(list.map((t) => decode(t, now))).then((im) => { list.forEach((t, i) => swap(t, im[i], now)); geos.forEach(useIndex); });
-  }));
-}
-/** WebP → 貼圖。圖片非同步解碼（等這一輪程式跑完、畫質設定讀好才開始，才不會先解一次大圖）。 */
+/** WebP → 貼圖。圖片非同步解碼，解好之前先用一個灰點。 */
 function image(data, srgb, repeat) {
   const t = new T.Texture(); t.flipY = false; t.anisotropy = 8;
   if (srgb) t.colorSpace = T.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.userData.blob = new Blob([data], { type: 'image/webp' }); textures.push(t);
-  pending.push(Promise.resolve().then(() => { const on = light; return decode(t, on).then((b) => swap(t, b, on)); }));
+  textures.push(t);
+  pending.push(createImageBitmap(new Blob([data], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then((b) => { t.image = b; t.needsUpdate = true; }));
   return t;
 }
 function load(name) {
@@ -73,7 +48,7 @@ function load(name) {
       const geo = new T.BufferGeometry(); geo.userData.shared = true;
       const set = (n, k2) => { if (p.attributes[k2] !== undefined) geo.setAttribute(n, attr(p.attributes[k2])); };
       set('position', 'POSITION'); set('normal', 'NORMAL'); set('uv', 'TEXCOORD_0'); set('skinIndex', 'JOINTS_0'); set('skinWeight', 'WEIGHTS_0');
-      geo.userData.lod = [attr(p.indices), attr(p.extras.lod)]; geos.push(geo); useIndex(geo); geo.computeBoundingSphere();   // 兩組索引共用同一份頂點（art/lod.py）
+      geo.setIndex(attr(p.indices)); geo.computeBoundingSphere();
       return { geo, mat: mats[p.material] };
     });
   });
@@ -98,13 +73,13 @@ function rigged(name, makeMat) {
 }
 /** 不會動的景物：n 份實例共用一次繪圖。 */
 function instanced(name, n, makeMat) {
-  const p = Object.values(load(name).meshes)[0][0], geo = p.geo.clone(); geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight'); geo.userData.shared = true; geos.push(geo);
+  const p = Object.values(load(name).meshes)[0][0], geo = p.geo.clone(); geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight'); geo.userData.shared = true;
   return new T.InstancedMesh(geo, makeMat(p.mat), n);
 }
 /** 一次讀完所有模型與貼圖並等解碼完成（之後才建立的 Boss 不會拿到還沒解碼的黑貼圖）。 */
 function ready() {
   for (const el of document.querySelectorAll('script[id^="asset-"]')) if (!el.id.startsWith('asset-g_')) load(el.id.slice(6));
-  return Promise.all(pending).then(() => job);
+  return Promise.all(pending);
 }
-root.UWU_ASSETS = { load, rigged, instanced, image, bytes, ready, setLight, textures, has: (n) => !!cache[n] || !!document.getElementById('asset-' + n) };
+root.UWU_ASSETS = { load, rigged, instanced, image, bytes, ready, textures, has: (n) => !!cache[n] || !!document.getElementById('asset-' + n) };
 })(window);

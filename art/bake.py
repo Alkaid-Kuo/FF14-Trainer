@@ -4,7 +4,6 @@ import numpy as np
 import bpy
 from PIL import Image
 from scipy import ndimage
-import lod
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'assets')
@@ -274,7 +273,6 @@ def write_glb(name, prims, bones=None):
     j = json.dumps(g, separators=(',', ':'), ensure_ascii=False).encode(); j += b' ' * (-len(j) % 4)
     os.makedirs(OUT, exist_ok=True); path = os.path.join(OUT, name + '.glb')
     with open(path, 'wb') as f: f.write(struct.pack('<4sII', b'glTF', 2, 28 + len(j) + len(bin_)) + struct.pack('<I4s', len(j), b'JSON') + j + struct.pack('<I4s', len(bin_), b'BIN\0') + bin_)
-    lod.add(path)   # 流暢畫質用的輕量版網格
     print(f'{name}.glb {os.path.getsize(path) // 1024} KB'); return path
 
 
