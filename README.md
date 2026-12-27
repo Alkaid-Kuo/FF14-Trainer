@@ -48,7 +48,7 @@ cd .. && python3 build.py
 | 檔案 | 內容 |
 | --- | --- |
 | `ifrit.py`、`titan.py`、`garuda.py`、`ultima.py` | 四隻 Boss，除了迦樓羅的臉都是從零雕刻：`surface()` 是身體，`look()` 逐像素算顏色與細紋，`extra()` 附加羽毛、髮絲 |
-| `ultima_*.py`、`shell.py` | 究極神兵的分件：`ultima_rig` 是骨頭與上色，`head`／`chest`／`arms`／`body`／`legs` 各一檔；硬甲用 `shell.sheet()` 以控制點拉曲面片，肌肉用 `sculpt` 雕。`MIRROR = True` 的模型只烘右半邊、左右共用貼圖 |
+| `ultima_*.py`、`shell.py` | 究極神兵的分件：`ultima_rig` 是骨頭與上色，`head`／`chest`／`arms`／`hand`／`body`／`legs` 各一檔；硬甲用 `shell.sheet()` 以控制點拉曲面片，肌肉用 `sculpt` 雕。`MIRROR = True` 的模型只烘右半邊、左右共用貼圖 |
 | `ifrit_*.py` | 伊弗利特的分件：`ifrit_rig` 是比例、骨頭與上色，`body`／`limbs`／`head` 各一檔。一手撐地、一手懸著的站姿在 `src/rigs.js` 用反向運動學擺出來 |
 | `titan_*.py` | 泰坦的分件：`titan_body`、`titan_head`、`titan_gear`（紋章、腰飾、浮石）各一檔；`titan_skin` 是龜裂岩板，雕形狀和畫貼圖共用同一份圖樣，裂縫的顏色才會落在溝裡 |
 | `clay.py` | 泥模快速對照：不烘焙，幾秒鐘就能看輪廓並跟參考圖並排 |

@@ -1,14 +1,14 @@
 """究極神兵：四足半人馬的黑鋼機械龍。四條獸腿撐著細長的後身，前面立起一個人形上半身；胸口掛獸骨面具，腰下垂著紅色腹囊，
 小龍頭後面拖兩支捲角，前臂是十字形的三爪砲，背上一對鐮刀翼。比例從多張圖反推相機量出來，零件與貼圖全部自己畫。
-部位：ultima_head／chest／arms／body／legs，共用的骨頭與上色在 ultima_rig；硬甲是曲面片（shell），肌肉與皮是雕刻（sculpt）。"""
+部位：ultima_head／chest／arms／hand／body／legs，共用的骨頭與上色在 ultima_rig；硬甲是曲面片（shell），肌肉與皮是雕刻（sculpt）。"""
 import bpy      # mathutils 要先載入 bpy 才有
 import numpy as np
 from mathutils.bvhtree import BVHTree
-import shell, ultima_rig as rig, ultima_head, ultima_chest, ultima_arms, ultima_body, ultima_legs
+import shell, ultima_rig as rig, ultima_head, ultima_chest, ultima_arms, ultima_hand, ultima_body, ultima_legs
 from sculpt import Sculpt, part, smooth
 
 H = 0.03; VIEW = ((0, 4.2, -0.8), 22); BONES, NAMES = rig.BONES, rig.NAMES
-HARD, SOFT, HEAD = 38000, 10000, 4000      # 三角形數（埋在裡面看不到的還會再扣掉約四分之一）
+HARD, HAND, SOFT, HEAD = 35000, 8000, 10000, 4000      # 三角形數（埋在裡面看不到的還會再扣掉約四分之一）
 MIRROR = True      # 左右共用貼圖
 
 
@@ -28,7 +28,8 @@ def buried(parts):
 def surface(h):
     K, S, G = shell.Kit(NAMES), Sculpt(), Sculpt()
     for m in (ultima_head, ultima_chest, ultima_arms, ultima_body, ultima_legs): m.build(K, S, G)
-    out = [K.part(rig.look(), HARD, 0.02, gain=dense)]
+    H = shell.Kit(NAMES); ultima_hand.build(H, S, G)
+    out = [K.part(rig.look(), HARD, 0.02, gain=dense), H.part(rig.look(), HAND, 0.012, gain=lambda c: 1.5 * dense(c))]
     for s, q, f, n in ((S, 1.0, 1.0, SOFT), (G, 2.0, 0.5, HEAD)):
         if s.prims: out.append({**part(s, h * f, NAMES, rig.push(q), rig.look(q), n, 0.035 * (0.6 + 0.4 * f), sharp=None, soft=0.008, bone_soft=0.05, more=lambda k: {'soft': np.ones(len(k.V), np.float32)}), 'gain': dense})
     hide = buried(out); return [{**p, 'hide': hide} for p in out]

@@ -156,8 +156,17 @@ function animateGaruda(m, p) {
 // ------------------------------------------------------------------ 究極神兵
 function ultima() {
   const m = make('ultima', 'ultima', { glow: 6, scale: 1.2, rim: 0.13 }), ball = (bone, x, y, z) => { const o = root.UWU_VFX.ball('beam'); o.position.set(x, y, z); o.visible = false; m.b[bone].add(o); return o; };
-  m.palm = { R: ball('hand.R', 0.25, -0.75, 0.35), L: ball('hand.L', -0.25, -0.75, 0.35) }; m.core = ball('chest', 0, 0.2, 1.5);   // 手掌與胸口聚集的光
+  m.palm = { R: ball('hand.R', 0.35, -0.29, 0.6), L: ball('hand.L', -0.35, -0.29, 0.6) }; m.core = ball('chest', 0, 0.2, 1.5);   // 手掌與胸口聚集的光
   return m;
+}
+/** 究極神兵的手掌：靜止時掌心朝前（N）、中爪順著手臂（K）。aimPalm 讓掌心轉向 to，中爪盡量順著手臂，w 為轉的程度。 */
+const PALM_N = new T.Vector3(-0.12, 0.28, 0.95).normalize(), PALM_K = new T.Vector3(0.6, -0.6, 0.52).normalize();
+function aimPalm(b, s, sx, to, w) {
+  if (w < 0.001) return;
+  const n0 = PALM_N.clone(), k0 = PALM_K.clone(); n0.x *= sx; k0.x *= sx;
+  const q = b['armU.' + s].quaternion.clone().multiply(b['armL.' + s].quaternion), k = k0.clone().applyQuaternion(q); k.y += 0.35;      // 中爪略往上，像伸手擋人的姿勢
+  const goal = q.invert().multiply(facing(to, k)).multiply(facing(n0, k0).invert());
+  b['hand.' + s].quaternion.slerp(goal, w);
 }
 const glowAt = (o, k) => { o.visible = k > 0.02; o.scale.setScalar(max(0.001, k)); };
 function animateUltima(m, p) {
@@ -172,13 +181,14 @@ function animateUltima(m, p) {
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
     const fwd = max(front, sx < 0 ? point : 0, shove), out = aimed * (side === sx ? 1 : 0), idle = 1 - max(fwd, out, hold);   // fwd：往前平舉；out：往旁邊平伸
     b['armU.' + s].rotation.x = (-raise * 1.5 - strike * 1.0 + br * 0.03) * idle - fwd * (1.42 + kick * 0.12) - out * 0.1 - hold * 0.85; b['armU.' + s].rotation.y = 0; b['armU.' + s].rotation.z = sx * ((0.06 + raise * 0.4 - strike * 0.3) * idle - fwd * 0.82 + out * (0.55 + kick * 0.1) - hold * 0.75);
-    b['armL.' + s].rotation.x = (-0.25 - raise * 0.5 + strike * 0.25) * idle - fwd * 0.12 - hold * 0.95; b['armL.' + s].rotation.z = sx * (out * 0.75 - fwd * 0.12 - hold * 0.35); b['hand.' + s].rotation.x = -raise * 0.35 + strike * 0.3 - fwd * 0.45; b['hand.' + s].rotation.z = sx * out * 0.6;
+    b['armL.' + s].rotation.x = (-0.25 - raise * 0.5 + strike * 0.25) * idle - fwd * 0.12 - hold * 0.95; b['armL.' + s].rotation.z = sx * (out * 0.75 - fwd * 0.12 - hold * 0.35); b['hand.' + s].rotation.set((-raise * 0.35 + strike * 0.3) * idle, 0, 0);
+    aimPalm(b, s, sx, new T.Vector3(sx * out, 0, fwd + out * 0.25 + 1e-3).normalize(), max(fwd, out));
     for (const [q, ph, sg] of [['F', k, 1], ['B', k + PI, -1]]) {
       const sw = sin(phase + ph) * walk, lift = max(0, Math.cos(phase + ph)) * walk;
       b['leg' + q + 'U.' + s].rotation.x = -sw * 0.42 - sg * lift * 0.2; b['leg' + q + 'L.' + s].rotation.x = lift * 0.55; b['foot' + q + '.' + s].rotation.x = -lift * 0.3;
     }
     b['wing.' + s].rotation.z = sx * (sin(t * 1.4) * 0.05 + raise * 0.22 - strike * 0.3 - hold * 0.12); b['wing.' + s].rotation.y = sx * (0.1 - raise * 0.25 - hold * 0.2); b['wing2.' + s].rotation.z = sx * (sin(t * 1.4 - 0.8) * 0.07 + raise * 0.12 - strike * 0.25); b['wing2.' + s].rotation.y = sx * (sin(t * 1.4 - 1) * 0.05 + 0.08);
-    glowAt(m.palm[s], Math.min(1, L.a / L.D) * max(front, out) * 0.75 + (sx < 0 ? point * (1 - ss(G.rel, -0.32, -0.28)) * 0.6 : 0) + shove * 0.5);
+    glowAt(m.palm[s], Math.min(1, L.a / L.D) * max(front, out) * 0.42 + (sx < 0 ? point * (1 - ss(G.rel, -0.32, -0.28)) * 0.4 : 0) + shove * 0.36);
   }
   glowAt(m.core, U.w * ss(U.a, 0, 1.5) * (1 - ss(U.rel, -0.06, 0.03)) * (0.3 + 1.1 * Math.min(1, U.a / U.D)) + front * 0.5 * Math.min(1, L.a / L.D));
   for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 0.95 - i * 0.6) * 0.12 + sin(t * 0.4 - i * 0.25) * 0.17; b['tail' + i].rotation.x = 0.03 + raise * 0.07 + sin(t * 0.8 - i * 0.4) * 0.04; }
