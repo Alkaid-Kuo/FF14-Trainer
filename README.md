@@ -11,7 +11,7 @@ FF14 絕神兵（P1 迦樓羅、P2 伊弗利特、P3 泰坦、P4 究極神兵）
 
 | 路徑 | 內容 |
 | --- | --- |
-| `src/` | 原始碼：`core.js` 模擬核心、`skills.js` 技能（GCD、復活、極限技、AI 用技能）、`ai.js` 隊友閃避、`p1.js`～`p4.js` 各階段、`render2d.js`／`render3d.js` 畫面（`assets.js` 讀取模型、`rigs.js` 模型動作、`stage.js` 場地與天空、`vfx.js` 判定特效、`post.js` 泛光與調色）、`net.js` 連線同步、`tape.js` 操作紀錄與倒回、`uiart.js` 介面圖示、`ui.js` 介面 |
+| `src/` | 原始碼：`core.js` 模擬核心、`skills.js` 技能（GCD、復活、極限技、AI 用技能）、`ai.js` 隊友閃避、`p1.js`～`p4.js` 各階段、`acts.js` 招式對應的 Boss 動作與音效、`audio.js` 音效（即時合成）、`render2d.js`／`render3d.js` 畫面（`assets.js` 讀取模型、`rigs.js` 模型動作、`stage.js` 場地與天空、`vfx.js` 判定特效、`post.js` 泛光與調色）、`net.js` 連線同步、`tape.js` 操作紀錄與倒回、`uiart.js` 介面圖示、`ui.js` 介面 |
 | `art/` | 用 Blender（Python 套件 `bpy`）產生模型與地面貼圖的腳本，見下方「美術素材」 |
 | `assets/` | `art/` 產生的成品：模型 `.glb`、地面貼圖 `.webp`，打包時內嵌進 HTML |
 | `ui/` | 介面用的字型子集與階段卡片圖（`art/ui.py` 產生），樣式裡寫 `url(ui/檔名)`，打包時內嵌 |
@@ -20,7 +20,7 @@ FF14 絕神兵（P1 迦樓羅、P2 伊弗利特、P3 泰坦、P4 究極神兵）
 | `server/` | 連線伺服器：Cloudflare Worker＋Durable Object（`worker.js`）、自架用的 Node 版（`node-server.js`）；`public/` 是網頁本體 |
 | `wrangler.jsonc` | Cloudflare 部署設定 |
 | `Dockerfile`、`deploy/k8s/` | 自架 k8s 的 image 與部署設定 |
-| `tests/` | 模擬回歸測試（`node tests/test_p3.js 300`、`test_p4.js`；完整體驗 `test_chain.js`；繼續打模式的隨機擊殺壓力測試 `test_continue.js`；Boss 朝向 `test_facing.js`；倒回後與原本那一局逐格比對 `test_rewind.js`；自架伺服器 `test_server.js`） |
+| `tests/` | 模擬回歸測試（`node tests/test_p3.js 300`、`test_p4.js`；完整體驗 `test_chain.js`；繼續打模式的隨機擊殺壓力測試 `test_continue.js`；Boss 朝向 `test_facing.js`；招式動作與音效對照 `test_acts.js`；倒回後與原本那一局逐格比對 `test_rewind.js`；自架伺服器 `test_server.js`） |
 | `gen/` | 從攻略擷取站位用的腳本（P1～P3 用 frames.json，P4／P5 用攻略的 Markdown：`extract_md.py`＋`merge_md.py`） |
 
 ## 建置

@@ -171,8 +171,8 @@ function build(S) {
 
   // ---------------------------------------------------------------- P4B：追擊之究極幻想
   at(tb(-0.5), () => { show(ult, true); ult.pos.x = 0; ult.pos.z = -7.8; ult.rot = 0; });
-  at(tb(0), () => { ult.targetable = true; s.faceTank = true; S.cast('究極神兵', '魔導核爆', tb(0), 4.0); S.expect('raid', tb(4)); S.log('究極神兵可以選中'); });
-  at(tb(4), () => raid('魔導核爆', 30, 0.8));
+  at(tb(0), () => { ult.targetable = true; s.faceTank = true; S.cast('究極神兵', '魔導核爆', tb(0), 4.0); S.expect('raid', tb(4.3)); S.log('究極神兵可以選中'); });
+  at(tb(4.3), () => raid('魔導核爆', 30, 0.8));
   // 吸附以太炸彈（主仇）＋誘導射線（第 2 仇恨）
   const sticky = (t0, tHit, tBoom) => {
     let holder = null;
@@ -342,8 +342,8 @@ function build(S) {
   landslide(0, '泰坦', () => s.titan.pos, tb(70.8), tb(73), tb(75));
   landslide(1, '究極神兵', () => ult.pos, tb(71.8), tb(74));
   at(tb(77), () => S.cast('究極神兵', '召喚迦樓羅', tb(77), 2.0));
-  at(tb(77.7), () => S.cast('泰坦', '怒震 ×7', tb(77.7), 7));
-  for (let k = 0; k < 7; k++) at(tb(78 + k), () => raid('怒震', 5, 0.28));
+  at(tb(77.7), () => S.cast('泰坦', '怒震 ×7', tb(77.7), 7.7));
+  for (let k = 0; k < 7; k++) at(tb(78 + k * 1.1), () => raid('怒震', 5, 0.28));
   at(tb(78.5), () => { ult.moveTo(0, 10.8, 2); });
   at(tb(85.5), () => { S.despawn(s.titan); s.titan = null; });
   // 迦樓羅＋2 隻分身；第二次吸附以太炸彈（MT），OT 挑釁接主仇
@@ -474,7 +474,7 @@ function build(S) {
     at(tRes2, () => { lsHit(l2, '第二波（看不見，在第一波的線之間）'); S.sound('rock'); });
   };
   const nuke = (tRes) => {
-    at(tRes - 5, () => { S.cast('究極神兵', '魔導核爆', tRes - 5, 4.0); S.expect('raid', tRes); });
+    at(tRes - 4.3, () => { S.cast('究極神兵', '魔導核爆', tRes - 4.3, 4.0); S.expect('raid', tRes); });
     at(tRes, () => raid('魔導核爆', 30, 0.8));
   };
 
@@ -777,8 +777,7 @@ function build(S) {
     geom: () => ({ x: ult.pos.x, z: ult.pos.z, rot: LPATH[SU.lasers[i]], w: K.MLASER_W, len: 44 }),
     killMsg: '被魔科學激光擊中（3 條固定路徑之一，讀條時避開 3 條路徑）',
   }));
-  [205.8, 210, 214.2].forEach((t, i) => at(tb(t), () => { ult.rot = LPATH[SU.lasers[i]]; }));   // 讀條開始時轉向激光的方向
-  at(tb(217.5), () => face(ult, { x: 0, z: 0 }));
+  at(tb(205), () => face(ult, { x: 0, z: 0 }));   // 三發激光身體都朝場中不轉，靠手勢分方向（見 rigs.js）
   // 3:32 迦樓羅、伊弗利特回來；泰坦覺醒地裂、中高壓（OT 擋）、烈焰碎擊
   at(tb(212), () => {
     show(s.garuda, true); s.garuda.pos.x = -14.2; s.garuda.pos.z = -14.0;

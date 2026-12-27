@@ -2,8 +2,11 @@
    骨頭在靜止姿勢都沒有旋轉，所以 rotation.x 就是繞模型的左右軸轉。 */
 (function (root) {
 'use strict';
-const T = root.THREE, A = root.UWU_ASSETS, MD = root.UWU_MODELS;
+const T = root.THREE, A = root.UWU_ASSETS, MD = root.UWU_MODELS, act = root.UWU_ACTS.get;
 const PI = Math.PI, sin = Math.sin, max = Math.max;
+/** x 從 a 到 b 時由 0 平滑升到 1；bump：a～b 升起、c～d 退掉。 */
+const ss = (x, a, b) => { const u = Math.min(1, max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+const bump = (x, a, b, c, d) => ss(x, a, b) * (1 - ss(x, c, d));
 
 /** 建模型。o.glow：自發光強度；o.swap：換色（貼圖的紅綠藍對調順序）。貼圖共用，材質每隻一份（淡出要各自控制）。 */
 function make(name, kind, o) {
@@ -16,7 +19,7 @@ function make(name, kind, o) {
   const group = new T.Group(); group.add(r.group);
   if (o.scale) r.group.scale.setScalar(o.scale);
   const rest = {}; for (const k in r.bones) rest[k] = r.bones[k].position.clone();
-  return { group, kind, b: r.bones, rest, mat: r.mats[0], fades: r.mats, flames: [], emit: [] };
+  return { group, kind, body: r.group, b: r.bones, rest, mat: r.mats[0], fades: r.mats, flames: [], emit: [] };
 }
 /** 掛在骨頭上的發射點（粒子用），pos 是模型座標。 */
 function emitter(m, bone, pos) {
@@ -28,9 +31,10 @@ function emitter(m, bone, pos) {
 // ------------------------------------------------------------------ 伊弗利特
 function ifrit(variant) {
   const m = make('ifrit', 'ifrit', { glow: 5, swap: variant === 'blue' ? 'bgr' : undefined, scale: variant === 'boss' ? 1.07 : 0.92 });
-  m.flameCol = variant === 'blue' ? 0x5ab4ff : 0xff7a2a; m.at = { hand: where(m.b['hand.R']).p, foot: where(m.b['foot.R']).p }; m.rush = 0; m.was = [0, 0, 0];      // at：靜止時手腕、腳跟的位置；rush、was：俯衝的程度、上一幀的時間與位置
+  m.flameCol = variant === 'blue' ? 0x5ab4ff : 0xff7a2a; m.at = { hand: where(m.b['hand.R']).p, foot: where(m.b['foot.R']).p }; m.rush = 0; m.fire = 0; m.was = [0, 0, 0];      // at：靜止時手腕、腳跟的位置；rush、was：俯衝的程度、上一幀的時間與位置
   for (const s of [-1, 1]) emitter(m, 'chest', [s * 0.8, 5.65, 1.0]);
   emitter(m, 'spine', [0, 6.45, -0.6]); emitter(m, 'tail4', [0, 5.3, -5.2]);
+  m.comet = root.UWU_VFX.comet(variant === 'blue' ? 'spirit' : 'fire'); m.comet.position.set(0, 2.6, 1.6); m.comet.visible = false; m.body.add(m.comet);   // 俯衝時罩在前面的火焰彈頭
   return m;
 }
 /** 骨頭目前在模型座標裡的旋轉與位置。 */
@@ -58,24 +62,35 @@ function step(ph) { const u = ((ph / PI) % 2 + 2) % 2, r = 0.98; return u < 1 ? 
 function animateIfrit(m, p) {
   // 俯衝（一幀移動一大段）時不管有沒有在讀條，都前半身壓低、四肢著地撲過去，停下來再回到原本的動作
   const { t, walk, phase } = p, { x, z } = m.group.position, dt = t - m.was[0]; m.rush = dt > 0 && dt < 0.2 && Math.hypot(x - m.was[1], z - m.was[2]) > dt * 30 ? 1 : max(0, m.rush - max(0, dt) * 3); m.was = [t, x, z];
-  const raise = p.raise * (1 - m.rush), strike = max(p.strike, m.rush), b = m.b, br = sin(t * 1.6), go = Math.min(1, walk * 2), calm = 1 - raise, h0 = (1 - go) * calm * max(0, 1 - strike * 1.6), hang = h0 * h0 * (3 - 2 * h0);
+  const D = act(p.acts, 'dash'), B = act(p.acts, 'breath'), H = act(p.acts, 'howl'), Q = act(p.acts, 'quake'), F = act(p.acts, 'hellfire'), fly = max(m.rush, D.w * 0.85), ready = D.w * (1 - m.rush);
+  // 烈焰焚燒：吸氣 → 正面直噴；灼熱咆哮：吸氣 → 往前吼；地火噴發：舉起一隻手 → 砸地；地獄之火炎：騰空張開雙手 → 落下
+  const inh = B.w * bump(B.rel, -0.4, -0.2, -0.14, 0), blow = B.w * bump(B.rel, -0.15, 0, 0.4, 0.68), gasp = H.w * ss(H.a, 0.33, 0.8) * (1 - ss(H.rel, -0.45, -0.25)), roar = H.w * bump(H.rel, -0.45, -0.25, 0.4, 0.7);
+  const lift = Q.w * ss(Q.a, 0.1, 0.8) * (1 - ss(Q.rel, -0.2, -0.05)), slam = Q.w * bump(Q.rel, -0.2, -0.04, 0.35, 0.8), soar = F.w * ss(F.a, 0.1, 1.2) * (1 - ss(F.rel, -0.12, 0.06)), drop = F.w * bump(F.rel, -0.12, 0.06, 0.4, 0.8);
+  const raise = Math.min(1, p.raise + soar) * (1 - fly), strike = max(p.strike, fly, drop), b = m.b, br = sin(t * 1.6), go = Math.min(1, walk * 2), busy = Math.min(1, inh + blow + gasp + roar + lift + slam), calm = (1 - raise) * (1 - busy), h0 = (1 - go) * calm * max(0, 1 - strike * 1.6), hang = h0 * h0 * (3 - 2 * h0);
+  const sink = ready * Math.pow(max(0, sin(D.a * PI / 0.8)), 3) * 0.08;   // 蓄力時每 0.8 秒往後沉一下
+  m.body.position.y = soar * 1.5;
   // 待機時一手撐地、另一手懸在胸前（hang）；讀條時前半身撐起、雙手離地張開、仰頭咆哮；出招時整個前半身砸回地上
-  b.hips.position.set(sin(t * 0.55) * 0.05 * calm, m.rest.hips.y - 0.12 + br * 0.025 - go * 0.14 + Math.abs(sin(phase)) * walk * 0.1 + raise * 0.05 - strike * 0.45, m.rest.hips.z);
-  b.hips.rotation.x = -0.02 - raise * 0.05; b.spine.rotation.set(-raise * 0.22 + strike * 0.1, hang * 0.05, 0); b.chest.rotation.set(0.01 - raise * 0.32 + strike * 0.16 + br * 0.014, hang * 0.08 - sin(phase) * walk * 0.06, sin(t * 0.55) * 0.02 * calm - hang * 0.05);
-  b.neck.rotation.set(-0.02 + raise * 0.16 + strike * 0.02 - br * 0.02, calm * sin(t * 0.5) * 0.1 - hang * 0.08, 0); b.head.rotation.set(0.1 - raise * 0.12 + strike * 0.06 + calm * sin(t * 0.9) * 0.05, calm * sin(t * 0.5 - 0.4) * 0.14 - hang * 0.05, 0);
-  b.jaw.rotation.x = 0.06 + raise * 0.42 + strike * 0.3 + max(0, br) * 0.04;
+  b.hips.position.set(sin(t * 0.55) * 0.05 * calm, m.rest.hips.y - 0.12 + br * 0.025 - go * 0.14 + Math.abs(sin(phase)) * walk * 0.1 + raise * 0.05 - strike * 0.45 - sink, m.rest.hips.z - ready * 0.4 - gasp * 0.15 + (blow + roar) * 0.12);
+  b.hips.rotation.x = -0.02 - raise * 0.05; b.spine.rotation.set(-raise * 0.22 + strike * 0.1 - lift * 0.1 + slam * 0.1, hang * 0.05, 0);
+  b.chest.rotation.set(0.01 - raise * 0.32 + strike * 0.16 + br * 0.014 - inh * 0.12 + blow * 0.15 - gasp * 0.3 + roar * 0.1 - lift * 0.16 + slam * 0.2, hang * 0.08 - sin(phase) * walk * 0.06 + (lift - slam) * 0.12, sin(t * 0.55) * 0.02 * calm - hang * 0.05);
+  const shake = roar * sin(t * 75) * 0.03;
+  b.neck.rotation.set(-0.02 + raise * 0.16 + strike * 0.02 - br * 0.02 - inh * 0.3 + blow * 0.2 - gasp * 0.2 + roar * 0.2, calm * sin(t * 0.5) * 0.1 - hang * 0.08, 0);
+  b.head.rotation.set(0.1 - raise * 0.12 + strike * 0.06 + ready * 0.25 + calm * sin(t * 0.9) * 0.05 + blow * 0.1 - gasp * 0.25 + roar * 0.05 + shake, calm * sin(t * 0.5 - 0.4) * 0.14 - hang * 0.05 + blow * sin(t * 40) * 0.03 + shake, 0);
+  b.jaw.rotation.x = 0.06 + raise * 0.42 + strike * 0.3 - ready * 0.2 + max(0, br) * 0.04 + inh * 0.1 + blow * 0.6 + gasp * 0.1 + roar * 0.65;
   // 站姿左右錯開：右手撐在前面、左手懸著，後腿右後左前
   for (const [s, sx, k, hx, hz, fz] of [['R', 1, 0, 0.1, 0.45, -1.1], ['L', -1, PI, 0.05, 0.1, 0.75]]) {
-    const [az, ay] = step(phase + k), [lz, ly] = step(phase + k + PI), rest = 1 - go, W = m.at.hand, K = m.at.foot, h = sx < 0 ? hang : 0;
-    const hand = new T.Vector3(sx * (W.x + hx * rest), W.y + ay * 0.7 * go, W.z + hz * rest + (az - 0.25) * go).lerp(new T.Vector3(sx * 2.8, 3.85 + sx * 0.25, 2.6), raise * raise).lerp(new T.Vector3(-1.2 + sin(t * 0.8) * 0.05, 3.35 + br * 0.07, 2.05 + sin(t * 0.8 + 1) * 0.05), h);
-    const pole = new T.Vector3(sx * 0.35, -0.05, -1).lerp(new T.Vector3(sx * 1.5, 0.35 + br * 0.05, -0.8), raise).lerp(new T.Vector3(-1.2, -0.1, -0.7), h);      // 撐地的手：手肘朝後，上臂近乎垂直；懸著的手：手肘往外頂
-    reach(m, 'armU.' + s, 'armL.' + s, 'hand.' + s, hand, pole, new T.Quaternion().setFromEuler(new T.Euler(ay * go * 0.3 - raise * 0.5 + h * (1.35 + sin(t * 0.8 + 0.6) * 0.06), sx * (0.1 * rest + raise * 0.2) * (1 - h) - h * 0.15, h * 0.12))); b['fing.' + s].rotation.x = h * (0.75 + sin(t * 0.8 + 0.2) * 0.08) + raise * 0.2 + ay * go * 0.2;
-    reach(m, 'legU.' + s, 'legL.' + s, 'foot.' + s, new T.Vector3(sx * (K.x + 0.12 * rest), K.y + ly * 0.4 * go, K.z + fz * rest + lz * go), new T.Vector3(sx * 0.5, 0.3, 1), new T.Quaternion().setFromEuler(new T.Euler(ly * go * 0.25, sx * 0.12, 0)));
+    const [az, ay] = step(phase + k), [lz, ly] = step(phase + k + PI), rest = 1 - go, W = m.at.hand, K = m.at.foot, h = sx < 0 ? hang : 0, u1 = sx > 0 ? lift : 0, u2 = sx > 0 ? slam : 0;
+    const hand = new T.Vector3(sx * (W.x + hx * rest), W.y + ay * 0.7 * go, W.z + hz * rest + (az - 0.25) * go).lerp(new T.Vector3(sx * 2.8, 3.85 + sx * 0.25, 2.6), raise * raise).lerp(new T.Vector3(-1.2 + sin(t * 0.8) * 0.05, 3.35 + br * 0.07, 2.05 + sin(t * 0.8 + 1) * 0.05), h).lerp(new T.Vector3(2.5, 5.6, 1.9), u1).lerp(new T.Vector3(1.7, W.y, 3.1), u2);
+    const pole = new T.Vector3(sx * 0.35, -0.05, -1).lerp(new T.Vector3(sx * 1.5, 0.35 + br * 0.05, -0.8), max(raise, u1)).lerp(new T.Vector3(-1.2, -0.1, -0.7), h);      // 撐地的手：手肘朝後，上臂近乎垂直；懸著的手：手肘往外頂
+    reach(m, 'armU.' + s, 'armL.' + s, 'hand.' + s, hand, pole, new T.Quaternion().setFromEuler(new T.Euler(ay * go * 0.3 - (raise + u1) * 0.5 + h * (1.35 + sin(t * 0.8 + 0.6) * 0.06), sx * (0.1 * rest + raise * 0.2) * (1 - h) - h * 0.15, h * 0.12))); b['fing.' + s].rotation.x = h * (0.75 + sin(t * 0.8 + 0.2) * 0.08) + raise * 0.2 - u1 * 0.3 + ay * go * 0.2;
+    reach(m, 'legU.' + s, 'legL.' + s, 'foot.' + s, new T.Vector3(sx * (K.x + 0.12 * rest), K.y + ly * 0.4 * go - soar * 0.35, K.z + fz * rest + lz * go - soar * 0.3), new T.Vector3(sx * 0.5, 0.3, 1), new T.Quaternion().setFromEuler(new T.Euler(ly * go * 0.25 + soar * 0.5, sx * 0.12, 0)));
     b['cap.' + s].quaternion.identity().slerp(b['armU.' + s].quaternion, 0.5);      // 肩甲只跟著上臂轉一半
     b['spur.' + s].rotation.set(sin(t * 0.8 - 0.5) * 0.03 + raise * 0.18 - strike * 0.12, sx * raise * 0.12, sx * (sin(t * 0.8) * 0.03 + raise * 0.2 - strike * 0.1));
   }
-  for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 1.3 - i * 0.55) * 0.13; b['tail' + i].rotation.x = -0.02 + raise * 0.09 + sin(t * 0.9 - i * 0.4) * 0.05; }
-  m.mat.emissiveIntensity = 4.2 + sin(t * 2.6) * 0.8 + raise * 4 + strike * 3;
+  for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 1.3 - i * 0.55) * 0.13 * (1 - ready * 0.6); b['tail' + i].rotation.x = -0.02 + (raise + gasp) * 0.09 - ready * 0.15 + sin(t * 0.9 - i * 0.4) * 0.05; }
+  m.fire = Math.min(1, ready * ss(D.a / D.D, 0, 1) + blow + roar + soar);   // 身上的火勢（粒子量）
+  m.mat.emissiveIntensity = 4.2 + sin(t * 2.6) * 0.8 + (raise + gasp + inh + lift) * 4 + (strike - fly) * 3 + m.fire * 4.5;
+  m.comet.visible = m.rush > 0.75; m.comet.scale.setScalar(0.6 + 0.4 * m.rush);
 }
 
 // ------------------------------------------------------------------ 泰坦
@@ -84,19 +99,25 @@ function titan() {
 }
 function animateTitan(m, p) {
   // 模型本身就是待機姿勢（下巴貼著胸口、沒有脖子），脖子與頭只能小幅轉，前傾由脊椎和胸口帶
-  const { t, raise, strike, walk, phase } = p, b = m.b, st = sin(p.stomp * PI), br = sin(t * 1.1), low = strike + st * 0.7, wk = Math.min(1, walk * 2), tri = Math.asin(sin(phase)) / (PI / 2);
+  const { t, walk, phase } = p, b = m.b, A1 = act(p.acts, 'slide'), A2 = act(p.acts, 'slide2'), P = act(p.acts, 'punch'), W = act(p.acts, 'weight'), U = act(p.acts, 'upheaval'), Y = act(p.acts, 'fury');
+  // 地裂（覺醒有第二波）：雙手舉過頭 → 砸地；碎岩、山崩：沒有起手，直接揮出；大地之重：雙手往下壓；大怒震：雙手插進地面 → 往上掀；大地之怒：蓄力 → 爆發
+  const over = max(A1.w * ss(A1.a, 0.1, 0.9) * (1 - ss(A1.rel, -0.17, -0.02)), A2.w * ss(A2.a, 0.35, 1.1) * (1 - ss(A2.rel, -0.17, -0.02))), smash = max(A1.w * bump(A1.rel, -0.17, -0.02, 0.3, 0.7), A2.w * bump(A2.rel, -0.17, -0.02, 0.3, 0.7));
+  const back = P.w * bump(P.rel, -0.4, -0.18, -0.14, -0.02), hit = P.w * bump(P.rel, -0.14, 0, 0.22, 0.6), gather = W.w * ss(W.a, 0.1, 0.9) * (1 - ss(W.rel, -0.2, 0)), press = W.w * bump(W.rel, -0.2, 0, 0.25, 0.6);
+  const dig = U.w * ss(U.a, 0.1, 1) * (1 - ss(U.rel, -0.45, -0.2)), heave = U.w * bump(U.rel, -0.45, -0.1, 0.5, 1), rage = Y.w * ss(Y.a, 0.1, 1.2) * (1 - ss(Y.rel, -0.15, 0.05)), burst = Y.w * bump(Y.rel, -0.15, 0.05, 0.5, 0.9), land = p.land;
+  const raise = Math.min(1.15, p.raise + over + heave * 1.1 + burst * 0.75), strike = max(p.strike, smash), st = p.stomp, left = p.stompSide < 0, br = sin(t * 1.1), low = Math.min(1.9, strike * 1.25 + p.thud * 0.7 + dig * 1.5 + land * 1.9 + press * 0.5 + hit * 0.4 + rage * 0.6), wk = Math.min(1, walk * 2), tri = Math.asin(sin(phase)) / (PI / 2);
   b.hips.position.y = m.rest.hips.y + br * 0.01 - low * 0.217 - (1 - Math.cos(0.58 * tri * wk)) * 1.9;   // 蹲下、跨步時身體降低的量剛好等於腿彎掉的長度，踩地的腳才不會浮起或陷進地裡
-  b.spine.rotation.x = -raise * 0.1 + strike * 0.24 + st * 0.06 + walk * 0.05; b.chest.rotation.x = -raise * 0.18 + strike * 0.28 + br * 0.016 + walk * 0.04; b.chest.rotation.y = sin(phase) * walk * 0.1;
-  b.neck.rotation.x = -strike * 0.06; b.head.rotation.x = -raise * 0.1 - strike * 0.12 - br * 0.012 + sin(t * 0.7) * 0.015; b.head.rotation.y = (1 - raise) * sin(t * 0.45) * 0.09;
-  b.jaw.rotation.x = 0.01 + raise * 0.2 + strike * 0.24; b.mane.rotation.x = 0.02 + sin(t * 1.4) * 0.03 + walk * 0.03 - strike * 0.1; b.mane.rotation.z = sin(t * 1.1) * 0.04;
-  b.mane2.rotation.x = sin(t * 1.4 - 0.7) * 0.05 + walk * 0.04 - strike * 0.12; b.mane2.rotation.y = sin(t * 1.1 - 0.6) * 0.08; b.mane3.rotation.x = sin(t * 1.4 - 1.5) * 0.09 + walk * 0.04 + strike * 0.1; b.mane3.rotation.y = sin(t * 1.1 - 1.3) * 0.14;
+  b.spine.rotation.x = -raise * 0.1 + strike * 0.3 + st * 0.06 + walk * 0.05 + dig * 0.38 + land * 0.36 + press * 0.14 + rage * 0.12; b.chest.rotation.x = -raise * 0.18 + strike * 0.3 + br * 0.016 + walk * 0.04 + dig * 0.3 + land * 0.26 + press * 0.12 + rage * 0.08 - gather * 0.08; b.chest.rotation.y = sin(phase) * walk * 0.1 + back * 0.32 - hit * 0.42;
+  b.neck.rotation.x = -strike * 0.06; b.head.rotation.x = -raise * 0.1 - strike * 0.12 - (dig + land) * 0.16 - br * 0.012 + sin(t * 0.7) * 0.015; b.head.rotation.y = (1 - Math.min(1, raise + dig + rage)) * sin(t * 0.45) * 0.09 - back * 0.2 + hit * 0.25;
+  b.jaw.rotation.x = 0.01 + raise * 0.2 + (strike + hit) * 0.24 + (heave + burst) * 0.12; b.mane.rotation.x = 0.02 + sin(t * 1.4) * 0.03 + walk * 0.03 - strike * 0.1; b.mane.rotation.z = sin(t * 1.1) * 0.04;
+  b.mane2.rotation.x = sin(t * 1.4 - 0.7) * 0.05 + walk * 0.04 - strike * 0.12 - land * 0.2; b.mane2.rotation.y = sin(t * 1.1 - 0.6) * 0.08; b.mane3.rotation.x = sin(t * 1.4 - 1.5) * 0.09 + walk * 0.04 + strike * 0.1; b.mane3.rotation.y = sin(t * 1.1 - 1.3) * 0.14;
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
-    const sw = (s === 'R' ? tri : -tri) * wk, lift = max(0, Math.cos(phase + k)) * wk, foot = s === 'R' ? st : 0;   // 踩地的腿等速往後推，一步的長度剛好等於他移動的速度，腳才不會滑
-    b['armU.' + s].rotation.x = -raise * 2.1 - strike * 0.6 + sin(phase + k) * wk * 0.24 + st * 0.35 + br * 0.015; b['armU.' + s].rotation.z = sx * (-0.4 + raise * 0.34 + strike * 0.08 + br * 0.012);   // 模型的手臂是張開的（才不會跟身側黏住），待機時放下來
-    b['armL.' + s].rotation.x = -raise * 0.75 + strike * 0.1 - Math.abs(sw) * 0.16; b['hand.' + s].rotation.x = -raise * 0.2 + strike * 0.2;
+    const sw = (s === 'R' ? tri : -tri) * wk, lift = max(0, Math.cos(phase + k)) * wk, foot = (s === 'L') === left ? st : 0, pw = sx > 0 ? 1 : -0.3;   // 踩地的腿等速往後推，一步的長度剛好等於他移動的速度，腳才不會滑
+    b['armU.' + s].rotation.x = -raise * 2.1 - strike * 0.75 + sin(phase + k) * wk * 0.24 + st * 0.35 + br * 0.015 + (back * 0.7 - hit * 1.5) * pw - dig * 0.55 - land * 0.55 - gather * 1.25 - press * 0.7 + rage * 0.35;
+    b['armU.' + s].rotation.z = sx * (-0.4 + Math.min(1, raise) * 0.34 + strike * 0.08 + br * 0.012 - dig * 0.12 + land * 0.1 + gather * 0.12 + rage * 0.42 + (heave + burst) * 0.35);   // 模型的手臂是張開的（才不會跟身側黏住），待機時放下來
+    b['armL.' + s].rotation.x = -raise * 0.75 + strike * 0.2 - Math.abs(sw) * 0.16 - (back * 0.9 - hit * 0.1) * max(0, pw) + (dig + land) * 0.25 - gather * 0.5 - rage * 0.5; b['hand.' + s].rotation.x = -raise * 0.2 + strike * 0.2 - gather * 0.5 + press * 0.3;
     b['legU.' + s].rotation.x = -sw * 0.58 - lift * 0.35 - foot * 0.65 - low * 0.32; b['legL.' + s].rotation.x = lift * 0.85 + foot * 0.75 + low * 0.6; b['foot.' + s].rotation.x = sw * 0.58 - lift * 0.4 - foot * 0.1 - low * 0.28;
   }
-  m.mat.emissiveIntensity = 2.7 + sin(t * 3.1) * 0.4 + raise * 2 + strike * 2;
+  m.mat.emissiveIntensity = 2.7 + sin(t * 3.1) * 0.4 + (raise + gather + dig + rage) * 2 + (strike + burst + hit) * 2;
 }
 
 // ------------------------------------------------------------------ 迦樓羅（分身：同一份貼圖換色）
@@ -107,42 +128,61 @@ function garuda(tint, scale) {
   m.float = m.b.root; return m;
 }
 function animateGaruda(m, p) {
-  const { t, raise, strike, walk } = p, b = m.b, fl = sin(t * 1.5);
-  b.root.position.y = 0.6 + fl * 0.16 + raise * 0.3 - strike * 0.4;
-  b.hips.rotation.x = 0.1 + walk * 0.3 + strike * 0.15 - raise * 0.12; b.spine.rotation.x = -0.05 - raise * 0.1 + strike * 0.12; b.chest.rotation.x = -0.06 - raise * 0.12 + strike * 0.25 + fl * 0.02;
-  b.neck.rotation.x = 0.04 + strike * 0.05; b.head.rotation.x = -walk * 0.2 - raise * 0.12 + strike * 0.2 + (1 - raise) * sin(t * 0.9) * 0.05; b.head.rotation.y = (1 - raise) * sin(t * 0.6) * 0.16;
-  b.hair.rotation.x = 0.1 + sin(t * 1.7) * 0.07 + walk * 0.45 + raise * 0.15; b.hair.rotation.z = sin(t * 1.1) * 0.05; b.tail.rotation.x = 0.1 + sin(t * 1.3) * 0.08 + walk * 0.3;
-  const w = t * (2.2 + raise * 3.2), amp = 0.12 + raise * 0.1;
+  const { t, walk } = p, b = m.b, fl = sin(t * 1.5), S1 = act(p.acts, 'slash'), S2 = act(p.acts, 'wheel'), N = act(p.acts, 'song'), Z = act(p.acts, 'blast'), F = act(p.acts, 'flap');
+  // 螺旋氣流、烈風刃：右臂收到左肩 → 橫揮；邪輪旋風：同樣的起手，出招前轉兩圈；寒風之歌、寒風之嘯：翅膀往前收攏 → 全部往外推；大氣爆發：升空 → 壓下；下行突風：沒有起手，翅膀往前拍
+  const cock = max(S1.w * ss(S1.a, 0.1, 0.7) * (1 - ss(S1.rel, -0.13, 0)), S2.w * ss(S2.a, 0.1, 0.7) * (1 - ss(S2.rel, -0.4, -0.2))), cut = max(S1.w * bump(S1.rel, -0.13, 0.02, 0.22, 0.6), S2.w * bump(S2.rel, -0.4, -0.2, 0.12, 0.55)), spin = S2.w > 0.5 && S2.rel < 0.3 ? ss(S2.rel, -0.45, 0.1) * PI * 4 : 0;
+  const fold = N.w * ss(N.a, 0.1, 0.8) * (1 - ss(N.rel, -0.16, 0)), push = N.w * bump(N.rel, -0.16, 0.02, 0.3, 0.8), rise = Z.w * ss(Z.a, 0.1, 1.3) * (1 - ss(Z.rel, -0.3, 0)), press = Z.w * bump(Z.rel, -0.3, 0, 0.3, 0.8), pull = F.w * bump(F.rel, -0.4, -0.22, -0.18, -0.04), beat = max(F.w * bump(F.rel, -0.18, -0.02, 0.08, 0.35), p.beat);
+  const raise = p.raise, strike = p.strike, up = max(raise, fold * 0.6, rise), still = 1 - Math.min(1, up + cock + cut + push + press);
+  m.body.rotation.y = spin; b.root.position.y = 0.6 + fl * 0.16 + raise * 0.3 - strike * 0.4 + rise * 2.5 - press * 0.35 + fold * 0.25;
+  b.hips.rotation.x = 0.1 + walk * 0.3 + strike * 0.15 - raise * 0.12 - rise * 0.14 + press * 0.2; b.spine.rotation.x = -0.05 - raise * 0.1 + strike * 0.12 - rise * 0.12 + (press + push + beat) * 0.12; b.chest.rotation.x = -0.06 - raise * 0.12 + strike * 0.25 + fl * 0.02 - rise * 0.2 - fold * 0.1 + (press + push + beat) * 0.2;
+  b.chest.rotation.y = cock * 0.4 - cut * 0.5; b.spine.rotation.y = cock * 0.18 - cut * 0.22;
+  b.neck.rotation.x = 0.04 + strike * 0.05; b.head.rotation.x = -walk * 0.2 - raise * 0.12 + strike * 0.2 + still * sin(t * 0.9) * 0.05 - rise * 0.35 + (press + push) * 0.12; b.head.rotation.y = still * sin(t * 0.6) * 0.16 - cock * 0.45 + cut * 0.55;
+  b.hair.rotation.x = 0.1 + sin(t * 1.7) * 0.07 + walk * 0.45 + raise * 0.15 - rise * 0.2 + press * 0.5; b.hair.rotation.z = sin(t * 1.1) * 0.05; b.tail.rotation.x = 0.1 + sin(t * 1.3) * 0.08 + walk * 0.3;
+  const w = t * 2.2 + p.beatPhase, amp = 0.12 + up * 0.1;   // beatPhase：讀條時拍得比較快，相位要累加才不會跳
   for (const [s, sx] of [['R', 1], ['L', -1]]) {
-    const f1 = sin(w), f2 = sin(w - 0.8), g1 = sin(w - 0.7), g2 = sin(w - 1.5);
-    b['wingA.' + s].rotation.z = sx * (f1 * amp + raise * 0.12 - strike * 0.45); b['wingA.' + s].rotation.y = sx * (0.22 - raise * 0.22 - strike * 0.55);
-    b['wingA2.' + s].rotation.z = sx * (f2 * amp * 1.4 - strike * 0.3); b['wingA2.' + s].rotation.y = sx * (0.12 - strike * 0.35);
-    b['wingB.' + s].rotation.z = sx * (g1 * amp + raise * 0.22 - strike * 0.3); b['wingB.' + s].rotation.y = sx * (0.26 - raise * 0.2 - strike * 0.45);
-    b['wingB2.' + s].rotation.z = sx * (g2 * amp * 1.3 - strike * 0.2); b['wingB2.' + s].rotation.y = sx * 0.1;
-    b['armU.' + s].rotation.z = sx * (0.35 + raise * 1.25 - strike * 0.2); b['armU.' + s].rotation.x = -0.1 - raise * 0.4 - strike * 1.3 + sin(t * 1.2 + sx) * 0.05;
-    b['armL.' + s].rotation.x = -0.35 - raise * 0.5 + strike * 0.2; b['armL.' + s].rotation.z = sx * raise * 0.5; b['hand.' + s].rotation.x = -0.1 - raise * 0.4 + strike * 0.3;
-    const lg = s === 'R' ? 0.2 : -0.08; b['legU.' + s].rotation.x = lg + sin(t * 1.5 + sx) * 0.05 - walk * 0.1; b['legL.' + s].rotation.x = 0.14 + lg * 0.8 + walk * 0.35; b['foot.' + s].rotation.x = 0.3 + sin(t * 1.3 + sx) * 0.08;
+    const f1 = sin(w), f2 = sin(w - 0.8), g1 = sin(w - 0.7), g2 = sin(w - 1.5), hit = strike + beat + press * 0.7, own = sx < 0;   // own：他自己的右手（骨頭 .L）
+    b['wingA.' + s].rotation.z = sx * (f1 * amp + raise * 0.12 - hit * 0.45 + rise * 0.4 + push * 0.22 + cut * 0.1); b['wingA.' + s].rotation.y = sx * (0.22 - raise * 0.22 - hit * 0.55 - fold * 0.85 + push * 0.3 + pull * 0.35 + rise * 0.1);
+    b['wingA2.' + s].rotation.z = sx * (f2 * amp * 1.4 - hit * 0.3 + rise * 0.15); b['wingA2.' + s].rotation.y = sx * (0.12 - hit * 0.35 - fold * 0.45 + push * 0.12);
+    b['wingB.' + s].rotation.z = sx * (g1 * amp + raise * 0.22 - hit * 0.3 + rise * 0.25 + push * 0.18); b['wingB.' + s].rotation.y = sx * (0.26 - raise * 0.2 - hit * 0.45 - fold * 0.75 + push * 0.28 + pull * 0.3);
+    b['wingB2.' + s].rotation.z = sx * (g2 * amp * 1.3 - hit * 0.2); b['wingB2.' + s].rotation.y = sx * (0.1 - fold * 0.35);
+    b['armU.' + s].rotation.z = sx * (0.35 + raise * 1.25 - strike * 0.2 + fold * 1.15 - push * 0.35 + rise * 0.1 + press * 0.7 + (own ? -cock * 1.25 + cut * 0.95 : (cock + cut) * 0.35));
+    b['armU.' + s].rotation.x = -0.1 - raise * 0.4 - strike * 1.3 + sin(t * 1.2 + sx) * 0.05 - fold * 0.35 - push * 1.35 - rise * 2.5 - press * 0.6 - beat * 0.8 + (own ? -cock * 1.35 - cut * 1.2 : cock * 0.45 + cut * 0.6);
+    b['armL.' + s].rotation.x = -0.35 - raise * 0.5 + strike * 0.2 - fold * 0.35 + push * 0.25 + (own ? -cock * 0.8 + cut * 0.3 : -cock * 0.2); b['armL.' + s].rotation.z = sx * (raise * 0.5 + fold * 0.4 - (own ? cock * 0.5 : 0)); b['hand.' + s].rotation.x = -0.1 - raise * 0.4 + strike * 0.3 - fold * 0.4 - push * 0.7;
+    const lg = s === 'R' ? 0.2 : -0.08; b['legU.' + s].rotation.x = lg + sin(t * 1.5 + sx) * 0.05 - walk * 0.1 + rise * 0.2 - press * 0.35; b['legL.' + s].rotation.x = 0.14 + lg * 0.8 + walk * 0.35 + rise * 0.3; b['foot.' + s].rotation.x = 0.3 + sin(t * 1.3 + sx) * 0.08;
   }
-  m.mat.emissiveIntensity = 3.5 + raise * 3;
+  m.mat.emissiveIntensity = 3.5 + (up + cock) * 3 + (cut + push + press) * 2;
 }
 
 // ------------------------------------------------------------------ 究極神兵
-function ultima() { return make('ultima', 'ultima', { glow: 6, scale: 1.2, rim: 0.13 }); }
+function ultima() {
+  const m = make('ultima', 'ultima', { glow: 6, scale: 1.2, rim: 0.13 }), ball = (bone, x, y, z) => { const o = root.UWU_VFX.ball('beam'); o.position.set(x, y, z); o.visible = false; m.b[bone].add(o); return o; };
+  m.palm = { R: ball('hand.R', 0.25, -0.75, 0.35), L: ball('hand.L', -0.25, -0.75, 0.35) }; m.core = ball('chest', 0, 0.2, 1.5);   // 手掌與胸口聚集的光
+  return m;
+}
+const glowAt = (o, k) => { o.visible = k > 0.02; o.scale.setScalar(max(0.001, k)); };
 function animateUltima(m, p) {
-  const { t, raise, strike, walk, phase } = p, b = m.b, br = sin(t * 1.2);
-  b.hips.position.y = m.rest.hips.y + br * 0.025 + Math.abs(sin(phase)) * walk * 0.1 - strike * 0.12; b.hips.rotation.x = -raise * 0.05 + strike * 0.05; b.rear.rotation.x = raise * 0.05 - strike * 0.05;
-  b.spine.rotation.x = 0.03 - raise * 0.1 + strike * 0.16 + br * 0.01; b.chest.rotation.x = 0.03 - raise * 0.14 + strike * 0.22 + br * 0.014; b.chest.rotation.y = (1 - raise) * sin(t * 0.5) * 0.05;
-  b.neck.rotation.x = -strike * 0.06; b.head.rotation.x = -raise * 0.1 - strike * 0.2 + (1 - raise) * sin(t * 0.7) * 0.04; b.head.rotation.y = (1 - raise) * sin(t * 0.5 - 0.3) * 0.16; b.apron.rotation.x = -walk * 0.15 + sin(t * 1.4) * 0.03;
+  const { t, walk, phase } = p, b = m.b, br = sin(t * 1.2), L = act(p.acts, 'laser'), G = act(p.acts, 'beam'), H = act(p.acts, 'thrust'), U = act(p.acts, 'ultima'), Y = act(p.acts, 'summon'), K = act(p.acts, 'slam');
+  // 魔科學激光：身體不轉，靠手勢分方向——正前方舉雙手、往哪一側就平伸那一側的手；誘導射線：單手對準第 2 仇恨；究極：雙臂合到胸前聚光 → 放開
+  const aimed = L.w * ss(L.a, 0, 0.6) * (1 - ss(L.rel, 0.15, 0.6)), kick = L.w * bump(L.rel, -0.15, 0, 0.1, 0.5), side = p.laser, point = G.w * ss(G.a, 0, 0.6) * (1 - ss(G.rel, 0, 0.5)), shove = H.w * bump(H.rel, -0.2, 0, 0.2, 0.6);
+  const hold = U.w * ss(U.a, 0, 2.2) * (1 - ss(U.rel, -0.25, 0)), loose = U.w * bump(U.rel, -0.25, 0.02, 0.6, 1), call = Y.w * ss(Y.a, 0, 0.9) * (1 - ss(Y.rel, 0, 0.5)), over = K.w * ss(K.a, 0.1, 0.9) * (1 - ss(K.rel, -0.17, -0.02)), smash = K.w * bump(K.rel, -0.17, -0.02, 0.25, 0.6);
+  const raise = Math.min(1.2, p.raise + over * 1.15 + call * 0.8 + loose), strike = max(p.strike, smash * 1.15), front = aimed * (side === 0 ? 1 : 0), busy = Math.min(1, raise + aimed + point + hold + shove);
+  b.hips.position.y = m.rest.hips.y + br * 0.025 + Math.abs(sin(phase)) * walk * 0.1 - strike * 0.12 - hold * 0.1; b.hips.rotation.x = -raise * 0.05 + strike * 0.05; b.rear.rotation.x = raise * 0.05 - strike * 0.05;
+  b.spine.rotation.x = 0.03 - raise * 0.1 + strike * 0.16 + br * 0.01 + hold * 0.08 + (kick + shove) * 0.08; b.chest.rotation.x = 0.03 - raise * 0.14 + strike * 0.22 + br * 0.014 + hold * 0.1 + shove * 0.1; b.chest.rotation.y = (1 - busy) * sin(t * 0.5) * 0.05 + aimed * side * (0.16 + kick * 0.1) + point * 0.18;
+  b.neck.rotation.x = -strike * 0.06; b.head.rotation.x = -raise * 0.1 - strike * 0.2 + (1 - busy) * sin(t * 0.7) * 0.04 + hold * 0.12; b.head.rotation.y = (1 - busy) * sin(t * 0.5 - 0.3) * 0.16 + aimed * side * 0.4 - point * 0.12; b.apron.rotation.x = -walk * 0.15 + sin(t * 1.4) * 0.03;
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
-    b['armU.' + s].rotation.x = -raise * 1.5 - strike * 1.0 + br * 0.03; b['armU.' + s].rotation.z = sx * (0.06 + raise * 0.4 - strike * 0.3); b['armL.' + s].rotation.x = -0.25 - raise * 0.5 + strike * 0.25; b['hand.' + s].rotation.x = -raise * 0.35 + strike * 0.3;
+    const fwd = max(front, sx < 0 ? point : 0, shove), out = aimed * (side === sx ? 1 : 0), idle = 1 - max(fwd, out, hold);   // fwd：往前平舉；out：往旁邊平伸
+    b['armU.' + s].rotation.x = (-raise * 1.5 - strike * 1.0 + br * 0.03) * idle - fwd * (1.42 + kick * 0.12) - out * 0.1 - hold * 0.85; b['armU.' + s].rotation.y = 0; b['armU.' + s].rotation.z = sx * ((0.06 + raise * 0.4 - strike * 0.3) * idle - fwd * 0.82 + out * (0.55 + kick * 0.1) - hold * 0.75);
+    b['armL.' + s].rotation.x = (-0.25 - raise * 0.5 + strike * 0.25) * idle - fwd * 0.12 - hold * 0.95; b['armL.' + s].rotation.z = sx * (out * 0.75 - fwd * 0.12 - hold * 0.35); b['hand.' + s].rotation.x = -raise * 0.35 + strike * 0.3 - fwd * 0.45; b['hand.' + s].rotation.z = sx * out * 0.6;
     for (const [q, ph, sg] of [['F', k, 1], ['B', k + PI, -1]]) {
       const sw = sin(phase + ph) * walk, lift = max(0, Math.cos(phase + ph)) * walk;
       b['leg' + q + 'U.' + s].rotation.x = -sw * 0.42 - sg * lift * 0.2; b['leg' + q + 'L.' + s].rotation.x = lift * 0.55; b['foot' + q + '.' + s].rotation.x = -lift * 0.3;
     }
-    b['wing.' + s].rotation.z = sx * (sin(t * 1.4) * 0.05 + raise * 0.22 - strike * 0.3); b['wing.' + s].rotation.y = sx * (0.1 - raise * 0.25); b['wing2.' + s].rotation.z = sx * (sin(t * 1.4 - 0.8) * 0.07 + raise * 0.12 - strike * 0.25); b['wing2.' + s].rotation.y = sx * (sin(t * 1.4 - 1) * 0.05 + 0.08);
+    b['wing.' + s].rotation.z = sx * (sin(t * 1.4) * 0.05 + raise * 0.22 - strike * 0.3 - hold * 0.12); b['wing.' + s].rotation.y = sx * (0.1 - raise * 0.25 - hold * 0.2); b['wing2.' + s].rotation.z = sx * (sin(t * 1.4 - 0.8) * 0.07 + raise * 0.12 - strike * 0.25); b['wing2.' + s].rotation.y = sx * (sin(t * 1.4 - 1) * 0.05 + 0.08);
+    glowAt(m.palm[s], Math.min(1, L.a / L.D) * max(front, out) * 0.75 + (sx < 0 ? point * (1 - ss(G.rel, -0.32, -0.28)) * 0.6 : 0) + shove * 0.5);
   }
+  glowAt(m.core, U.w * ss(U.a, 0, 1.5) * (1 - ss(U.rel, -0.06, 0.03)) * (0.3 + 1.1 * Math.min(1, U.a / U.D)) + front * 0.5 * Math.min(1, L.a / L.D));
   for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 0.95 - i * 0.6) * 0.12 + sin(t * 0.4 - i * 0.25) * 0.17; b['tail' + i].rotation.x = 0.03 + raise * 0.07 + sin(t * 0.8 - i * 0.4) * 0.04; }
-  m.mat.emissiveIntensity = 5 + sin(t * 3) * 0.8 + raise * 5 + strike * 4;
+  m.mat.emissiveIntensity = 5 + sin(t * 3) * 0.8 + (raise + aimed + point + hold) * 5 + call * 6 * Math.min(1, Y.a / Y.D) + (strike + loose) * 4;
 }
 
 // ------------------------------------------------------------------ 隊員（面向 +z：右手是骨頭 .L、左手是 .R）
@@ -214,11 +254,11 @@ function lahabrea() {
 }
 function animateLahabrea(m, p) {
   const { t, raise, strike } = p, b = m.b, fl = sin(t * 1.6);
-  b.root.position.y = 0.34 + fl * 0.08 + raise * 0.12;
+  b.root.position.y = 0.34 + fl * 0.08 + raise * (0.12 + 0.1 * (1 - Math.cos(t * PI / 2)));   // 詠唱時每 4 秒往上浮一下
   b.spine.rotation.x = -raise * 0.08 + strike * 0.12; b.chest.rotation.x = -raise * 0.16 + strike * 0.2 + fl * 0.015; b.head.rotation.x = -raise * 0.12 + strike * 0.12 + 0.04;
   b.head.rotation.y = (1 - raise) * sin(t * 0.6) * 0.16;
   for (const [s, sx] of [['R', 1], ['L', -1]]) {
-    b['armU.' + s].rotation.set(-0.12 - raise * 0.75 - strike * 1.1, 0, sx * (-0.06 + raise * 0.8 - strike * 0.35)); b['armL.' + s].rotation.x = -0.45 - raise * 0.35 + strike * 0.3; b['hand.' + s].rotation.x = -raise * 0.5;
+    b['armU.' + s].rotation.set(-0.12 - raise * 0.45 - strike * 1.1, 0, sx * (-0.06 + raise * 1.05 - strike * 0.35)); b['armL.' + s].rotation.x = -0.45 - raise * 0.1 + strike * 0.3; b['hand.' + s].rotation.x = -raise * 0.9;   // 雙臂往兩側張開、手心朝上
     b['legU.' + s].rotation.x = 0.1 + sin(t * 1.3 + sx) * 0.05; b['legL.' + s].rotation.x = 0.25 + sin(t * 1.3 + sx) * 0.05;
   }
   b.hair.rotation.x = 0.12 + fl * 0.05 + raise * 0.2; b.cape1.rotation.x = 0.14 + fl * 0.04 + raise * 0.25; b.cape2.rotation.x = 0.16 + sin(t * 1.6 - 0.9) * 0.08 + raise * 0.2;

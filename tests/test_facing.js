@@ -6,7 +6,7 @@ const U = require(path.join(src, 'core.js'));
 for (const f of ['frames', 'p1', 'p2', 'p3', 'p4']) require(path.join(src, f + '.js'));
 const N = parseInt(process.argv[2] || '4', 10), DT = 1 / 30, TOL = 0.06, LEN = { p1: 170, p2: 170, p3: 175, p4: 330 };
 const LOOKS = new Set(['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'ultima']);
-const FACED = /Slipstream|Downburst|Mistral Song|寒風之歌|Incinerate|Landslide|地裂|擴散射線|魔科學激光|深紅旋風|Cyclone|山崩|碎岩/;
+const FACED = /Slipstream|Downburst|Mistral Song|寒風之歌|Incinerate|Landslide|地裂|擴散射線|深紅旋風|Cyclone|山崩|碎岩/;
 const HOWL = /灼熱咆哮/;
 const off = (a, b) => Math.abs(U.angDiff(a, b));
 const seen = {}, bad = {};

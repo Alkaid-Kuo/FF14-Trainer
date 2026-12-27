@@ -220,9 +220,9 @@ input[type=range], input[type=checkbox] { accent-color: var(--action); }
 /* 2D：疊在技能列左邊，不蓋到場地南側 */
 #stage[data-view="2d"] #mystatus { position: absolute; right: 100%; bottom: 0; margin-right: 16px; flex-direction: column-reverse; align-items: flex-end; gap: 5px; }
 #stage[data-view="2d"] .msi span { max-width: 98px; overflow: hidden; text-overflow: ellipsis; }
-.msi { position: relative; display: grid; grid-template-columns: 30px auto; column-gap: 8px; align-items: center; background: rgba(9, 13, 18, .86); border-radius: 4px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); padding: 3px 11px 3px 4px; }
+.msi { position: relative; display: grid; width: max-content; grid-template-columns: 30px auto; column-gap: 8px; align-items: center; background: rgba(9, 13, 18, .86); border-radius: 4px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); padding: 3px 11px 3px 4px; }
 .msi b { grid-row: 1 / 3; position: relative; width: 30px; height: 30px; font-size: 16px; }
-.msi em { right: -5px; top: -5px; } .msi span { font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; } .msi small { font: 600 15px/1 var(--num); color: var(--guide); font-variant-numeric: tabular-nums; }
+.msi em { right: -5px; top: -5px; } .msi span { font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; } .msi small { font: 600 15px/1 var(--num); color: var(--guide); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #mycast { position: relative; width: 250px; height: 22px; overflow: hidden; display: none; border-radius: 3px; background: rgba(8, 11, 16, .9); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
 #mycast.show { display: block; }
 #mycast i { position: absolute; inset: 2px auto 2px 2px; width: 0; max-width: calc(100% - 4px); background: linear-gradient(180deg, #7ab4f5, #2b62a8); border-right: 2px solid #d9ebff; }

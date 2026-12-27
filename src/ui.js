@@ -264,7 +264,7 @@ function syncUi() {
   const was = stage.dataset.screen, name = PH().name.split(' ');
   stage.dataset.screen = S.screen; stage.dataset.view = S.view; stage.dataset.phase = S.phase; stage.dataset.assist = S.mode === 'guide' ? '1' : '0';
   stage.classList.toggle('can-giveup', S.sim !== null && S.sim.keepGoing && !isGuest() && fighting());
-  if (was !== S.screen) { if (S.screen === 'lobby') closeMenu(true); requestAnimationFrame(resizeAll); }
+  if (was !== S.screen) { if (S.screen === 'lobby') closeMenu(true); resizeAll(); }
   setSeg('phase', S.pid); setSeg('mode', S.mode); setSeg('party', S.party); setSeg('view', S.view); setSeg('speed', S.speed); setSeg('death', deathMode()); setSeg('p3v', S.p3v);
   document.querySelectorAll('.role').forEach((b) => { const on = +b.dataset.slot === S.role; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   document.title = '絕神兵練習器・' + (fullMode() ? '完整體驗' : PH().name);
@@ -301,7 +301,7 @@ function syncUi() {
 function setView(v) {
   S.view = r3d ? v : '2d';
   syncUi(); savePrefs();
-  requestAnimationFrame(resizeAll);
+  resizeAll();   // 要馬上量：畫布大小跟著視角變，下一格就會用到
 }
 function resizeAll() { if (r2d) r2d.resize(); if (r3d) r3d.resize(); if (menu.open) menu.sheet = $('menu').querySelector('.sheet').offsetHeight; }
 
@@ -1001,44 +1001,49 @@ function readInput() {
 }
 
 // ------------------------------------------------------------------ 音效（比對模擬狀態的變化）
-const au = { casts: new WeakSet(), fx: new Set(), marks: new WeakSet(), screen: new WeakSet(), alive: [], charges: 0, lastT: 0, sim: null };
+const ACT = window.UWU_ACTS;
+const au = { cues: new Set(), live: false, casts: new WeakSet(), fx: new Set(), marks: new WeakSet(), screen: new WeakSet(), alive: [], charges: 0, lastT: 0, sim: null };
 function audioReset() {
   const sim = S.sim;
-  au.sim = sim;
+  au.sim = sim; au.cues = new Set(); sfx.hush();
   au.casts = new WeakSet(sim.casts); au.marks = new WeakSet(sim.marks); au.screen = new WeakSet(sim.screenFx); au.sounds = new WeakSet(sim.sounds);
   au.fx = new Set(sim.fx.filter((f) => sim.t >= f.t1).map((f) => f.id));
   au.alive = sim.chars.map((c) => c.alive); au.charges = sim.charges; au.lastT = sim.t;
 }
-function fxSound(f) {
-  const L = f.label || '';
-  const size = f.kind === 'rect' || f.kind === 'cone' ? f.len / 2 : (f.r || 4);
-  const p = Math.max(0.25, Math.min(1, size / 12));
-  if (/Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|地火|炎/.test(L)) return ['fire', p];
-  if (/Crush|碎擊|Friction|烈風刃/.test(L) || f.tint === 'share') return ['stack', p];
-  if (/Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Rain|旋風|龍捲/.test(L)) return ['wind', p];
-  return ['boom', p];
+/** 聲音來自左邊或右邊（-1～1）：依照鏡頭方向與玩家的相對位置。 */
+function panOf(p) {
+  const me = S.sim.pc.pos, yaw = S.view === '2d' || !r3d ? 0 : r3d.cam.yaw, dx = p.x - me.x, dz = p.z - me.z;
+  return Math.max(-0.7, Math.min(0.7, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / 24));
 }
 function audioTick() {
   const sim = S.sim;
   if (sim !== au.sim) audioReset();
-  if (S.phase !== 'running') { au.lastT = sim.t; return; }
+  if (S.phase !== 'running') { if (au.live) { au.live = false; if (S.phase === 'paused') sfx.hush(); } au.lastT = sim.t; return; }
+  au.live = true;
   const t = sim.t, me = sim.playerSlot, solo = S.party === 'solo';
   for (let k = -5; k <= 0; k++) if (au.lastT < k && t >= k && !(fullMode() && S.ci > 0 && k < -3)) sfx.play(k < 0 ? 'count' : 'go');
-  for (const c of sim.casts) if (!au.casts.has(c) && t >= c.t0) { au.casts.add(c); sfx.play('cast'); }
-  let best = null;
+  // 招式：每個動作有自己的起手聲與判定聲（對照表在 acts.js）
+  const acts = [];
+  for (const a of sim.actors) for (const x of ACT.of(sim, a)) {
+    acts.push(x);
+    for (const q of ACT.cues(a, x)) if (q.t <= t && q.t > t - 0.25 && !au.cues.has(q.key)) { au.cues.add(q.key); sfx.play(q.name, 0.6, { pan: panOf(a.pos), dur: q.dur, gain: q.gain }); }
+  }
+  for (const c of sim.casts) if (!au.casts.has(c) && t >= c.t0) { au.casts.add(c); const name = ACT.castSound(sim, c); if (name) sfx.play(name, 0.6, { dur: c.t1 - c.t0 }); }
+  // 判定範圍：同一瞬間同一種聲音只發一次，取範圍最大的
+  const hits = new Map();
   for (const f of sim.fx) {
     if (t < f.t1 || au.fx.has(f.id)) continue;
     au.fx.add(f.id);
-    const s = fxSound(f);
-    if (!best || s[1] > best[1]) best = s;
+    const name = ACT.hitSound(f, acts), p = Math.max(0.25, Math.min(1, (f.len ? f.len / 2 : f.r) / 12));
+    if (name && !(hits.has(name) && hits.get(name)[0] >= p)) hits.set(name, [p, f]);
   }
-  if (best) sfx.play(best[0], best[1]);
+  for (const [name, [p, f]] of hits) sfx.play(name, p, { pan: panOf(f) });
   for (const m of sim.marks) {
     if (au.marks.has(m) || t < m.t0) continue;
     au.marks.add(m);
     if (m.slot === me) sfx.play('markMe'); else if (!solo) sfx.play('mark');
   }
-  for (const f of sim.screenFx) if (!au.screen.has(f)) { au.screen.add(f); sfx.play(f.type === 'lb' ? 'lb' : 'raidwide', f.power); }
+  for (const f of sim.screenFx) if (!au.screen.has(f)) { au.screen.add(f); const name = f.type === 'lb' ? 'lb' : sim.sounds.some((q) => q.name === 'quake' && Math.abs(q.t - f.t) < 0.1) ? null : ACT.raidSound(acts, f.t); if (name) sfx.play(name, f.power); }
   if (!sim.pc.alive && sim.pc.raise && !au.raised) sfx.play('raised');
   au.raised = !sim.pc.alive && !!sim.pc.raise;
   for (const f of sim.sounds) if (!au.sounds.has(f)) { au.sounds.add(f); sfx.play(f.name); }
@@ -1407,7 +1412,7 @@ function tick(now) {
     }
     audioTick();
     if (S.sim.status !== 'running') { S.phase = 'ended'; syncUi(); showResult(); }
-  }
+  } else if (au.live) audioTick();   // 剛暫停：讓還在響的聲音淡出
   syncPhaseWaymarks();
   if (isHost()) netHostTick(now);
   const sim = S.sim;

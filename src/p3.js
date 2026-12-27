@@ -180,7 +180,7 @@ function build(S) {
     at(tExp, () => S.despawn(a));
   };
   const tumult = (t0, n) => {
-    at(t0 - 0.3, () => S.cast('泰坦', `Tumult（怒震 ×${n}）`, t0 - 0.3, n));
+    at(t0 - 0.3, () => S.cast('泰坦', `Tumult（怒震 ×${n}）`, t0 - 0.3, n * 1.1));
     for (let k = 0; k < n; k++) at(t0 + k * 1.1, () => { raid('Tumult（怒震）', 5, 0.28); if (k === 0) S.log(`怒震：連續 ${n} 次全體攻擊`); });
   };
   const shrink = (tWarn, tOn, r) => {
@@ -206,8 +206,8 @@ function build(S) {
   lift(3.9, 4.5, 1, 0);
   geocrush(0.0, 4.5, { x: 0, z: 0 });
   at(5.0, () => { s.faceMT = true; });
-  at(7.0, () => { titan.targetable = true; S.cast('泰坦', 'Earthen Fury（大地之怒）', 7.0, 3.0); S.expect('raid', 10.0); });
-  at(10.0, () => { raid('Earthen Fury（大地之怒）', 35, 0.8); S.log('大地之怒：全體攻擊'); });
+  at(7.0, () => { titan.targetable = true; S.cast('泰坦', 'Earthen Fury（大地之怒）', 7.0, 3.0); S.expect('raid', 10.3); });
+  at(10.3, () => { raid('Earthen Fury（大地之怒）', 35, 0.8); S.log('大地之怒：全體攻擊'); });
   buster(19.0, 'Rock Buster（碎岩）');
   buster(22.0, 'Mountain Buster（山崩）');
   at(23.0, () => S.cast('泰坦', 'Weight of the Land（大地之重）', 23.0, 3.0));

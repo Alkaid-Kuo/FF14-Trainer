@@ -6,13 +6,20 @@ const PI = Math.PI;
 const TIME = { value: 0 };
 
 // deep：暗部；hot：亮部（大於 1 才會泛光）
+/** 發光但會互相遮住的混色：越亮的地方越不透明，火焰疊再多層也維持火的顏色，不會加總成一片白。 */
+const GLOW = { transparent: true, depthWrite: false, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor };
+const FUSE = 'vec4 fuse( vec3 c ) { return vec4( c, clamp( max( c.r, max( c.g, c.b ) ) * 0.62, 0.0, 0.9 ) ); }\n';
 const EL = {
-  fire: { id: 0, deep: [0.7, 0.11, 0.0], hot: [2.6, 1.2, 0.08] },
+  fire: { id: 0, deep: [0.62, 0.075, 0.0], hot: [1.75, 0.6, 0.03] },
   wind: { id: 1, deep: [0.10, 0.42, 0.46], hot: [1.5, 2.5, 2.6] },
-  earth: { id: 2, deep: [0.34, 0.17, 0.07], hot: [2.6, 1.25, 0.4] },
+  earth: { id: 2, deep: [0.34, 0.15, 0.05], hot: [2.0, 0.85, 0.2] },
   magic: { id: 3, deep: [0.45, 0.04, 0.26], hot: [1.9, 0.5, 1.7] },
+  gale: { id: 1, deep: [0.03, 0.42, 0.2], hot: [0.9, 2.5, 1.5] },      // 迦樓羅的翠綠氣流
+  spirit: { id: 0, deep: [0.05, 0.22, 0.7], hot: [0.7, 1.7, 2.8] },    // 覺醒後的藍白火
+  beam: { id: 3, deep: [0.03, 0.3, 0.45], hot: [0.6, 2.2, 2.8] },      // 究極神兵的青光
+  gold: { id: 3, deep: [0.5, 0.3, 0.08], hot: [2.6, 2.1, 1.1] },
 };
-const NOISE = `
+const NOISE = FUSE + `
 float vh( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.x + p.y ) * p.z ); }
 float vn( vec3 p ) { vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
   return mix( mix( mix( vh( i ), vh( i + vec3( 1, 0, 0 ) ), f.x ), mix( vh( i + vec3( 0, 1, 0 ) ), vh( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
@@ -54,9 +61,9 @@ function scorch(f, el) {
       float flash = pow( max( 0.0, 1.0 - uK * 3.2 ), 1.5 );
       float eat = smoothstep( uK * 1.15 - 0.25, uK * 1.15, n );   // 由雜訊決定哪裡先熄
       vec3 c = uHot * ( vein * cool * 0.5 * eat + flash * ( 0.03 + 0.34 * rim + 0.12 * n ) ) + uDeep * ( 0.3 * n + 0.45 * rim ) * cool * eat;
-      gl_FragColor = vec4( c * soft, 1.0 );
+      gl_FragColor = fuse( c * soft );
     }`,
-    transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+    side: T.DoubleSide, ...GLOW });
   const m = new T.Mesh(shapeGeo(f), mt); m.rotation.x = -PI / 2; m.renderOrder = 1; g.add(m);
   g.position.set(f.x, 0.075, f.z); if (f.kind === 'cone' || f.kind === 'rect') g.rotation.y = f.rot - PI / 2;
   return { obj: g, update: (k) => { mt.uniforms.uK.value = k; } };
@@ -81,44 +88,57 @@ void main() {
     al = 0.6 * smoothstep( 0.46, 0.8, n ) * smoothstep( 0.0, 0.08, y ) * ( 1.0 - smoothstep( 0.55, 1.0, y ) );
   } else if ( uEl == 0 ) {
     n = vf( vec3( cos( a ) * uRep, sin( a ) * uRep, y * uTall * 0.55 - uT * 3.4 + uSeed ) );
-    al = smoothstep( 0.18, 0.55, n + 0.45 - y * 1.05 );
+    al = smoothstep( 0.4, 0.7, n + 0.2 - y * 0.8 );
   } else {
     n = vn( vec3( cos( a ) * uRep * 3.5, sin( a ) * uRep * 3.5, y * uTall * 0.16 - uT * 1.6 + uSeed ) );
     al = smoothstep( 0.42, 0.9, n ) * pow( 1.0 - y, 1.3 ) * 1.3;
   }
   float life = smoothstep( 0.0, 0.08, uK ) * pow( 1.0 - uK, 1.4 );
   float heat = clamp( n * 1.5 - 0.25 - y * 0.45 + ( 1.0 - uK ) * 0.15, 0.0, 1.0 );
-  vec3 c = mix( uDeep, uHot, heat * heat );
-  gl_FragColor = vec4( c * al * life * uA * smoothstep( 0.02, 0.55, vF ), 1.0 );
+  vec3 c = mix( uDeep, uHot, heat * heat ) + uHot * pow( heat, 5.0 ) * ( uEl == 0 ? vec3( 0.5, 1.2, 6.0 ) : vec3( 0.0 ) );
+  gl_FragColor = fuse( c * al * life * uA * smoothstep( 0.02, 0.55, vF ) );
 }`;
 function columnMat(el, r, h) {
   const E = EL[el];
   return new T.ShaderMaterial({ uniforms: { uK: { value: 0 }, uT: TIME, uA: { value: el === 'fire' ? 0.42 : 0.8 }, uSeed: { value: Math.random() * 40 }, uTall: { value: h }, uRep: { value: Math.max(1.2, r * 0.9) }, uEl: { value: E.id }, uDeep: col(E.deep), uHot: col(E.hot) },
-    vertexShader: COL_VERT, fragmentShader: COL_FRAG, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+    vertexShader: COL_VERT, fragmentShader: COL_FRAG, side: T.DoubleSide, ...GLOW });
 }
-function column(el, x, z, r, h) {
+function column(el, x, z, r, h, bright) {
   const g = new T.Group(), mt = columnMat(el, r, h), a = new T.Mesh(COLUMN, mt), b = new T.Mesh(COLUMN, mt);   // 內外兩層，看起來才有厚度
+  if (bright) mt.uniforms.uA.value = bright;
   b.scale.set(0.55, 1.15, 0.55); b.rotation.y = 2; g.add(a, b); g.position.set(x, 0, z); g.renderOrder = 4;
   return { obj: g, update: (k) => { mt.uniforms.uK.value = k; const up = 1 - Math.pow(1 - Math.min(1, k * 4), 3); g.scale.set(r, Math.max(0.01, h * up), r); } };
 }
 
-/** 從地面竄出的岩刺：pts＝[[x, z, 大小]…]。geo、mat 用場景岩柱的。 */
-function spikes(geo, mat, pts, h0) {
-  const m = new T.InstancedMesh(geo, mat, pts.length), o = new T.Object3D(); m.castShadow = true; m.frustumCulled = false;
-  const R = pts.map(() => [Math.random() * 0.12, (Math.random() - 0.5) * 0.7, Math.random() * PI * 2, (Math.random() - 0.5) * 0.7]);
+/** 從地面竄出的岩刺：pts＝[{ x, z, s 大小, d 幾成時間後才出現, out 往哪個方向傾斜, tilt 傾斜角度 }]。geo、mat 用場景岩柱的；up：竄出要幾成時間，hold：幾成時間後開始沉下。 */
+function spikes(geo, mat, pts, h0, up, hold) {
+  const m = new T.InstancedMesh(geo, mat, pts.length), o = new T.Object3D(); m.castShadow = true; m.frustumCulled = false; up = up || 0.12; hold = hold || 0.55;
+  const R = pts.map((p) => {
+    const e = new T.Euler((Math.random() - 0.5) * (p.tilt ? 0.2 : 0.7), Math.random() * PI * 2, (Math.random() - 0.5) * (p.tilt ? 0.2 : 0.7)), q = new T.Quaternion().setFromEuler(e);
+    return p.tilt ? new T.Quaternion().setFromAxisAngle(new T.Vector3(Math.cos(p.out), 0, -Math.sin(p.out)), p.tilt).multiply(q) : q;
+  });
+  const late = pts.map((p) => (p.d === undefined ? Math.random() * 0.12 : p.d));
   return { obj: m, update: (k) => {
-    pts.forEach(([x, z, s], i) => {
-      const [d, rx, ry, rz] = R[i], u = Math.max(0, Math.min(1, (k - d) / 0.12)), out = Math.max(0, (k - 0.55) / 0.45);
-      const y = (1 - Math.pow(1 - u, 3)) * (1 - out * out);
-      o.position.set(x, -h0 * s * (1 - y) - 0.05, z); o.rotation.set(rx, ry, rz); o.scale.set(s, s, s); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+    pts.forEach((p, i) => {
+      const u = Math.max(0, Math.min(1, (k - late[i]) / up)), out = Math.max(0, (k - hold) / (1 - hold)), y = (1 - Math.pow(1 - u, 3)) * (1 - out * out);
+      o.position.set(p.x, 0, p.z); o.quaternion.copy(R[i]); o.scale.set(p.s, p.s, p.s); o.translateY(-h0 * p.s * (1 - y) - 0.05); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
     });
     m.instanceMatrix.needsUpdate = true;
   } };
 }
+/** 被震飛的岩塊：從半徑 r0～r1 往上飛、邊飛邊轉，落下前縮小消失。geo、mat 用場景岩柱的（高 h0）。 */
+function debris(geo, mat, h0, n, x, z, r0, r1, h) {
+  const m = new T.InstancedMesh(geo, mat, n), o = new T.Object3D(); m.castShadow = true; m.frustumCulled = false;
+  const P = Array.from({ length: n }, (_, i) => { const a = (i + Math.random() * 0.8) / n * PI * 2, r = r0 + Math.random() * (r1 - r0); return { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r, vx: Math.cos(a) * 2.5, vz: Math.sin(a) * 2.5, s: 0.07 + Math.random() * 0.12, h: h * (0.55 + Math.random() * 0.6), rx: Math.random() * 6, ry: Math.random() * 6, w: 2 + Math.random() * 4 }; });
+  return { obj: m, update: (k) => {
+    P.forEach((q, i) => { const s = q.s * Math.min(1, k * 8) * Math.min(1, (1 - k) * 4); o.position.set(q.x + q.vx * k, 4 * q.h * k * (1 - k * 0.75), q.z + q.vz * k); o.rotation.set(q.rx + q.w * k, q.ry, q.w * k * 0.7); o.scale.set(Math.max(0.001, s * 1.5), Math.max(0.001, s * 0.75), Math.max(0.001, s * 1.5)); o.translateY(-h0 * s * 0.375); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+    m.instanceMatrix.needsUpdate = true;
+  } };
+}
 
-/** 直線的風刃／光束：貼著地面往前掃的光流。 */
-function lance(f, el) {
-  const E = EL[el], len = f.len, w = f.w, g = new T.Group();
+/** 直線的風刃／光束：貼著地面往前掃的光流。lift：離地高度，thin：寬度倍率。 */
+function lance(f, el, lift, thin) {
+  const E = EL[el], len = f.len, w = f.w * (thin || 1), g = new T.Group();
   const mt = new T.ShaderMaterial({ uniforms: { uK: { value: 0 }, uT: TIME, uLen: { value: len }, uDeep: col(E.deep), uHot: col(E.hot) },
     vertexShader: 'varying vec2 vQ; void main() { vQ = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
     fragmentShader: NOISE + `varying vec2 vQ; uniform float uK, uT, uLen; uniform vec3 uDeep, uHot;
@@ -126,10 +146,10 @@ function lance(f, el) {
       float x = vQ.x, y = vQ.y * 2.0 - 1.0, n = vf( vec3( x * uLen * 0.28 - uT * 9.0, y * 3.2, uT * 0.7 ) );
       float head = smoothstep( 0.0, 0.12, uK * 3.0 - x ), body = pow( max( 0.0, 1.0 - abs( y ) ), 1.3 );
       float al = head * body * pow( 1.0 - uK, 1.5 ) * smoothstep( 0.25, 0.8, n + body * 0.35 );
-      gl_FragColor = vec4( mix( uDeep, uHot, clamp( n * body * 1.9, 0.0, 1.0 ) ) * al, 1.0 );
-    }`, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+      gl_FragColor = fuse( mix( uDeep, uHot, clamp( n * body * 1.9, 0.0, 1.0 ) ) * al );
+    }`, side: T.DoubleSide, ...GLOW });
   for (const [ry, y, s] of [[0, 0.5, 1], [0.9, 1.0, 0.55], [-0.9, 1.0, 0.55]]) { const geo = new T.PlaneGeometry(len, w * s); geo.translate(len / 2, 0, 0); const m = new T.Mesh(geo, mt); m.rotation.x = -PI / 2 + ry; m.position.y = y; g.add(m); }
-  g.position.set(f.x, 0, f.z); g.rotation.y = f.rot - PI / 2; g.renderOrder = 4;
+  g.position.set(f.x, lift || 0, f.z); g.rotation.y = f.rot - PI / 2; g.renderOrder = 4;
   return { obj: g, update: (k) => { mt.uniforms.uK.value = k; } };
 }
 
@@ -154,5 +174,80 @@ function funnel(x, z, r, h) {
   return { group, set a(v) { for (const m of mats) m.uniforms.uA.value = v; } };
 }
 
-root.UWU_VFX = { TIME, EL, NOISE, SHAPE, SHAPE_VERT, shapeUniforms, shapeGeo, scorch, column, spikes, lance, funnel };
+/** 從嘴巴（或身前）噴出的扇形：貼地一層，再加幾層從嘴巴高度斜到地面的火幕。f：判定範圍；y、fwd：嘴巴的高度與離中心的距離；dur：全長（秒）。0.15 秒噴到底、最後 0.3 秒散掉。 */
+function breath(f, el, y, fwd, dur) {
+  const E = EL[el], g = new T.Group(), mats = [], wind = E.id === 1;
+  const mk = (len, half, a, near) => {
+    const mt = new T.ShaderMaterial({ uniforms: { uK: { value: 0 }, uT: TIME, uLen: { value: len }, uHalf: { value: half }, uA: { value: a }, uDur: { value: dur }, uNear: { value: near }, uWind: { value: wind ? 1 : 0 }, uSeed: { value: Math.random() * 30 }, uDeep: col(E.deep), uHot: col(E.hot) },
+      vertexShader: SHAPE_VERT,
+      fragmentShader: NOISE + `varying vec2 vP; uniform float uK, uT, uLen, uHalf, uA, uDur, uNear, uWind, uSeed; uniform vec3 uDeep, uHot;
+      void main() {
+        float l = length( vP ), a = atan( vP.y, vP.x ), s = l / uLen, sec = uK * uDur;
+        float side = ( uHalf - abs( a ) ) * max( l, 1.0 ); if ( side < 0.0 || s > 1.0 ) discard;
+        float n = uWind > 0.5 ? vf( vec3( l * 1.1 - uT * 9.0 - abs( a ) * 1.5, a * 5.0 + l * 0.12, uSeed + uT * 0.6 ) ) : 0.62 * vf( vec3( l * 0.42 - uT * 6.0, a * 4.5, uSeed + uT * 1.3 ) ) + 0.38 * vf( vec3( l * 1.1 - uT * 11.0, a * 13.0, uSeed + 7.0 ) );
+        float front = 1.0 - smoothstep( 0.0, 0.14, s - sec / 0.15 * 1.14 + 0.14 ), gone = smoothstep( uDur - 0.3, uDur, sec );
+        float al = smoothstep( uWind > 0.5 ? 0.34 : 0.38, 0.7, n + 0.17 * ( 1.0 - s ) - gone * 0.8 ) * smoothstep( 0.0, 1.1, side + n * 0.8 - 0.4 ) * ( 1.0 - smoothstep( 0.86, 1.0, s + n * 0.1 ) ) * smoothstep( uNear, uNear + 0.05, s );
+        float heat = clamp( n * 2.6 - 0.92 - s * 0.45, 0.0, 1.0 );
+        vec3 c = mix( uDeep, uHot, heat ) + uHot * pow( heat, 4.0 ) * ( uWind > 0.5 ? vec3( 0.0 ) : vec3( 0.5, 1.2, 6.0 ) ) + uHot * vec3( 1.0, 1.4, 6.0 ) * ( uWind > 0.5 ? 0.0 : 0.16 ) * pow( max( 0.0, 1.0 - s * 2.6 ), 2.0 );
+        gl_FragColor = fuse( c * al * front * ( 1.0 - gone ) * uA );
+      }`, side: T.DoubleSide, ...GLOW });
+    mats.push(mt); return mt;
+  };
+  const sheet = (len, half, a, x, h, pitch, near) => { const o = new T.Mesh(new T.PlaneGeometry(len * 2, len * 2), mk(len, half, a, near)), t = new T.Group(); o.rotation.x = -PI / 2; t.add(o); t.position.set(x, h, 0); t.rotation.z = -pitch; g.add(t); };
+  sheet(f.len, f.half, wind ? 0.8 : 0.6, 0, 0.3, 0, fwd / f.len * 0.6);
+  const L = f.len - fwd, spread = Math.min(1.4, f.half * 1.12);
+  for (const [end, a] of wind ? [[0.2, 0.5], [y * 0.55, 0.45]] : [[0.0, 0.5], [y * 0.4, 0.42], [y * 0.85, 0.3]]) sheet(Math.hypot(L, y - end), spread, a, fwd, y, Math.atan2(y - end, L), 0);
+  g.position.set(f.x, 0, f.z); g.rotation.y = f.rot - PI / 2; g.renderOrder = 4;
+  return { obj: g, update: (k) => { for (const mt of mats) mt.uniforms.uK.value = k; } };
+}
+/** 俯衝時罩在頭前面的火焰彈頭：半個拉長的球殼，開口朝後。 */
+const SHELL = (() => { const g = new T.SphereGeometry(1, 40, 20, 0, PI * 2, 0, PI * 0.56); g.rotateX(PI / 2); g.scale(2.5, 2.4, 5.2); g.userData.shared = true; return g; })();
+function comet(el) {
+  const E = EL[el], g = new T.Group();
+  const mt = new T.ShaderMaterial({ uniforms: { uT: TIME, uDeep: col(E.deep), uHot: col(E.hot) },
+    vertexShader: 'varying vec3 vL; varying float vF; void main() { vL = position; vec4 mv = modelViewMatrix * vec4( position, 1.0 ); vF = abs( dot( normalize( normalMatrix * normal ), normalize( -mv.xyz ) ) ); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: NOISE + `varying vec3 vL; varying float vF; uniform float uT; uniform vec3 uDeep, uHot;
+    void main() {
+      float s = clamp( vL.z / 5.2, -0.2, 1.0 ); vec2 d = vL.xy / max( 0.001, length( vL.xy ) );
+      float n = 0.6 * vf( vec3( d * 2.6, vL.z * 0.45 + uT * 7.0 ) ) + 0.4 * vf( vec3( d * 7.0, vL.z * 0.7 + uT * 11.0 ) ), rim = pow( 1.0 - vF, 1.3 );
+      float al = smoothstep( 0.42, 0.66, n + s * 0.3 - 0.02 ) * ( 0.2 + 0.8 * rim ) * smoothstep( -0.2, 0.12, s );
+      gl_FragColor = fuse( mix( uDeep, uHot * vec3( 1.0, 1.15, 2.5 ), clamp( s * 0.5 + n * 1.6 - 0.75, 0.0, 1.0 ) ) * al );
+    }`, side: T.DoubleSide, ...GLOW });
+  const a = new T.Mesh(SHELL, mt), b = new T.Mesh(SHELL, mt); b.scale.set(1.18, 1.18, 0.86); b.rotation.z = 1.3; g.add(a, b); g.renderOrder = 4; return g;
+}
+/** 發光的能量球（半徑 1，用 scale 控制）。 */
+const BALL = new T.SphereGeometry(1, 20, 14); BALL.userData.shared = true;
+function ball(el) {
+  const E = EL[el], mt = new T.ShaderMaterial({ uniforms: { uT: TIME, uDeep: col(E.deep), uHot: col(E.hot) },
+    vertexShader: 'varying vec3 vL; varying float vF; void main() { vL = position; vec4 mv = modelViewMatrix * vec4( position, 1.0 ); vF = abs( dot( normalize( normalMatrix * normal ), normalize( -mv.xyz ) ) ); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: NOISE + 'varying vec3 vL; varying float vF; uniform float uT; uniform vec3 uDeep, uHot; void main() { float n = vf( vL * 2.4 + vec3( 0.0, uT * 2.0, uT ) ); gl_FragColor = fuse( mix( uDeep, uHot, clamp( pow( vF, 2.5 ) * 1.3 + n * 0.5 - 0.2, 0.0, 1.0 ) ) * pow( vF, 1.3 ) * ( 0.8 + 0.6 * n ) ); }',
+    ...GLOW });
+  const m = new T.Mesh(BALL, mt); m.renderOrder = 4; return m;
+}
+/** 從中心往外滾的火牆／氣浪（全體攻擊用）：半徑 r0 → r1，高 h。 */
+function wave(el, x, z, r0, r1, h) {
+  const g = new T.Group(), a = columnMat(el, 3.6, h), b = columnMat(el, 3.6, h * 0.7); a.uniforms.uA.value *= 0.8; b.uniforms.uA.value *= 0.7;
+  const A = new T.Mesh(COLUMN, a), B = new T.Mesh(COLUMN, b); B.scale.set(0.84, 0.8, 0.84); B.rotation.y = 1.7; g.add(A, B); g.position.set(x, 0, z); g.renderOrder = 4;
+  return { obj: g, update: (k) => { const r = r0 + (r1 - r0) * (1 - Math.pow(1 - k, 1.7)); g.scale.set(r, h * (0.55 + 0.45 * Math.min(1, k * 6)), r); a.uniforms.uK.value = b.uniforms.uK.value = k * 0.85; } };
+}
+/** 往目標飛過去的吼聲：直立的圓環，越飛越大。from、to：世界座標。 */
+function roar(from, to, delay, color) {
+  const m = new T.Mesh(new T.RingGeometry(0.86, 1, 48), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, toneMapped: false })); m.position.copy(from); m.lookAt(to); m.renderOrder = 4;
+  return { obj: m, update: (k) => { const u = Math.max(0, (k - delay) / (1 - delay)); m.position.lerpVectors(from, to, u); m.scale.setScalar(0.7 + u * 1.9); m.material.opacity = u <= 0 ? 0 : 0.85 * (1 - u * u); } };
+}
+/** 縮圈後的外圍：暗色岩塊之間流著亮黃綠熔岩。uOn：0＝預告（紅色半透明）、1＝生效。 */
+function moat(r0, r1, warn) {
+  const mt = new T.ShaderMaterial({ uniforms: { uT: TIME, uOn: { value: 0 }, uR: { value: r0 }, uWarn: { value: new T.Color(warn) } },
+    vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+    fragmentShader: NOISE + `varying vec2 vP; uniform float uT, uOn, uR; uniform vec3 uWarn;
+    void main() {
+      float l = length( vP ), n = vf( vec3( vP * 0.42, uT * 0.05 ) ), m = vf( vec3( vP * 0.9 + 9.0, uT * 0.09 ) );
+      float v = pow( 1.0 - abs( 2.0 * n - 1.0 ), 11.0 ) + 0.4 * pow( 1.0 - abs( 2.0 * m - 1.0 ), 18.0 ), rim = exp( -( l - uR ) * 1.6 );
+      vec3 lava = vec3( 0.05, 0.047, 0.022 ) * ( 0.35 + 1.3 * m ) + vec3( 0.62, 0.74, 0.07 ) * v * ( 0.75 + 0.25 * sin( uT * 0.8 + n * 9.0 ) ) + vec3( 0.2, 0.24, 0.02 ) * rim;
+      gl_FragColor = vec4( mix( uWarn, lava, uOn ), mix( 0.45, 0.96, uOn ) );
+    }`, transparent: true, depthWrite: false, toneMapped: false });
+  const m = new T.Mesh(new T.RingGeometry(r0, r1, 128, 1), mt); m.rotation.x = -PI / 2; return m;
+}
+
+root.UWU_VFX = { TIME, EL, NOISE, SHAPE, SHAPE_VERT, shapeUniforms, shapeGeo, scorch, column, spikes, debris, lance, breath, comet, ball, wave, roar, moat, funnel };
 })(window);

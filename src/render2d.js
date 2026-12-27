@@ -8,16 +8,15 @@ const PI = Math.PI;
 
 // 預警色與 3D 共用（icons.js），2D 用的是 [r,g,b]
 const TINTS = Object.fromEntries(Object.entries(IC.TINT).map(([k, v]) => [k, [v >> 16, (v >> 8) & 255, v & 255]]));
-const FIRE_RE = /Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|Crush|碎擊|地火|炎柱/;
-const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風|龍[捲卷]風/;
-const TORNADO_RE = /Whirlwind|大龍[捲卷]風/;
-const TETHER = { plume: '#e6d8ff', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#fff0a8' };
+const RE = root.UWU_ACTS.RE;
+const TETHER = { plume: '#ffa24a', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#fff0a8' };
 const THEME = {   // bg0／bg1：場外；floor：地面貼圖（跟 3D 同一張）；fire：場外火牆
   p1: { bg0: '#2b6c86', bg1: '#0d2a3c', floor: 'grass' },
   p2: { bg0: '#4a2412', bg1: '#0a0604', floor: 'dirt', fire: true },
   p3: { bg0: '#4a140a', bg1: '#0c0403', floor: 'amber' },
   p4: { bg0: '#2a2430', bg1: '#080a12', floor: 'hex', fire: true },
 };
+const MOAT = 'rgba(66,84,12,0.94)';   // 縮圈後的外圍：亮黃綠熔岩
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 /** 回傳 { fill, edge, early, flash } 或 null（尚未顯示 / 已消失）。 */
@@ -89,7 +88,7 @@ class Renderer2D {
   }
   burst(f, me) {
     const L = f.label || '';
-    const fire = FIRE_RE.test(L), wind = !fire && WIND_RE.test(L);
+    const fire = RE.fire.test(L), wind = !fire && RE.wind.test(L);
     const col = fire ? [255, 140, 50] : wind ? [210, 248, 255] : (TINTS[f.tint] || TINTS.danger);
     const area = f.kind === 'circle' ? PI * f.r * f.r : f.kind === 'ring' ? PI * (f.r * f.r - f.inner * f.inner) : f.kind === 'cone' ? f.half * f.len * f.len : f.len * f.w;
     const n = Math.min(120, 10 + area * 0.25);
@@ -123,7 +122,7 @@ class Renderer2D {
     const ctx = this.ctx, W = this.W, H = this.H, t = sim.t, me = sim.pc, mini = o.mini;
     // 場地放在介面留出來的空間正中央（小地圖用滿整張畫布）
     const pad = mini ? { l: 0, r: 0, t: 0, b: 0 } : o.pad;
-    const scale = Math.min(W - pad.l - pad.r, H - pad.t - pad.b) / (2 * (C.ARENA_R + (mini ? 2.2 : 1.2)));
+    const scale = Math.max(60, Math.min(W - pad.l - pad.r, H - pad.t - pad.b)) / (2 * (C.ARENA_R + (mini ? 2.2 : 1.2)));   // 60：視窗縮到很小時仍畫得出來
     const cx = pad.l + (W - pad.l - pad.r) / 2, cz = pad.t + (H - pad.t - pad.b) / 2;
 
     // 判定 → 粒子／震動
@@ -143,13 +142,13 @@ class Renderer2D {
     this.view = { cx, cz, scale };   // 給「點地圖放標點」換算座標用
     if (!mini) this.drawWaymarks(ctx, o.wm.list, X, Z, scale, mini);   // 小地圖的標點畫在最上層（不會被人物、Boss 擋住）
 
-    // 場地縮小的危險區（預告：半透明紅；生效：深色＋紫色邊界。不閃爍）
+    // 場地縮小的危險區（預告：半透明紅；生效：黃綠熔岩＋紫色邊界。不閃爍）
     const sk = sim.shrink;
     if (sk && t >= sk.warn) {
       const on = t >= sk.from, band = (r0, r1, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(0), Z(0), r1 * scale, 0, PI * 2); ctx.arc(X(0), Z(0), r0 * scale, 0, PI * 2, true); ctx.fill(); };
-      // 上一次縮小的範圍已經生效（深色），這次預告的範圍（半透明紅）
-      if (sk.prev && !on) { band(sk.prev, C.ARENA_R + 0.3, 'rgba(24,6,4,0.9)'); band(sk.r, sk.prev, 'rgba(255,36,56,0.42)'); }
-      else band(sk.r, C.ARENA_R + 0.3, on ? 'rgba(24,6,4,0.9)' : 'rgba(255,36,56,0.42)');
+      // 上一次縮小的範圍已經生效，這次預告的範圍（半透明紅）
+      if (sk.prev && !on) { band(sk.prev, C.ARENA_R + 0.3, MOAT); band(sk.r, sk.prev, 'rgba(255,36,56,0.42)'); }
+      else band(sk.r, C.ARENA_R + 0.3, on ? MOAT : 'rgba(255,36,56,0.42)');
       ctx.strokeStyle = on ? '#d9c4ff' : 'rgba(255,208,212,0.95)'; ctx.lineWidth = 2.5;
       if (!on) ctx.setLineDash([8, 6]);
       ctx.beginPath(); ctx.arc(X(0), Z(0), sk.r * scale, 0, PI * 2); ctx.stroke(); ctx.setLineDash([]);
@@ -194,7 +193,7 @@ class Renderer2D {
 
     for (const f of sim.fx) {
       this.drawFx(ctx, f, t, o.assist, scale, X, Z, tsec);
-      if (TORNADO_RE.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) {
+      if (RE.tornado.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) {
         const key = Math.round(f.x) + ',' + Math.round(f.z);
         const tn = this.tornados.get(key) || { x: f.x, z: f.z, born: t };
         tn.last = t; this.tornados.set(key, tn);

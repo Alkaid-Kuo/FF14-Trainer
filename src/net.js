@@ -190,7 +190,7 @@ class Mirror {
     this.tethers = (this.tetherData || []).filter((th) => th[1] === null || this.t <= th[1] + 0.5).map((th) => ({ kind: th[0], t1: th[1] === null ? undefined : th[1], ends: () => th[2].map(([a, b2]) => [res(a), res(b2)]) }));
     const t = this.t;
     this.fx = this.fx.filter((f) => { const keep = t <= f.t1 + 0.45; if (!keep) this.fxMap.delete(f.id); return keep; });
-    this.casts = this.casts.filter((c) => t <= c.t1 + 1);
+    this.casts = this.casts.filter((c) => t <= c.t1 + 1.5);
     this.marks = this.marks.filter((m) => t <= m.t1 + 1);
     this.floats = this.floats.filter((f) => t - f.t < 1.2);
     this.screenFx = this.screenFx.filter((f) => t - f.t < 2);

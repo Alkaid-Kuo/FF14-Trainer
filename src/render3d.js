@@ -4,7 +4,7 @@
 'use strict';
 const T = root.THREE;
 const MD = root.UWU_MODELS, IC = root.UWU_ICONS;
-const PP = root.UWU_POST, ST = root.UWU_STAGE, A = root.UWU_ASSETS, VF = root.UWU_VFX;
+const PP = root.UWU_POST, ST = root.UWU_STAGE, A = root.UWU_ASSETS, VF = root.UWU_VFX, AC = root.UWU_ACTS;
 const U = root.UWU;
 const { C, ROLES, zh, WM_COLOR, ipos, irot } = U;
 const fxState = root.fxState;
@@ -12,14 +12,13 @@ const PI = Math.PI;
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
 
 const TINT = IC.TINT;
-const TETHER = { plume: 0xe6d8ff, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff3b2a, chain: 0xfff0a8 };
+const TETHER = { plume: 0xffa24a, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff3b2a, chain: 0xfff0a8 };
 const MARK_TYPES = ['song', 'friction', 'crush', 'gaol', 'erupt', 'pillar'];
-const FIRE_RE = /Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|Crush|碎擊|地火|炎柱/;
-const WIND_RE = /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風|龍[捲卷]風/;
-const EARTH_RE = /Landslide|Buster|Geocrush|Land|Bomb Boulder|Burst|岩石|地裂|大地|石牢|花崗/;
-const TORNADO_RE = /Whirlwind|大龍[捲卷]風/;
+const LEAD = [[/Incinerate|Slipstream|Downburst|寒風之歌（覺醒）|擴散射線/, 0.12]];   // 噴吐類的特效提早這麼多秒開始，判定那一刻剛好噴到底
+const leadOf = (f) => { const e = LEAD.find((x) => x[0].test(f.label || '')); return e ? e[1] : 0; };
+const ss = (x, a, b) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const BARRIER = 0xb48cff;   // 場地邊界（碰到會死）：四個階段都是紫色電網
-const WHITE = new T.Color(0xffffff);
+const WHITE = new T.Color(0xffffff), FEATHER_BLUE = new T.Color(0x9cc8ff);
 
 const THEMES = {
   p1: { fog: 0x2b6c86, fogNear: 45, fogFar: 170, hemi: [0xc8ecf6, 0x2a4a44, 0.55], sun: [0xe8f4ff, 3.4], env: { top: '#3f8fc0', mid: '#a6dcec', low: '#27483c', k: 0.8, lamps: [] }, grade: [1.0, '#eef8ff', '#ffffff'], floor: 'grass', rim: 0x8ff4ff, pines: true, land: { deep: 7, hill: 15 }, below: 'clouds', belowY: -5.5, belowCol: 0x3f7f98, motes: [0x9fe8ff, 0.8, [0.7, 0.12, 0.3], 0.035],
@@ -102,7 +101,7 @@ function cloudCanvas(kind) {
 
 // ------------------------------------------------------------------ 粒子（CPU 更新的 Points）
 /** 這個攻擊的屬性：決定判定瞬間用哪一種特效。 */
-const elementOf = (f) => { const L = f.label || ''; return FIRE_RE.test(L) ? 'fire' : WIND_RE.test(L) ? 'wind' : EARTH_RE.test(L) || f.tint === 'earth' ? 'earth' : 'magic'; };
+const elementOf = AC.element, RE = AC.RE;
 class Particles {
   constructor(scene, max, size, tex, additive) {
     this.max = max; this.cursor = 0;
@@ -169,10 +168,26 @@ const QUALITY = {
 };
 const HP_BAR_Y = { plume: 2.6, nail: 4.1, bit: 3.2, lahabrea: 4.0 };
 const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
+const BOSSES = new Set(['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'ultima', 'lahabrea']), FLYERS = new Set(['garuda', 'sister']);   // 出現與消失有過場的；其中會往上飛走、從天上降下的
+const CINE_ACT = { garuda: 'blast', ifrit: 'howl', titan: 'slide', ultima: 'ultima' };
 const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.8 };   // 會擋住自己時淡出的半徑
 const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.6, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
 /** 準備畫面展示用：動作、鏡頭方向、距離、看的高度。 */
 const CINE = { garuda: { anim: 'Garuda', yaw: 0.35, dist: 15, y: 4.6 }, ifrit: { anim: 'Ifrit', yaw: 0.5, dist: 15.5, y: 4.0 }, titan: { anim: 'Titan', yaw: 0.35, dist: 17, y: 4.6 }, ultima: { anim: 'Ultima', yaw: 0.45, dist: 20, y: 5.6 } };
+/** 全體攻擊的特效：伊弗利特火雲、迦樓羅氣浪、泰坦震飛岩片、究極神兵能量波。this＝Renderer3D。 */
+const RAID = {
+  hellfire(x, z) { this.play(VF.wave('fire', x, z, 2, 27, 8), 1.0); this.play(VF.wave('fire', x, z, 1, 17, 6), 1.1); this.play(VF.column('fire', x, z, 4.5, 11), 0.9); this.flashUp(0.35); },
+  blast(x, z) { this.play(VF.wave('gale', x, z, 1.5, 27, 8), 1.0); this.play(VF.wave('wind', x, z, 1, 20, 11), 1.1); this.play(VF.column('gale', x, z, 4, 13), 0.9); this.flashUp(0.25); },
+  song(x, z) { this.play(VF.wave('gale', x, z, 1.5, 25, 4.5), 0.85); this.play(VF.wave('wind', x, z, 1, 16, 6), 0.8); },
+  fury(x, z) {
+    this.play(VF.debris(this.spires.geometry, this.rockMat, 10, 22, x, z, 5, 16, 8), 1.15); this.shockRing(x, z, 2, 24, 0xffe2a0, 0.25, 0.8);
+    for (let i = 0; i < 6; i++) { const a = (i + Math.random() * 0.7) / 6 * PI * 2, r = 5 + Math.random() * 9; this.play(VF.column('gold', x + Math.cos(a) * r, z + Math.sin(a) * r, 0.7, 13), 0.65); }
+    this.flashUp(0.9);
+  },
+  upheaval(x, z) { this.play(VF.debris(this.spires.geometry, this.rockMat, 10, 16, x, z, 3, 9, 6), 1.0); this.play(VF.wave('earth', x, z, 2, 24, 3.2), 0.8); this.shockRing(x, z, 2, 26, 0xe8c48a, 0.25, 0.8); this.flashUp(0.45); },
+  ultima(x, z) { this.play(VF.wave('beam', x, z, 1, 28, 12), 1.2); this.play(VF.wave('gold', x, z, 1, 20, 8), 1.1); this.play(VF.column('beam', x, z, 5, 18), 1.1); this.flashUp(0.9); },
+  cast(x, z, power) { if (power > 0.5) { this.play(VF.wave('beam', x, z, 1.5, 26, 5), 0.95); this.play(VF.column('beam', x, z, 3.4, 11), 0.8); this.flashUp(0.35); } },
+};
 const SH = (g) => { g.userData.shared = true; return g; };
 
 class Renderer3D {
@@ -201,7 +216,8 @@ class Renderer3D {
     this.texZone = canvasTex(IC.zoneDisc());
     
     this.texStack = canvasTex(IC.stackRing()); this.texChev = canvasTex(IC.chevrons(), true);
-    this.texBlob = canvasTex(IC.softDot());
+    this.texBlob = canvasTex(IC.softDot()); this.texFeather = canvasTex(IC.feather());
+    this.iceMat = new T.MeshStandardMaterial({ color: 0xe4edf6, metalness: 0.35, roughness: 0.22, emissive: 0x4a86d8, emissiveIntensity: 0.9 }); this.iceMat.userData.shared = true;
     this.blobGeo = SH(new T.CircleGeometry(1, 20));
     this.sparks = new Particles(this.scene, 2600, 0.42, IC.softDot(), true);
     this.glows = new Particles(this.scene, 900, 1.3, IC.softDot(), true);
@@ -356,7 +372,7 @@ class Renderer3D {
   applyTheme(id) {
     const th = THEMES[id];
     this.scene.environment = this.envFor(id);
-    const pu = this.post.out.uniforms; pu.uExposure.value = th.grade[0]; pu.uShadow.value.set(th.grade[1]); pu.uLight.value.set(th.grade[2]);
+    const pu = this.post.out.uniforms; pu.uExposure.value = this.exposure = th.grade[0]; pu.uShadow.value.set(th.grade[1]); pu.uLight.value.set(th.grade[2]);
     this.themeId = id;
     this.sky.material.map = ST.paintSky(this.renderer, th.dome); this.sky.material.needsUpdate = true;
     this.scene.fog = new T.Fog(th.fog, th.fogNear, th.fogFar);
@@ -435,7 +451,8 @@ class Renderer3D {
       case 'feather': m = MD.plume(0xc8f59a, 0x3a9a2a); m.float.scale.setScalar(1.9); break;
       default: m = MD.shard(); break;
     }
-    const info = { m, label: null, badgeKey: '', badge: null, blob: this.blob(BLOB_R[a.look]), pose: { t: 0, raise: 0, strike: 0, walk: 0, phase: 0, stomp: 0 }, wasCast: false, fade: 1, px: 0, pz: 0, yaw: 0, shown: false };
+    const info = { m, label: null, badgeKey: '', badge: null, blob: this.blob(BLOB_R[a.look]), acts: {}, pose: { t: 0, raise: 0, strike: 0, walk: 0, phase: 0, stomp: 0, thud: 0, stompSide: 1, land: 0, beat: 0, beatPhase: 0, laser: 0, acts: null }, wasCast: false, fade: 1, px: 0, pz: 0, yaw: 0, shown: false, was: null, flip: -9, out: { x: 0, z: 0 }, landT: -99, stomps: 0, cued: {} };
+    info.pose.acts = info.acts;
     info.blob.position.y = 0.02; m.group.add(info.blob);
     const labelY = { garuda: 8.6, sister: 6.6, ifrit: 8.0, ifrit_clone: 6.9, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 11.0, lahabrea: 4.6, bit: 2.6 }[a.look];
     const bg = { garuda: 'rgba(8,40,28,0.85)', ifrit: 'rgba(60,12,8,0.85)', ifrit_clone: 'rgba(60,12,8,0.8)', nail: 'rgba(60,20,8,0.85)', titan: 'rgba(56,38,16,0.85)', ultima: 'rgba(36,24,70,0.85)', lahabrea: 'rgba(50,8,8,0.85)' }[a.look];
@@ -450,14 +467,14 @@ class Renderer3D {
     return info;
   }
 
-  /** Boss 動作參數：讀條時慢慢舉起，讀完瞬間往下揮；移動時擺腿。 */
+  /** Boss 動作參數。raise／strike：沒有專屬動作的招式共用的舉手與揮下；各招自己的動作在 acts。移動時擺腿。 */
   poseOf(info, a, casting, dt, dts, tsec) {
     const p = info.pose;
     p.t = tsec + (a.look === 'sister' ? 1.3 : 0);
     p.raise += ((casting ? 1 : 0) - p.raise) * Math.min(1, dt * (casting ? 3.5 : 14));
     if (info.wasCast && !casting) p.strike = 1;
     info.wasCast = casting;
-    p.strike = Math.max(0, p.strike - dt * 2.4);
+    p.strike = Math.max(0, p.strike - dt * 2.4); p.beatPhase += dt * 3.2 * Math.max(p.raise, AC.get(info.acts, 'song').w, AC.get(info.acts, 'blast').w);
     if (dts > 0) {
       const d = Math.hypot(a.pos.x - info.px, a.pos.z - info.pz) / dts;
       const w = d > 60 ? 0 : Math.min(1, d / 6);   // 超過 60 的是瞬移，不擺腿
@@ -499,17 +516,15 @@ class Renderer3D {
     this.scene.add(group);
     return group;
   }
-  /** 場地縮小：外圈危險區（預告＝半透明紅色，生效＝掉下去的深色＋新的紫色電網；不閃爍）。 */
+  /** 場地縮小：外圈危險區（預告＝半透明紅色，生效＝亮黃綠色熔岩＋新的紫色電網；不閃爍）。 */
   updateShrink(sk, t) {
     if (!sk || t < sk.warn) { if (this.shrinkObj) this.shrinkObj.visible = false; return; }
     if (!this.shrinkObj || this.shrinkObj.userData.sk !== sk) {
       if (this.shrinkObj) { this.scene.remove(this.shrinkObj); disposeTree(this.shrinkObj); }
       const g = new T.Group();
-      const band = new T.Mesh(new T.RingGeometry(sk.r, sk.prev || C.ARENA_R + 1.0, 128, 1), new T.MeshBasicMaterial({ color: TINT.danger, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false }));
-      band.rotation.x = -PI / 2; band.position.y = 0.036;
-      // 上一次縮小已生效的外圈（深色）
-      const old = new T.Mesh(new T.RingGeometry(sk.prev || C.ARENA_R, C.ARENA_R + 1.0, 128, 1), new T.MeshBasicMaterial({ color: 0x180604, transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false }));
-      old.rotation.x = -PI / 2; old.position.y = 0.035; old.visible = !!sk.prev;
+      const band = VF.moat(sk.r, sk.prev || C.ARENA_R + 1.0, TINT.danger); band.position.y = 0.036;
+      // 上一次縮小已生效的外圈
+      const old = VF.moat(sk.prev || C.ARENA_R, C.ARENA_R + 1.0, TINT.danger); old.position.y = 0.035; old.visible = !!sk.prev; old.material.uniforms.uOn.value = 1;
       const edge = new T.Mesh(new T.RingGeometry(sk.r - 0.15, sk.r + 0.15, 128), new T.MeshBasicMaterial({ color: 0xffd0d4, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide, toneMapped: false }));
       edge.rotation.x = -PI / 2; edge.position.y = 0.04;
       const wall = new T.Mesh(new T.CylinderGeometry(sk.r, sk.r, 1.15, 128, 1, true), new T.MeshBasicMaterial({ color: BARRIER, map: this.wallTex, transparent: true, opacity: 0.95, toneMapped: false, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
@@ -519,19 +534,51 @@ class Renderer3D {
     }
     const u = this.shrinkObj.userData, on = t >= sk.from;
     this.shrinkObj.visible = true;
-    u.band.material.color.set(on ? 0x180604 : TINT.danger); u.band.material.opacity = on ? 0.92 : 0.45;
+    u.band.material.uniforms.uOn.value = on ? Math.min(1, (t - sk.from) / 0.5) : 0;
     u.wall.visible = on; u.edge.material.color.set(on ? 0xc9a6ff : 0xffd0d4);
   }
-  /** 泰坦落地：塵土與衝擊波。 */
+  /** 泰坦落地：外圍翻起一圈往外傾斜的石板，加上塵土與衝擊波。 */
   landing(x, z) {
     this.shockRing(x, z, 2, 16, 0xe8c48a, 0.2, 0.9);
     this.shockRing(x, z, 1, 9, 0xffd8a0, 0.3, 0.6);
+    const p = []; for (let i = 0; i < 13; i++) { const an = (i + Math.random() * 0.5) / 13 * PI * 2, r = 5 + Math.random() * 1.1; p.push({ x: x + Math.cos(an) * r, z: z + Math.sin(an) * r, s: 0.2 + Math.random() * 0.12, d: Math.random() * 0.03, out: Math.atan2(Math.cos(an), Math.sin(an)), tilt: 0.62 }); }
+    this.play(VF.spikes(this.spires.geometry, this.rockMat, p, 10, 0.09, 0.62), 1.75);
+    this.play(VF.scorch({ kind: 'ring', x, z, inner: 3.8, r: 7 }, 'earth'), 1.9);
     for (let i = 0; i < 70; i++) {
-      const an = Math.random() * PI * 2, r = 2 + Math.random() * 3, v = 4 + Math.random() * 8;
-      this.glows.spawn(x + Math.cos(an) * r, 0.4 + Math.random(), z + Math.sin(an) * r, Math.cos(an) * v, 1 + Math.random() * 3, Math.sin(an) * v, 0.8 + Math.random() * 0.5, new T.Color(0xc8a878), 2, 0.4);
-      if (i % 2) this.sparks.spawn(x + Math.cos(an) * r, 0.3, z + Math.sin(an) * r, Math.cos(an) * v * 0.6, 4 + Math.random() * 5, Math.sin(an) * v * 0.6, 0.9, new T.Color(0x8a6a48), 12, 0.7);
+      const an = Math.random() * PI * 2, r = 2 + Math.random() * 3, v = 5 + Math.random() * 9;
+      this.glows.spawn(x + Math.cos(an) * r, 0.4 + Math.random(), z + Math.sin(an) * r, Math.cos(an) * v, 1 + Math.random() * 3, Math.sin(an) * v, 0.8 + Math.random() * 0.5, new T.Color(0x9a7048), 2, 0.4);
+      if (i % 2) this.sparks.spawn(x + Math.cos(an) * r, 0.3, z + Math.sin(an) * r, Math.cos(an) * v * 0.6, 4 + Math.random() * 5, Math.sin(an) * v * 0.6, 0.9, new T.Color(0xc86a2a), 12, 0.7);
     }
     this.shake = Math.max(this.shake, 0.3);
+  }
+  /** 全體攻擊：依照剛放完招的 Boss 決定樣子。 */
+  raidFx(sim, power) {
+    let best = null;
+    for (const [a, info] of this.actorObjs) for (const k in RAID) { const r = info.acts[k]; if (r && r.a >= 0 && Math.abs(r.rel) < 0.75 && (!best || Math.abs(r.rel) < Math.abs(best.rel))) best = { rel: r.rel, k, x: a.pos.x, z: a.pos.z }; }
+    if (best) RAID[best.k].call(this, best.x, best.z, power);
+  }
+  /** 畫面瞬間變亮再退掉（k：0～1）。 */
+  flashUp(k) { this.flash = Math.max(this.flash || 0, k); }
+  /** 某個動作進行到距離判定 when 秒時回傳 true（每次出招只有一次）。 */
+  cue(info, style, when) {
+    const r = AC.get(info.acts, style), key = style + when;
+    if (r.a < 0 || r.t1 === undefined || r.rel < when || r.rel > when + 0.3 || info.cued[key] === r.t1) return false;
+    info.cued[key] = r.t1; return true;
+  }
+  /** 灼熱咆哮：從嘴巴往正前方被點名的人送出三圈吼聲，對方身上燃起熱氣。 */
+  roarFx(m, yaw, a, sim) {
+    const from = new T.Vector3(); m.b.jaw.getWorldPosition(from); from.x += Math.sin(yaw) * 1.2; from.z += Math.cos(yaw) * 1.2;
+    const off = (c) => Math.abs(U.angDiff(Math.atan2(c.pos.x - a.pos.x, c.pos.z - a.pos.z), yaw)), who = sim.chars.filter((c) => c.alive && !U.isTank(c.slot)).sort((x, y) => off(x) - off(y))[0];
+    if (!who) return;
+    const to = new T.Vector3(who.pos.x, 1.3, who.pos.z);
+    for (let i = 0; i < 3; i++) this.play(VF.roar(from, to, i * 0.2, 0xff5a2a), 0.62);
+    this.play(VF.column('fire', who.pos.x, who.pos.z, 1.5, 4.2), 1.3);
+  }
+  /** 誘導射線：光球從手掌飛向被瞄準的坦克。 */
+  beamFx(m, sim) {
+    const f = sim.fx.find((x) => /誘導射線/.test(x.label || '') && sim.t < x.t1), from = new T.Vector3(); if (!f) return;
+    m.palm.L.getWorldPosition(from); const o = VF.ball('beam'), to = new T.Vector3(f.x, 1.2, f.z);
+    this.addEffect(o, 0.3, (k) => { o.position.lerpVectors(from, to, k * k); o.scale.setScalar(0.75 + 0.35 * k); });
   }
   makeGuideMarker(alpha) {
     const group = new T.Group();
@@ -550,9 +597,9 @@ class Renderer3D {
     const tint = /Searing/.test(f.label) ? TINT.fire : (TINT[f.tint] || TINT.danger);
     const g = new T.Group(), flat = new T.Group(); flat.rotation.x = -PI / 2; g.add(flat);
     const mat = new T.ShaderMaterial({
-      uniforms: Object.assign(VF.shapeUniforms(f), { uCol: { value: new T.Color(tint) }, uHot: { value: new T.Vector3(...VF.EL[elementOf(f)].hot) }, uP: { value: 0 }, uA: { value: 1 }, uFlash: { value: 0 }, uEarly: { value: 0 } }),
+      uniforms: Object.assign(VF.shapeUniforms(f), { uCol: { value: new T.Color(tint) }, uHot: { value: new T.Vector3(...VF.EL[elementOf(f)].hot) }, uP: { value: 0 }, uA: { value: 1 }, uFlash: { value: 0 }, uEarly: { value: 0 }, uT: VF.TIME, uGrain: { value: this.Q.bloom ? { fire: 1, earth: 1, wind: 2, magic: 0 }[elementOf(f)] : 0 }, uSeed: { value: (f.id % 17) * 3.7 } }),
       vertexShader: VF.SHAPE_VERT,
-      fragmentShader: VF.SHAPE + `uniform vec3 uCol, uHot; uniform float uP,uA,uFlash,uEarly;
+      fragmentShader: VF.SHAPE + VF.NOISE + `uniform vec3 uCol, uHot; uniform float uP,uA,uFlash,uEarly,uT,uSeed; uniform int uGrain;
       void main(){
         float d, s; shape(d, s);
         float aa = fwidth(d); if (d < -aa) discard;
@@ -563,6 +610,8 @@ class Renderer3D {
         float done = s < 1.5 ? 1.0 - smoothstep(uP - 0.004, uP + 0.004, s) : uP;
         vec3 c = uCol; float al = mix(0.62, 0.80, glow) + 0.10*done;
         c = mix(c, vec3(1.0), 0.10*done);
+        if (uGrain == 1) { float n = vf(vec3(vP*0.62, uSeed + uT*0.12)), v = pow(1.0 - abs(2.0*n - 1.0), 12.0); c = mix(c*(0.72 + 0.4*n), mix(uCol, vec3(1.0, 0.62, 0.42), 0.75), v*(0.3 + 0.35*done)); }      // 火、地：地面裂開的亮紋
+        else if (uGrain == 2) { float l = length(vP), w = atan(vP.y, vP.x) + log(l + 1.0)*2.2 - uT*1.1, n = vn(vec3(cos(w)*3.2, sin(w)*3.2, l*0.5 + uSeed)); c = mix(c*(0.72 + 0.4*n), mix(uCol, vec3(1.0), 0.7), 0.32*smoothstep(0.62, 0.9, n)); }      // 風：旋轉的氣流
         c = mix(c, uCol*0.12, casing*0.85); al = mix(al, 0.80, casing);
         c = mix(c, mix(uCol, vec3(1.0), 0.62), edge); al = mix(al, 1.0, edge);
         if (uEarly > 0.5) al *= 0.45;
@@ -603,10 +652,19 @@ class Renderer3D {
   addEffect(obj, dur, update) { this.scene.add(obj); this.effects.push({ obj, t: 0, dur, update }); }
   /** vfx.js 的特效：{ obj, update }。 */
   play(e, dur) { e.update(0); this.addEffect(e.obj, dur, e.update); }
-  /** 從地面竄出的岩刺：在範圍內隨機取 n 個點。 */
-  rocks(f, n, size) {
-    const p = []; for (let i = 0; i < n; i++) { const [x, z] = this.samplePoint(f); p.push([x, z, size * (0.6 + Math.random() * 0.8)]); }
-    this.play(VF.spikes(this.spires.geometry, this.rockMat, p, 10), 1.1);
+  /** 從地面竄出的岩刺：在範圍內隨機取 n 個點。run：從 (f.x, f.z) 往外依序裂開。 */
+  rocks(f, n, size, run) {
+    const p = [], reach = f.len || f.r;
+    for (let i = 0; i < n; i++) { const [x, z] = this.samplePoint(f), d = Math.hypot(x - f.x, z - f.z); p.push(run ? { x, z, s: size * (0.6 + Math.random() * 0.8), d: d / reach * 0.26, out: Math.atan2(x - f.x, z - f.z), tilt: 0.25 + Math.random() * 0.35 } : { x, z, s: size * (0.6 + Math.random() * 0.8) }); }
+    this.play(VF.spikes(this.spires.geometry, this.rockMat, p, 10), run ? 1.35 : 1.1);
+  }
+  /** 飛翎雨：羽毛斜插在地上，0.8 秒後消失。 */
+  featherStuck(f) {
+    const g = new T.Group(), mt = new T.MeshBasicMaterial({ map: this.texFeather, color: 0x8fc4ff, transparent: true, depthWrite: false, side: T.DoubleSide, toneMapped: false }), geo = new T.PlaneGeometry(1.5, 3.2); geo.translate(0, 1.3, 0);
+    for (const ry of [0, PI / 2]) { const m = new T.Mesh(geo, mt); m.rotation.y = ry; g.add(m); }
+    const spin = Math.random() * PI * 2; g.rotation.set(0.42, spin, 0, 'YXZ'); g.renderOrder = 3;
+    this.addEffect(g, 1.0, (k) => { const u = Math.min(1, k / 0.07); g.position.set(f.x - Math.sin(spin) * (1 - u) * 3.2, (1 - u) * 7 - 0.25, f.z - Math.cos(spin) * (1 - u) * 3.2); mt.opacity = 1 - ss(k, 0.72, 1); });
+    this.shockRing(f.x, f.z, f.r * 0.3, f.r * 1.2, 0xc8ffe0, 0.16, 0.45);
   }
   shockRing(x, z, r0, r1, color, y, dur) {
     const thin = r1 > 6;   // 大圈用細環，才不會整片發白蓋住地面
@@ -626,9 +684,9 @@ class Renderer3D {
     const L = f.label || '';
     const area = f.kind === 'circle' ? PI * f.r * f.r : f.kind === 'ring' ? PI * (f.r * f.r - f.inner * f.inner) : f.kind === 'cone' ? f.half * f.len * f.len : f.len * f.w;
     const n = Math.min(220, 18 + area * 0.5);
-    const el = elementOf(f), fire = el === 'fire', wind = el === 'wind', rain = /Rain|羽毛雨/.test(L);
-    const col = new T.Color(fire ? 0xff7a2a : wind ? 0xbff6ff : rain ? 0xbfe4ff : (TINT[f.tint] || TINT.danger));
-    const col2 = new T.Color(fire ? 0xffd27a : 0xffffff);
+    const beam = RE.beam.test(L), el = beam ? 'beam' : elementOf(f), fire = el === 'fire', wind = el === 'wind', rain = RE.rain.test(L);
+    const col = new T.Color(fire ? 0xff7a2a : wind ? 0xbff6ff : rain ? 0xbfe4ff : el === 'earth' ? 0xc8702c : beam ? 0x7fe6ff : (TINT[f.tint] || TINT.danger));
+    const col2 = new T.Color(fire ? 0xffd27a : el === 'earth' ? 0x8a6a4c : 0xffffff);
     for (let i = 0; i < n; i++) {
       const [x, z] = this.samplePoint(f);
       const c = Math.random() < 0.3 ? col2 : col;
@@ -646,20 +704,24 @@ class Renderer3D {
     this.play(VF.scorch(f, el), fire || el === 'earth' ? 1.5 : 0.9);
     if (f.kind === 'circle') {
       const big = Math.min(1, f.r / 6);
-      if (el === 'earth') this.rocks(f, Math.round(5 + f.r * 1.6), 0.16 + 0.12 * big);
-      else if (!rain) this.play(VF.column(el, f.x, f.z, f.r * (fire ? 0.82 : 0.9), fire ? 4 + f.r * 0.9 : wind ? 2.6 + f.r * 0.45 : 5), fire ? 1.0 : 0.8);
-      this.shockRing(f.x, f.z, f.r * 0.3, f.r * 1.15, fire ? 0xffa060 : wind ? 0xd8fbff : col.getHex());
+      if (/落地衝擊/.test(L)) {      // 爆破岩石落地：周圍冒出銀白色的尖晶
+        const p = []; for (let i = 0; i < 7; i++) { const an = (i + Math.random() * 0.5) / 7 * PI * 2; p.push({ x: f.x + Math.cos(an) * 1.5, z: f.z + Math.sin(an) * 1.5, s: 0.13 + Math.random() * 0.09, d: 0, out: Math.atan2(Math.cos(an), Math.sin(an)), tilt: 0.55 + Math.random() * 0.25 }); }
+        this.play(VF.spikes(this.spires.geometry, this.iceMat, p, 10, 0.08, 0.6), 1.3);
+      } else if (el === 'earth') this.rocks(f, Math.round(5 + f.r * 1.5), 0.12 + 0.1 * big);
+      else if (rain) this.featherStuck(f);
+      else if (/地火|Eruption/.test(L)) this.play(VF.column('fire', f.x, f.z, f.r * 0.8, f.r * 1.2, 0.55), 1.0);
+      else this.play(VF.column(el, f.x, f.z, f.r * (fire ? 0.82 : 0.9), fire ? 4 + f.r * 0.9 : wind ? 2.6 + f.r * 0.45 : 5), fire ? 1.0 : 0.8);
+      if (!rain) this.shockRing(f.x, f.z, f.r * 0.3, f.r * 1.15, fire ? 0xffa060 : wind ? 0xd8fbff : col.getHex());
     } else if (f.kind === 'rect') {
-      if (wind || f.tint === 'line') this.play(VF.lance(f, 'wind'), 0.7);
-      else if (fire) {
-        const fx = Math.sin(f.rot), fz = Math.cos(f.rot);
-        for (let l = 2; l < f.len; l += 5) this.play(VF.column('fire', f.x + fx * l, f.z + fz * l, Math.min(3.4, f.w * 0.34), 5.5), 0.9);
-      } else if (el === 'earth') this.rocks(f, Math.round(f.len * 0.9), 0.2);
-      else this.play(VF.lance(f, 'magic'), 0.7);
-    } else if (f.kind === 'ring') this.shockRing(f.x, f.z, f.inner, f.r, 0xd8fbff, 0.2, 0.7);
+      if (RE.cross.test(L)) this.play(VF.lance(f, 'fire', 0, 0.8), 1.2);      // 十字火焰：貼地的燒痕，火苗不高
+      else if (fire) { this.play(VF.lance(f, 'fire', 1.2, 0.62), 1.0); this.play(VF.lance(f, 'fire', 0, 1), 1.3); }      // 俯衝經過的路徑
+      else if (wind || f.tint === 'line') this.play(VF.lance(f, 'gale'), 0.7);
+      else if (el === 'earth') { this.rocks(f, Math.round(f.len * 0.9), 0.19, true); this.play(VF.lance(f, 'earth', 0, 0.8), 1.0); }
+      else { this.play(VF.lance(f, 'beam', 2.6, 0.8), 0.75); this.play(VF.lance(f, 'beam', 0.2, 1), 0.7); }
+    } else if (f.kind === 'ring') { this.shockRing(f.x, f.z, f.inner, f.r, 0xd8fbff, 0.2, 0.7); if (wind) this.play(VF.wave('gale', f.x, f.z, f.inner, f.r, 3), 0.75); }
     else if (f.kind === 'cone') {
-      if (el === 'earth') this.rocks(f, 14, 0.24);
-      else for (let i = 0; i < 5; i++) { const [x, z] = this.samplePoint(f); this.play(VF.column(el, x, z, 1.9, 4.5), 0.9); }
+      if (el === 'earth') this.rocks(f, 16, 0.24, true);
+      else this.play(fire ? VF.breath(f, 'fire', 4.6, 3.6, 0.95) : wind ? VF.breath(f, 'gale', 4.2, 1.0, 0.8) : VF.breath(f, 'beam', 6.4, 2.8, 0.8), fire ? 0.95 : 0.8);
     }
     // 震動：只有大範圍、而且判定點就在你附近時才震（避免畫面常常在晃）
     const cx = f.kind === 'circle' || f.kind === 'ring' ? f.x : f.x + Math.sin(f.rot) * f.len / 2;
@@ -679,7 +741,8 @@ class Renderer3D {
     this.screenSeen = new WeakSet(sim.screenFx);
     for (const ob of this.charObjs) { ob.kbRef = null; ob.deadT = -1; ob.fallY = 0; ob.spin = 0; ob.walkSm = 0; ob.gcd = 1e9; }
     if (this.shrinkObj) this.shrinkObj.visible = false;
-    this.shake = 0;
+    this.shake = 0; this.flash = 0;
+    for (const info of this.actorObjs.values()) { info.acts = info.pose.acts = {}; info.cued = {}; info.landT = -99; }
   }
 
   tornado(f, t) {
@@ -820,8 +883,10 @@ class Renderer3D {
     g.visible = true; this.wmGroup.visible = false; this.wall.visible = false;
     if (this.belowMat.map) this.belowMat.map.offset.set(tsec * 0.004, tsec * 0.002);
     this.lava.userData.u.uT.value = tsec; this.motes.userData.u.uT.value = tsec; this.motes.userData.u.uPx.value = this.renderer.domElement.height;
-    // 每 9 秒蓄力 1.6 秒再出招一次
-    const S = CINE[o.look], cyc = (tsec - ci.t0) % 9, pose = this.poseOf(ci.info, { look: o.look, pos: { x: 0, z: 0 } }, cyc > 6 && cyc < 7.6, dt, dt, tsec);
+    // 每 10 秒做一次出招動作
+    const S = CINE[o.look], from = ci.t0 + 5.5 + Math.floor(Math.max(0, tsec - ci.t0 - 5.5) / 10) * 10;
+    AC.update(ci.info.acts, [{ style: CINE_ACT[o.look], t0: from, t1: from + 2.4 }], tsec, dt);
+    const pose = this.poseOf(ci.info, { look: o.look, pos: { x: 0, z: 0 } }, false, dt, dt, tsec);
     MD['animate' + S.anim](ci.info.m, pose);
     if (o.look === 'ifrit') {
       const fc = new T.Color(ci.info.m.flameCol), v = new T.Vector3();
@@ -952,11 +1017,22 @@ class Renderer3D {
       seen.add(a);
       let info = this.actorObjs.get(a);
       if (!info) { info = this.makeActor(a); info.px = a.pos.x; info.pz = a.pos.z; this.actorObjs.set(a, info); }
-      const m = info.m, g = m.group;
-      g.visible = a.visible;
-      const ap = IP(a);
+      const m = info.m, g = m.group, boss = BOSSES.has(a.look);
+      if (boss) AC.update(info.acts, AC.of(sim, a), t, dt);
+      // 出現與消失：迦樓羅往上飛走、從天上降下；俯衝到對面的伊弗利特直接不見；其他淡入淡出
+      const dashed = AC.get(info.acts, 'dash');
+      if (info.was !== a.visible) {
+        const cut = !boss || dts <= 0 || (!a.visible && dashed.a >= 0 && Math.abs(dashed.rel) < 0.6);
+        info.flip = cut || (info.was === null && !a.visible) ? -9 : tsec;
+        if (!a.visible && cut && boss && dts > 0) { this.play(VF.column('fire', info.out.x, info.out.z, 3, 8), 0.8); this.shockRing(info.out.x, info.out.z, 1, 5, 0xffa060); }
+        info.was = a.visible;
+      }
+      const fk = Math.min(1, (tsec - info.flip) / 0.4), gone = a.visible ? 1 - fk : fk;   // gone：0＝完全出現、1＝完全消失
+      g.visible = a.visible || gone < 1;
+      const ap = a.visible ? IP(a) : info.out;
+      if (a.visible) { info.out.x = ap.x; info.out.z = ap.z; }
       // 跳到空中（泰坦）：往上飛出畫面，地上的影子跟著變化
-      const ly = a.lift ? a.lift * a.lift * 40 : 0;
+      const ly = (a.lift ? a.lift * a.lift * 40 : 0) + (FLYERS.has(a.look) ? gone * gone * 17 : 0);
       g.position.set(ap.x, ly, ap.z);
       // 轉身要花時間（最快每秒 9 弧度）；瞬移或重新出現時直接朝向新方向
       const yaw = irot(a, o.alpha), turn = U.angDiff(yaw, info.yaw);
@@ -966,47 +1042,49 @@ class Renderer3D {
       info.blob.position.y = 0.02 - ly;
       if (a.look === 'titan') {
         const k = 1 + (a.lift || 0) * 0.8; info.blob.scale.set(BLOB_R.titan * k, BLOB_R.titan * k, 1); info.blob.material.opacity = 0.5 * (1 - (a.lift || 0) * 0.6);
-        if (info.prevLift > 0.02 && !a.lift) this.landing(ap.x, ap.z);
+        if (info.prevLift > 0.02 && !a.lift && dts > 0) { this.landing(ap.x, ap.z); info.landT = t; }
         info.prevLift = a.lift || 0;
       }
-      if (!a.visible) continue;
-      const who = a.look === 'garuda' ? '迦樓羅' : a.look === 'ifrit' ? '伊弗利特' : a.name;
-      const cast = sim.activeCasts().find((c) => c.who === who && t <= c.t1);
-      const castP = cast ? Math.max(0.01, (t - cast.t0) / Math.max(0.1, cast.t1 - cast.t0)) : 0;
+      if (!g.visible) continue;
       if (info.label) info.label.scale.copy(info.label.userData.base).multiplyScalar(Math.min(1, this.camera.position.distanceTo(g.position) / 19));   // 離鏡頭近時名牌不要放大
       if (info.bar) {
         const hp = Math.max(0, Math.min(1, a.hp)), on = hp > 0.001 && hp < 0.999, [bg, fill] = info.bar;
         bg.visible = on; fill.visible = on;
         if (on) { fill.scale.set(1.6 * hp, 0.11, 1); fill.center.x = 0.5 / hp; }   // 中心點往右移，血條靠左縮短
       }
-      const pose = this.poseOf(info, a, castP > 0, dt, dts, tsec);
+      const plain = AC.get(info.acts, 'cast'), pose = this.poseOf(info, a, plain.a >= 0 && plain.rel < 0, dt, dts, tsec);
+      pose.beat = FLYERS.has(a.look) && gone > 0 && gone < 1 ? Math.sin(gone * PI) : 0;
       // 不能選取的 Boss、擋在鏡頭與自己之間的 Boss：網點淡出
       const ghost = a.look === 'ifrit_clone' ? 0.72 : a.targetable === false && MAIN_BOSS.has(a.look) ? 0.45 : 1;
       if (m.fades) {
         const block = !!OCCLUDE_R[a.look] && this.occludes(ap, OCCLUDE_R[a.look], sim), want = ghost * (block ? 0.4 : 1);
-        if (info.label) info.label.visible = !block;
+        if (info.label) info.label.visible = !block && gone < 0.5;
         info.fade += (want - info.fade) * Math.min(1, dt * 8);
-        MD.setFade(m, info.fade > 0.985 ? 1 : info.fade);
+        const fade = info.fade * (1 - gone); MD.setFade(m, fade > 0.985 ? 1 : fade);
       }
       if (m.kind === 'garuda') MD.animateGaruda(m, pose);
       else if (m.kind === 'ifrit') {
         MD.animateIfrit(m, pose);
-        if (a.look === 'ifrit') fireOn = a;
+        if (a.look === 'ifrit' && a.visible) fireOn = a;
+        if (this.cue(info, 'howl', -0.42)) this.roarFx(m, info.yaw, a, sim);
         if (dts > 0 || Math.random() < 0.3) {
           const fc = new T.Color(m.flameCol);
           for (const e of m.emit) {
-            if (Math.random() > 0.55) continue;
+            if (Math.random() > 0.55 + 0.45 * m.fire) continue;
             const v = new T.Vector3(); e.getWorldPosition(v);
-            this.sparks.spawn(v.x + (Math.random() - 0.5) * 0.5, v.y, v.z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6, 2.2 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6, 0.45 + Math.random() * 0.3, fc, -1, 0.8);
+            for (let q = 0; q < 1 + 2 * m.fire; q++) this.sparks.spawn(v.x + (Math.random() - 0.5) * 0.5, v.y, v.z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6, 2.2 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6, 0.45 + Math.random() * 0.3, fc, -1, 0.8);
           }
         }
       } else if (m.kind === 'titan') {
-        // 怒震：每秒跺一次地
-        const tum = sim.activeCasts().find((c) => c.who === '泰坦' && /Tumult/.test(c.name));
-        const stomp = tum ? (((t - tum.t0 - 0.3) % 1) + 1) % 1 : 0;
-        pose.stomp = stomp; if (tum) pose.raise = 0;
+        // 怒震：每 1.1 秒跺一次地，左右腳輪流
+        const tum = AC.get(info.acts, 'stomp'), beat = (t - tum.t0 - 0.3) / 1.1, count = Math.round((tum.D - 0.3) / 1.1), on = tum.a >= 0 && beat < count - 0.6, u = ((beat % 1) + 1) % 1, idx = Math.floor(beat);
+        pose.stomp = on ? (beat < 0 ? ss(tum.a, 0, 0.18) * (1 - ss(tum.a, 0.22, 0.3)) : ss(u, 0.3, 0.75) * (1 - ss(u, 0.88, 1))) : 0; pose.stompSide = idx % 2 ? 1 : -1; pose.thud = tum.a >= 0.3 && beat < count ? 1 - ss(u, 0, 0.3) : 0;
+        pose.land = t - info.landT < 1 ? ss(t - info.landT, 0, 0.07) * (1 - ss(t - info.landT, 0.5, 0.95)) : 0;
         MD.animateTitan(m, pose);
-        if (tum && stomp < 0.08 && dts > 0) for (let i = 0; i < 6; i++) { const an = Math.random() * PI * 2; this.glows.spawn(ap.x + Math.cos(an) * 3, 0.4, ap.z + Math.sin(an) * 3, Math.cos(an) * 5, 1.2, Math.sin(an) * 5, 0.7, new T.Color(0xc8a070), 0, 0.5); }
+        if (tum.a >= 0.3 && beat < count && idx !== info.stomps) {
+          info.stomps = idx;
+          if (dts > 0) { const side = idx % 2 ? -1 : 1, fx = ap.x + Math.cos(info.yaw) * 1.6 * side, fz = ap.z - Math.sin(info.yaw) * 1.6 * side; this.shockRing(fx, fz, 1, 7, 0xe8c48a, 0.2, 0.5); for (let i = 0; i < 12; i++) { const an = Math.random() * PI * 2; this.glows.spawn(fx + Math.cos(an) * 1.4, 0.4, fz + Math.sin(an) * 1.4, Math.cos(an) * 5, 1.2, Math.sin(an) * 5, 0.7, new T.Color(0x9a7048), 0, 0.5); } }
+        }
       } else if (m.kind === 'bomb') {
         const k = a.hp;
         m.mat.emissiveIntensity = 1.4 + k * (2.2 + Math.sin(tsec * (5 + 10 * k)) * 1.4);
@@ -1030,7 +1108,11 @@ class Renderer3D {
           info.badgeKey = bk;
         }
       } else if (m.kind === 'shard') { m.float.rotation.y = tsec * 2; m.float.position.y = Math.sin(tsec * 3) * 0.2; }
-      else if (m.kind === 'ultima') MD.animateUltima(m, pose);
+      else if (m.kind === 'ultima') {
+        const L = AC.get(info.acts, 'laser'), d = L.rot === undefined ? 0 : U.angDiff(L.rot, info.yaw); pose.laser = Math.abs(d) < 0.3 ? 0 : Math.sign(d);
+        MD.animateUltima(m, pose);
+        if (this.cue(info, 'beam', -0.3)) this.beamFx(m, sim);
+      }
       else if (m.kind === 'lahabrea') MD.animateLahabrea(m, pose);
       else if (m.kind === 'orb') {
         m.float.position.y = 1.4 + Math.sin(tsec * 2.2 + a.pos.x) * 0.15; m.float.rotation.y = tsec * 1.2;
@@ -1074,12 +1156,12 @@ class Renderer3D {
     // 預警圈與判定特效
     const live = new Set();
     for (const f of sim.fx) {
-      if (TORNADO_RE.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) this.tornado(f, t);
+      if (RE.tornado.test(f.label) && t >= f.t0 - 0.3 && t <= f.t1 + 0.4) this.tornado(f, t);
       if (/Feather Rain/.test(f.label) && t >= f.t0 && t < f.t1 && dts > 0 && Math.random() < 0.5) {
         const [x, z] = this.samplePoint(f);
-        this.feathers.spawn(x, 9 + Math.random() * 3, z, (Math.random() - 0.5), -11, (Math.random() - 0.5), 0.9, WHITE, 0, 1);
+        this.feathers.spawn(x, 9 + Math.random() * 3, z, (Math.random() - 0.5), -11, (Math.random() - 0.5), 0.9, FEATHER_BLUE, 0, 1);
       }
-      if (t >= f.t1 && !this.bursted.has(f.id) && t - f.t1 < 0.35) { this.bursted.add(f.id); this.burst(f, me); }
+      if (t >= f.t1 - leadOf(f) && !this.bursted.has(f.id) && t - f.t1 < 0.35) { this.bursted.add(f.id); this.burst(f, me); }
       const st = fxState(f, t, o.assist);
       if (!st) continue;
       live.add(f.id);
@@ -1092,7 +1174,7 @@ class Renderer3D {
       if (live.has(id)) continue;
       if (!sim.fx.some((f) => f.id === id)) { this.scene.remove(obj); disposeTree(obj); this.fxMap.delete(id); } else obj.visible = false;
     }
-    for (const sf of sim.screenFx) if (!this.screenSeen.has(sf)) { this.screenSeen.add(sf); this.shake = Math.max(this.shake, 0.2 * sf.power); }
+    for (const sf of sim.screenFx) if (!this.screenSeen.has(sf)) { this.screenSeen.add(sf); this.shake = Math.max(this.shake, 0.2 * sf.power); if (sf.type === 'raidwide') this.raidFx(sim, sf.power); }
 
     // 龍捲
     for (const [key, tn] of this.tornados) {
@@ -1162,6 +1244,7 @@ class Renderer3D {
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     const sh = this.shake; this.shake = sh < 0.005 ? 0 : sh * Math.exp(-dt * 6);
     // 平滑的正弦晃動（不是每幀亂數，避免看起來像畫面在抖）
+    this.flash = Math.max(0, (this.flash || 0) - dt * 3); this.post.out.uniforms.uExposure.value = this.exposure * (1 + 0.55 * this.flash * this.flash);
     const jx = sh * Math.sin(tsec * 47), jy = sh * 0.6 * Math.sin(tsec * 61 + 1.3), jz = sh * Math.sin(tsec * 53 + 2.1);
     const fy = me.alive ? 1.3 : 0.6;
     this.camera.position.set(mp.x + Math.sin(cam.yaw) * cp * cam.dist + jx, fy + sp * cam.dist + jy, mp.z + Math.cos(cam.yaw) * cp * cam.dist + jz);

@@ -555,7 +555,7 @@ class Sim {
   fxStep() {
     for (const f of this.fx) if (f.follow && this.t <= f.t1) f.follow(f);
     this.fx = this.fx.filter((f) => this.t <= f.t1 + 0.45);
-    this.casts = this.casts.filter((c) => this.t <= c.t1 + 1);
+    this.casts = this.casts.filter((c) => this.t <= c.t1 + 1.5);
     this.marks = this.marks.filter((m) => this.t <= m.t1 + 1);
     this.floats = this.floats.filter((f) => this.t - f.t < 1.2);
     this.tethers = this.tethers.filter((th) => th.t1 === undefined || this.t <= th.t1 + 0.5);
