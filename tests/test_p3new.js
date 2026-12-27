@@ -5,16 +5,14 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const run = (s, t, input) => { while (s.status === 'running' && s.t < t) { if (input) s.input = input(s); s.step(1 / 60); } };
 const mk = (o) => new U.Sim(Object.assign({ phase: 'p3', seed: 7, playerSlot: 4, stopOnDeath: false, autoPlayer: true }, o));
 
-// 1) 大怒震：站錯邊 → 被擊退到爆破岩石爆炸裡
-{
+// 1) 大怒震（從泰坦中心放射擊退）：偏錯邊 → 被推到中線旁的岩石；偏對邊但偏太多 → 被推到外側
+for (const [side, off, re, name] of [[-1, 0.5, /爆破岩石/, '偏錯邊半步'], [1, 1.3, /爆破岩石/, '偏對邊但偏太多'], [1, 2.5, /爆破岩石|危險區域/, '站在泰坦側邊']]) {
   const s = mk({}); s.fastForward(41.5); s.setPlayerAuto(false);
   const T = s.s.titan, d = Math.hypot(T.pos.x, T.pos.z), ux = -T.pos.x / d, uz = -T.pos.z / d;
-  // 站在泰坦正面 3.5、往「錯的一側」偏 2.5（正確側的反方向）
-  const good = s.chars[4].pos, side = { x: -uz, z: ux };
-  const sgn = Math.sign((good.x - T.pos.x) * side.x + (good.z - T.pos.z) * side.z) || 1;
-  s.pc.pos.x = T.pos.x + ux * 3.5 - side.x * sgn * 2.5; s.pc.pos.z = T.pos.z + uz * 3.5 - side.z * sgn * 2.5;
+  const good = s.chars[4].pos, lx = -uz, lz = ux, sgn = Math.sign((good.x - T.pos.x) * lx + (good.z - T.pos.z) * lz);
+  s.pc.pos.x = T.pos.x + ux * 3.6 + lx * sgn * side * off; s.pc.pos.z = T.pos.z + uz * 3.6 + lz * sgn * side * off;
   run(s, 44.5, () => ({ x: 0, z: 0 }));
-  ok(!s.pc.alive && /爆破岩石/.test(s.pc.deathCause), '大怒震站錯邊 → ' + s.pc.deathCause);
+  ok(!s.pc.alive && re.test(s.pc.deathCause), `大怒震${name} → ${s.pc.deathCause}`);
 }
 // 1b) 站對邊 → 存活
 {
@@ -25,7 +23,7 @@ const mk = (o) => new U.Sim(Object.assign({ phase: 'p3', seed: 7, playerSlot: 4,
 // 2) 大地粉碎：跳躍後站在落點附近 → 秒殺
 {
   const s = mk({}); s.fastForward(31); s.setPlayerAuto(false);
-  const land = U.atBearing(s.roll.j1, 17.2);
+  const land = U.atBearing(s.roll.j1, 14);
   s.pc.pos.x = land.x * 0.6; s.pc.pos.z = land.z * 0.6;
   run(s, 34.5, () => ({ x: 0, z: 0 }));
   ok(!s.pc.alive && /大地粉碎/.test(s.pc.deathCause), '跳躍後站落點側 → ' + s.pc.deathCause);

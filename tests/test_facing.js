@@ -19,6 +19,7 @@ for (const phase of ['p1', 'p2', 'p3', 'p4']) for (let seed = 1; seed <= N; seed
     S.step(DT);
     const at = (what) => `${phase} 種子 ${seed} ${S.t.toFixed(2)} 秒 ${what}`;
     for (const a of S.actors) {
+      if (!a.visible) start.delete(a);   // 不在畫面上（泰坦跳到空中）：再出現時重新記方向
       if (a.dead || !a.visible || !LOOKS.has(a.look)) continue;
       const dx = a.pos.x - a.prev.x, dz = a.pos.z - a.prev.z, v = Math.hypot(dx, dz) / DT;
       if (v > 60 && v < 200 && /ifrit/.test(a.look)) check('衝刺朝正前方', off(Math.atan2(dx, dz), a.rot) < TOL, at(a.name));

@@ -19,11 +19,11 @@ const THEME = {   // bg0／bg1：場外；floor：地面貼圖（跟 3D 同一�
 const MOAT = 'rgba(66,84,12,0.94)';   // 縮圈後的外圍：亮黃綠熔岩
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
-/** 回傳 { fill, edge, early, flash } 或 null（尚未顯示 / 已消失）。 */
+/** 回傳 { fill, edge, early, flash } 或 null（尚未顯示 / 已消失）。bare：原版沒有地面預警的招式，實戰模式只畫判定瞬間。 */
 function fxState(f, t, assist) {
   if (f.hidden) return null;
   const start = assist && f.assistFrom !== undefined ? f.assistFrom : f.t0;
-  if (t < start) return null;
+  if (t < start || (f.bare && !assist && t <= f.t1)) return null;
   if (t <= f.t1) {
     const early = f.t0 > t;
     const p = Math.max(0, Math.min(1, (t - f.t0) / Math.max(0.05, f.t1 - f.t0)));

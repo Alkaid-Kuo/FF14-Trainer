@@ -1,0 +1,56 @@
+/* 實戰模式只顯示原版看得到的東西：沒有地面預警的招式不畫預警、沒有讀條列的招式不顯示讀條；教學模式全部照畫。
+   名單來自第三方模擬資料的招式表。用法：node tests/test_bare.js [種子數] */
+const U = require('../src/core.js');
+for (const f of ['frames', 'p1', 'p2', 'p3', 'p4']) require(`../src/${f}.js`);
+globalThis.window = globalThis; globalThis.UWU_ICONS = { TINT: {} };      // render2d.js 只借用判斷顯示與否的 fxState
+require('../src/acts.js'); require('../src/render2d.js');
+const fxState = globalThis.fxState;
+const N = parseInt(process.argv[2] || '4', 10);
+let bad = 0;
+const check = (name, ok, extra) => { if (!ok) bad++; console.log(ok ? 'OK  ' : 'FAIL', name, ok || extra === undefined ? '' : JSON.stringify(extra).slice(0, 400)); };
+// 原版有地面預警的（其餘都不該在實戰模式出現）
+const OMEN = {
+  p1: [/Whirlwind/, /Feather Rain/, /Gigastorm/, /Eye of the Storm/, /Wicked Wheel/],
+  p2: [/Eruption/, /Radiant Plume/],
+  p3: [/Weight of the Land/, /^Landslide（地裂）$/, /落地衝擊/, /爆破岩石爆炸/, /花崗石牢（爆炸）/],
+  p4: [/邪輪旋風（覺醒）第 1 段/, /^地裂（(覺醒|泰坦|究極神兵)）$/, /Feather Rain/, /Eruption/, /炎柱|Radiant Plume/, /爆破岩石/, /^台風眼/, /大地之重/, /大龍捲風/, /羽毛爆炸/, /寒風之歌（覺醒）/, /以太炸彈爆炸/],
+};
+// 原版看得到讀條的
+const CAST = {
+  p1: [/Slipstream/, /Friction/, /Wicked Wheel/, /Gigastorm/, /Shriek/, /Aerial Blast/],
+  p2: [/Crimson Cyclone/, /Hellfire/, /Inferno Howl/, /Eruption/],
+  p3: [/Geocrush/, /Earthen Fury/, /Weight/, /Upheaval/, /Landslide/, /Granite Impact/],
+  p4: [/自爆|死亡宣告|冥暗/, /究極/, /魔導核爆/, /誘導射線/, /召喚/, /邪輪旋風/, /深紅旋風/, /地裂/, /青磷放射/, /地火噴發/, /光輝炎柱/, /寒風之嘯/, /大地之重/, /灼熱咆哮/, /花崗岩衝擊/, /寒風之歌（覺醒）/, /光柱/, /魔科學激光/],
+};
+for (const pid of ['p1', 'p2', 'p3', 'p4']) {
+  const seen = new Map(), casts = new Map(), wrong = new Set(), late = new Set(); let front = 0, lines = 0;
+  for (let seed = 1; seed <= N; seed++) {
+    const s = new U.Sim({ phase: pid, seed, playerSlot: 4, autoPlayer: true, stopOnDeath: false });
+    while (s.status === 'running') {
+      s.step(1 / 60);
+      for (const c of s.casts) casts.set(c.name, c.bare);
+      for (const f of s.fx) {
+        seen.set(f.label, (seen.get(f.label) || false) || !f.bare);
+        const sim = fxState(f, s.t, false), guide = fxState(f, s.t, true);
+        if (f.bare && s.t <= f.t1 && sim) wrong.add(f.label);
+        if (f.bare && s.t > f.t0 && s.t <= f.t1 && !f.hidden && !guide) late.add(f.label);      // 教學模式照畫
+        if (f.bare && s.t > f.t1 && s.t < f.t1 + 0.3 && !f.hidden && !sim) late.add(f.label + '（判定瞬間）');
+      }
+    }
+  }
+  const drawn = [...seen].filter(([, on]) => on).map(([l]) => l), none = [...seen].filter(([, on]) => !on).map(([l]) => l);
+  check(`${pid} 實戰模式畫得出預警的都是原版有的（${drawn.length} 種）`, drawn.every((l) => OMEN[pid].some((r) => r.test(l))), drawn.filter((l) => !OMEN[pid].some((r) => r.test(l))));
+  check(`${pid} 原版有預警的沒有被拿掉`, none.every((l) => !OMEN[pid].some((r) => r.test(l))), none.filter((l) => OMEN[pid].some((r) => r.test(l))));
+  check(`${pid} 沒有預警的招式：實戰不畫、教學照畫、判定瞬間照畫（${none.length} 種）`, wrong.size + late.size === 0, [...wrong, ...late]);
+  const on = [...casts].filter(([, b]) => !b).map(([n]) => n), off = [...casts].filter(([, b]) => b).map(([n]) => n);
+  check(`${pid} 實戰模式的讀條都是原版看得到的（${on.length} 種，隱藏 ${off.length} 種）`, on.every((n) => CAST[pid].some((r) => r.test(n))), on.filter((n) => !CAST[pid].some((r) => r.test(n))));
+  check(`${pid} 看得到的讀條沒有被拿掉`, off.every((n) => !CAST[pid].some((r) => r.test(n))), off.filter((n) => CAST[pid].some((r) => r.test(n))));
+}
+// 地裂：正前方那條沒有預警，另外 4 條有
+{
+  const s = new U.Sim({ phase: 'p3', seed: 2, playerSlot: 4, autoPlayer: true, stopOnDeath: false });
+  s.fastForward(46.5); while (!s.fx.some((f) => f.label === 'Landslide（地裂）')) s.step(1 / 60);
+  const l = s.fx.filter((f) => f.label === 'Landslide（地裂）');
+  check('地裂：5 條線只有正前方那條沒有預警', l.length === 5 && l.filter((f) => f.bare).length === 1 && Math.abs(l.find((f) => f.bare).rot - s.s.titan.rot) < 1e-6);
+}
+console.log('bad', bad); process.exitCode = bad ? 1 : 0;

@@ -5,7 +5,7 @@
    打法（S.variant）：'regular' 正規；'suicide' 自殺流——OT/D1/D2/D3 在第二波大地之重自殺，石牢固定點 H1/H2/D4，
    H1→OT、H2→D1、D4 即刻→D2、D4 10 秒詠唱→D3，被救的人在「三連桶炸完～開始踩地板」之間接受復活。
    座標轉換：攻略圖 P3A 開場以隊伍在南（C）為準、第一次跳躍落在 D、岩石為情況 1；P3B 後半第二次跳躍落在 C。
-   實際依隨機旋轉／鏡像。判定範圍是由攻略站位反推的估計值。 */
+   實際依隨機旋轉／鏡像。判定範圍以第三方模擬資料為主，查不到的由攻略站位反推。 */
 (function (root) {
 'use strict';
 const U = root.UWU;
@@ -15,26 +15,26 @@ const PI = Math.PI;
 const FR = U.FRAMES;
 
 const K = {
-  END: 166, CHARGES: 4, EDGE: 17.2, GEO_KILL: 16, SHRINK1: 16.5, SHRINK2: 12.5,
+  END: 166, CHARGES: 4, EDGE: 14, GEO_KILL: 16, SHRINK1: 16.5, SHRINK2: 12.5,
   WOTL_R: 6, BUSTER_LEN: 14, BUSTER_HALF: PI / 3,
-  IMPACT_R: 3.5, BOMB_R: 4, KB: 26, KB_DUR: 0.8,
-  LS_W: 4.2, LS_LEN: 40, GAOL_TOL: 3, GAOL_BLAST_R: 6, SLUDGE_R: 6, SLUDGE_DWELL: 0.4,   // 污泥：攻略圖直徑 0.60 → 半徑 6，三攤相連
+  IMPACT_R: 4.3, BOMB_R: 6.3, KB: 24, KB_DUR: 0.8,   // 大怒震：從泰坦中心往外放射擊退
+  LS_W: 6, LS_LEN: 40, GAOL_TOL: 3, GAOL_BLAST_R: 6, SLUDGE_R: 6, SLUDGE_DWELL: 0.4,   // 污泥：攻略圖直徑 0.60 → 半徑 6，三攤相連
   LINK: 12.5, TITAN_REACH: 10, LOCK: 50.2,   // 石牢連鎖：相鄰石牢間距上限；靠王的污泥要在泰坦中心 10 以內（泰坦體型＋污泥）；被關住的時間
   CHAIN_START: 6.5,                          // 引爆炸彈的爆炸碰得到的石牢距離（攻略：爆破岩石依序引爆石牢直到泰坦腳下）
-  RUN_R: 11, MARGIN: 0.9, HORIZON: 3.6,
+  RUN_R: 11.4, MARGIN: 0.9, HORIZON: 3.6,
 };
 const DIR4 = { 0: 'A（北）', 90: 'B（東）', 180: 'C（南）', 270: 'D（西）' };
 const TURN = { '-90': '左前', 0: '正前', 90: '右前' };
 // 爆破岩石（情況 1，泰坦在 D）：大怒震時 5 顆、之後在缺口落下第 6 顆
-const BOMBS = [[12.4, -9.5], [5.9, -3.5], [6.0, 3.9], [14.1, 3.0], [12.4, 9.7]];
-const BOMB6 = [14.2, -3.8];
-// 花崗石牢三個位置（同上座標，攻略 P3A-F25 的石牢位置）：泰坦位、1 號位、爆破岩石位
-const GAOL_SPOTS = [[-8.8, -0.2], [0.3, -0.3], [8.6, -3.2]];
+const BOMBS = [[11, -11], [5, -5], [5, 5], [12, 5], [11, 11]];
+const BOMB6 = [12, -5];
+// 花崗石牢三個位置（同上座標，攻略 P3A-F25）：泰坦位、1 號位、爆破岩石位（在第 6 顆的落地範圍外、爆炸範圍內）
+const GAOL_SPOTS = [[-7.2, -0.2], [0.3, -0.3], [7.0, -3.0]];
 const GAOL_NAMES = ['泰坦位', '1 號位', '爆破岩石位'];
 // 站位順序：泰坦 → 龍 → 忍 → 詩 → 召 → 騎 → 白 → 學 → 爆破岩石
 const ORDER = [D1, D2, D3, D4, OT, H1, H2];
 // 覺醒後爆破岩石（第二次落在 C）：依序落在西南、西北、東北、東南
-const BOMBS2 = [[-3.4, 3.4], [-3.4, -3.4], [3.7, -3.4], [3.7, 3.9]];
+const BOMBS2 = [[-3, 3], [-3, -3], [3, -3], [3, 3]];
 // 自殺流
 const SUI = [OT, D1, D2, D3];
 const RAISES = [
@@ -63,6 +63,8 @@ const rot = (p, deg) => (p ? rotateXZ(p, deg) : p);
 const T0 = (S, p) => rot(p, S.s.O - 180);
 /** 第一次跳躍後（0:30～1:21）：泰坦落點 J1（攻略為 D），情況 2 鏡像。 */
 const T1 = (S, p) => (p ? rot([p[0], S.roll.mirror ? -p[1] : p[1]], S.roll.j1 - 270) : p);
+/** 攻略圖把泰坦畫在離中心 17.2，實際落點是 14：靠泰坦那半邊的站位照比例縮。 */
+const fit = (p) => (p && p[0] < 0 ? [p[0] * K.EDGE / 17.2, p[1]] : p);
 /** 第二次跳躍後（1:21～）：泰坦落點 J2（攻略為 C）。 */
 const T2 = (S, p) => rot(p, S.roll.j2 - 180);
 const xz = (p) => ({ x: p[0], z: p[1] });
@@ -103,7 +105,8 @@ const AI = U.AI.make({
   edge: (S) => Math.min(S.edgeR, S.s.nextEdgeR) - 1.0,
   extra: (S) => {
     const now = S.t, sl = S.s.sludge.filter((z) => z.t1 > now && z.t0 <= now + K.HORIZON);
-    return (p) => sl.some((z) => Math.hypot(p.x - z.x, p.z - z.z) <= z.r + K.MARGIN);
+    const b6 = now >= 44 && now < 48 ? xz(T1(S, BOMB6)) : null;   // 第 6 顆岩石一定落在缺口：先讓開
+    return (p) => sl.some((z) => Math.hypot(p.x - z.x, p.z - z.z) <= z.r + K.MARGIN) || (b6 !== null && Math.hypot(p.x - b6.x, p.z - b6.z) <= K.IMPACT_R + K.MARGIN);
   },
 });
 const sanitize = AI.sanitize;
@@ -117,12 +120,15 @@ function build(S) {
   const lift = (t0, t1, from, to) => s.anim.push({ t0, t1, from, to });
 
   // ---------------------------------------------------------------- 機制
-  const geocrush = (tJump, tLand, p) => S.hazard({
-    t0: tJump, omen: tLand - 1.0, assistFrom: tJump, tRes: tLand, kind: 'circle', label: 'Geocrush（大地粉碎）',
-    geom: { x: p.x, z: p.z, r: K.GEO_KILL },
-    killMsg: `大地粉碎：離泰坦落點太近（${K.GEO_KILL} 以內）被秒殺`,
-    onResolve: () => { S.screenFx.push({ t: S.t, type: 'raidwide', power: 1 }); S.sound('quake'); S.recordRaid('Geocrush（大地粉碎）', 25); for (const c of S.alive()) S.damage(c, 25, 'Geocrush', true); },
-  });
+  const geocrush = (tJump, tLand, p) => {
+    at(tLand - 3, () => S.cast('泰坦', 'Geocrush（大地粉碎）', tLand - 3, 3.0));
+    S.hazard({
+      t0: tJump, omen: tLand - 1.0, assistFrom: tJump, tRes: tLand, kind: 'circle', label: 'Geocrush（大地粉碎）', bare: true,
+      geom: { x: p.x, z: p.z, r: K.GEO_KILL },
+      killMsg: `大地粉碎：離泰坦落點太近（${K.GEO_KILL} 以內）被秒殺`,
+      onResolve: () => { S.screenFx.push({ t: S.t, type: 'raidwide', power: 1 }); S.sound('quake'); S.recordRaid('Geocrush（大地粉碎）', 25); for (const c of S.alive()) S.damage(c, 25, 'Geocrush', true); },
+    });
+  };
   const raid = (name, pct, power) => {
     S.screenFx.push({ t: S.t, type: 'raidwide', power });
     S.recordRaid(name, pct);
@@ -130,7 +136,7 @@ function build(S) {
   };
   // 順劈的對象在讀條開始時就鎖定（讀條中 MT 倒地也不會轉向人群）
   const buster = (t, name) => { let mt = null; S.aim(() => titan, t - 0.8, t + 0.2, () => mt.pos); return S.hazard({
-    t0: t - 0.8, omen: t - 0.8, tRes: t, kind: 'cone', label: name, tankSafe: true, tankDmg: 55, buster: true,
+    t0: t - 0.8, omen: t - 0.8, tRes: t, kind: 'cone', label: name, bare: true, tankSafe: true, tankDmg: 55, buster: true,
     geom: () => { mt = S.mainTank(); return { x: titan.pos.x, z: titan.pos.z, rot: dirTo(mt.pos), half: K.BUSTER_HALF, len: /Rock/.test(name) ? 10.55 : 15.55, npcIgnore: [mt.slot] }; },
     follow: (f) => { f.x = titan.pos.x; f.z = titan.pos.z; f.rot = dirTo(mt.pos); },
     killMsg: `被${name}（泰坦正面順劈）擊中：非坦克不能站在泰坦正面`,
@@ -161,8 +167,8 @@ function build(S) {
       S.log(`地裂目標：${tg.key}（從泰坦往 ${tg.key} 方向放 5 條直線，間隔 45°）`, -1, true);
       titan.turnTo(tg.pos);
       const r0 = titan.rot, o = { x: titan.pos.x, z: titan.pos.z };
-      l1 = W1.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: 'Landslide（地裂）', tint: 'earth' }));
-      if (tRes2) l2 = W2.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tRes2 - 0.02, assistFrom: tRes, t1: tRes2, label: 'Landslide（地裂・覺醒追加）', tint: 'earth' }));
+      l1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: 'Landslide（地裂）', tint: 'earth', bare: k === 0 }));   // 正前方那條原版沒有預警
+      if (tRes2) l2 = W2.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tRes2 - 0.02, assistFrom: tRes, t1: tRes2, label: 'Landslide（地裂・覺醒追加）', tint: 'earth', bare: true }));
     });
     const hit = (lines, wave) => {
       for (const c of S.alive()) if (lines.some((g) => inRect(c.pos, g, g.rot, g.w / 2, g.len))) S.kill(c, `被地裂${wave}（直線）擊中：被擊退到場外即死`);
@@ -170,7 +176,7 @@ function build(S) {
     at(tRes, () => { hit(l1, tRes2 ? '第一波' : ''); S.sound('rock'); });
     if (tRes2) at(tRes2, () => { hit(l2, '第二波（看不見，在第一波的線之間）'); S.sound('rock'); });
   };
-  /** 爆破岩石：落地衝擊（小）→ 讀條爆炸（半徑 4）。 */
+  /** 爆破岩石：落地衝擊（小）→ 讀條爆炸（大）。 */
   const bomb = (p, tImpact, tCast, tExp) => {
     let a = null;
     S.hazard({ t0: tImpact - 1.0, tRes: tImpact, kind: 'circle', geom: { x: p[0], z: p[1], r: K.IMPACT_R }, label: 'Bomb Boulder（落地衝擊）', tint: 'earth', killMsg: `被爆破岩石落地衝擊（半徑 ${K.IMPACT_R}）擊中` });
@@ -180,7 +186,7 @@ function build(S) {
     at(tExp, () => S.despawn(a));
   };
   const tumult = (t0, n) => {
-    at(t0 - 0.3, () => S.cast('泰坦', `Tumult（怒震 ×${n}）`, t0 - 0.3, n * 1.1));
+    at(t0 - 0.3, () => S.cast('泰坦', `Tumult（怒震 ×${n}）`, t0 - 0.3, n * 1.1, true));
     for (let k = 0; k < n; k++) at(t0 + k * 1.1, () => { raid('Tumult（怒震）', 5, 0.28); if (k === 0) S.log(`怒震：連續 ${n} 次全體攻擊`); });
   };
   const shrink = (tWarn, tOn, r) => {
@@ -190,7 +196,7 @@ function build(S) {
   /** 泰坦跳起（面向 = 落點方向）→ 消失 → 落在場邊。 */
   const jump = (tTurn, tLand, bearing) => {
     const land = U.atBearing(bearing, K.EDGE);
-    at(tTurn, () => { s.faceMT = false; titan.rot = rotFromBearing(bearing); titan.targetable = false; titan.goal = null; S.log(`泰坦轉向 ${DIR4[bearing]} 並跳起：落點就是他面向的正點，去最遠的地方`); S.sound('jump'); S.expect('raid', tLand); });
+    at(tTurn, () => { s.faceMT = false; titan.rot = rotFromBearing(bearing); titan.targetable = false; titan.goal = null; S.log('泰坦跳起'); S.log(`泰坦轉向 ${DIR4[bearing]}：落點就是他面向的正點，去最遠的地方`, -1, true); S.sound('jump'); S.expect('raid', tLand); });
     lift(tTurn + 0.6, tTurn + 1.3, 0, 1);
     at(tTurn + 1.3, () => { titan.visible = false; });
     geocrush(tTurn + 0.6, tLand, land);
@@ -201,7 +207,7 @@ function build(S) {
   };
 
   // ---------------------------------------------------------------- 時間軸：覺醒前
-  at(0.0, () => { S.log('伊弗利特消失。泰坦從天而降（大地粉碎）：留在場地外圍，離中心 16 以上'); S.expect('raid', 4.5); });
+  at(0.0, () => { S.log('伊弗利特消失，泰坦從天而降'); S.log('大地粉碎：留在場地外圍，離中心 16 以上', -1, true); S.expect('raid', 4.5); });
   at(3.6, () => { titan.pos.x = 0; titan.pos.z = 0; titan.visible = true; titan.rot = rotFromBearing(norm360(s.O)); });
   lift(3.9, 4.5, 1, 0);
   geocrush(0.0, 4.5, { x: 0, z: 0 });
@@ -223,19 +229,17 @@ function build(S) {
   jump(30.0, 34.0, R.j1);
   shrink(31.0, 34.0, K.SHRINK1);
   // 大怒震＋爆破岩石（情況 1／2）
-  const kbDir = () => { const d = Math.hypot(titan.pos.x, titan.pos.z) || 1; return { x: -titan.pos.x / d, z: -titan.pos.z / d }; };
   // 擊退落點預覽（教學）：每位真人各一個，只畫給本人看
   at(36.0, () => { s.kbPrev = [...S.humans].map((slot) => ({ x: 0, z: 0, r: 1.1, t0: 39.0, t1: 43.0, kb: true, owner: slot })); S.previews.push(...s.kbPrev); });
   at(37.0, () => S.log('泰坦召喚爆破岩石'));
   BOMBS.forEach((b) => bomb(T1(S, b), 40.0, 41.0, 44.0));
   at(38.7, () => S.cast('泰坦', 'Upheaval（大怒震）', 38.7, 4.0));
-  at(39.0, () => S.log(`爆破岩石：情況 ${R.mirror ? 2 : 1}。看外側靠中線那顆岩石在哪一邊，貼近泰坦站「另一邊」，被擊退到岩石之間`, -1, true));
+  at(39.0, () => S.log(`爆破岩石：情況 ${R.mirror ? 2 : 1}。看外側靠中線那顆岩石在哪一邊，站在泰坦正前方、往「另一邊」偏半步，被擊退到岩石之間`, -1, true));
   at(43.0, () => {
-    const u = kbDir();
     raid('Upheaval（大怒震）', 12, 0.7);
-    for (const c of S.alive()) if (S.knockVec(c, u.x, u.z, K.KB, K.KB_DUR)) { c.stunUntil = 45.0; S.addStatus(c.slot, 'stun', 2.0); }   // 開防擊退：不被擊退也不暈眩
+    for (const c of S.alive()) if (S.knock(c, titan.pos, K.KB, K.KB_DUR)) { c.stunUntil = 45.0; S.addStatus(c.slot, 'stun', 2.0); }   // 開防擊退：不被擊退也不暈眩
     S.sound('knock');
-    S.log('大怒震：全員被擊退並暈眩 2 秒');
+    S.log('大怒震：全員從泰坦中心往外擊退並暈眩 2 秒');
   });
   // 花崗石牢（3 人）
   at(45.0, () => {
@@ -243,8 +247,8 @@ function build(S) {
     s.gaol = tg.map((slot, i) => ({ slot, idx: i, spot: T1(S, GAOL_SPOTS[i]), name: GAOL_NAMES[i], pos: null, actor: null, broken: false }));
     R.gaolTargets = tg.map((k) => ROLES[k].key);
     for (const g of s.gaol) S.mark(g.slot, 'gaol', 45.0, K.LOCK);
-    S.cast('泰坦', 'Granite Gaol（花崗石牢）', 45.0, 1.0);
-    S.log(`花崗石牢點名：${s.gaol.map((g) => `${ROLES[g.slot].key}→${g.name}`).join('、')}（順序：泰坦→龍→忍→詩→召→騎→白→學→岩石）`);
+    S.cast('泰坦', 'Granite Gaol（花崗石牢）', 45.0, 1.0, true);
+    S.log(`花崗石牢點名：${s.gaol.map((g) => ROLES[g.slot].key).join('、')}`); S.log(`石牢站位：${s.gaol.map((g) => `${ROLES[g.slot].key}→${g.name}`).join('、')}（順序：泰坦→龍→忍→詩→召→騎→白→學→岩石）`, -1, true);
   });
   landslide(0, 46.0, 48.0);
   bomb(T1(S, BOMB6), 48.0, 49.0, 53.0);
@@ -368,8 +372,8 @@ function build(S) {
     s.gaol2 = { slot: k, spot: [0, 0], pos: null, actor: null };
     R.gaol2Target = ROLES[k].key;
     S.mark(k, 'gaol', 88.0, 93.0);
-    S.cast('泰坦', 'Granite Gaol（花崗石牢）', 88.0, 1.0);
-    S.log(`花崗石牢點名：${ROLES[k].key}（直接站 1 號位）`);
+    S.cast('泰坦', 'Granite Gaol（花崗石牢）', 88.0, 1.0, true);
+    S.log(`花崗石牢點名：${ROLES[k].key}`); S.log('被點石牢的人直接站 1 號位', -1, true);
   });
   at(88.5, () => { const p = T2(S, [0, 6.2]); titan.moveTo(p[0], p[1], 3); });
   at(93.0, () => {
@@ -394,13 +398,13 @@ function build(S) {
   tumult(108.0, 6);
   buster(116.0, 'Rock Buster（碎岩）');
   buster(120.0, 'Mountain Buster（山崩）');
-  at(121.0, () => S.log('泰坦召喚爆破岩石：會依序落在場中附近 4 處，全員貼著安全區邊緣跑（MT 逆時針、其他人順時針）'));
-  BOMBS2.forEach((b, i) => bomb(T2(S, b), 124.0 + 2 * i, 126.0 + 2 * i, [129.0, 131.0, 134.0, 136.0][i]));
+  at(121.0, () => S.log('爆破岩石會依序落在場中附近 4 處：全員貼著安全區邊緣跑（MT 逆時針、其他人順時針）', -1, true));
+  BOMBS2.forEach((b, i) => bomb(T2(S, b), 124.0 + 2 * i, 125.5 + 2 * i, 129.0 + 2 * i));
   at(123.0, () => S.cast('泰坦', 'Weight of the Land（大地之重・覺醒 3 輪）', 123.0, 2.0));
   wotl(122.0, 125.0); wotl(125.0, 128.0); wotl(128.0, 131.0);
   at(123.5, () => { const p = T2(S, [3.0, 7.2]); titan.moveTo(p[0], p[1], 3); });
   at(125.5, () => { const p = T2(S, [6.5, 4.6]); titan.moveTo(p[0], p[1], 3); });
-  landslide(4, 129.0, 130.5, 134.0);
+  landslide(4, 128.8, 131.0, 133.0);
   at(134.5, () => { const p = T2(S, [3.2, -5.3]); titan.moveTo(p[0], p[1], 3); });
   buster(140.0, 'Rock Buster（碎岩）');
   buster(144.0, 'Mountain Buster（山崩）');
@@ -414,16 +418,17 @@ function build(S) {
   // 拉怪坦克倒地時另一位坦克接手站位（在修正安全點之前換）
   const MV = (t, id, title, spots, tip, frame, opt) => S.move(t, id, title, (S2) => sanitize(S2, S2.swapTanks(spots(S2))), Object.assign({ tip: tipf(tip), frame, noSwap: true }, opt || {}));
   const A0 = (id, fix) => (S2) => { const a = fp(id); if (fix) fix(a); return a.map((p) => T0(S2, p)); };
-  const A1 = (id, fix) => (S2) => { const a = fp(id); if (fix) fix(a, S2); return a.map((p) => T1(S2, p)); };
+  const A1 = (id, fix) => (S2) => { const a = fp(id).map(fit); if (fix) fix(a, S2); return a.map((p) => T1(S2, p)); };
   const A2 = (id, fix) => (S2) => { const a = fp(id); if (fix) fix(a, S2); return a.map((p) => T2(S2, p)); };
   const sui4null = (S2, a) => { if (S2.variant === 'suicide') for (const k of SUI) a[k] = null; return a; };
   const gaolSpots = (S2, a) => { for (const g of S2.s.gaol) a[g.slot] = g.spot.slice(); return a; };
   const cur = (S2) => S2.chars.map((c) => [c.pos.x, c.pos.z]);
   const arc = (S2, deg, r) => { const p = U.atBearing(norm360(S2.roll.j2 + deg), r); return [p.x, p.z]; };
-  const runAt = (crowd, mt) => (S2) => S2.chars.map((c) => arc(S2, c.slot === MT ? mt : crowd + ((c.slot * 37) % 9 - 4) * 0.8, K.RUN_R - (c.slot % 3) * 0.5));
+  const runAt = (crowd, mt) => (S2) => S2.chars.map((c) => arc(S2, c.slot === MT ? mt : crowd + ((c.slot * 37) % 9 - 4) * 0.8, K.RUN_R - (c.slot % 3) * 0.1));
   const fixMT01 = (a) => { a[MT] = [-1.2, 17.6]; };
   const fillH1 = (a) => { if (!a[H1]) a[H1] = near(a[H2], 0.6, 0.5); };
-  const KB_Z = [-2.6, -2.2, -2.9, -2.4, -2.0, -3.0, -2.5, -2.8];
+  // 大怒震站位：泰坦正前方約 3.6、往「另一邊」只偏一點點（放射擊退 24 之後會放大成約 3）
+  const KB_SPOT = (i) => [-10.4 + (i % 3 - 1) * 0.25, -0.42 + (i % 4 - 1.5) * 0.06];
 
   MV(0.3, 'edge0', '大地粉碎：留在場地外圍', A0('P3A-F01', fixMT01), {
     def: '泰坦會落在場地中央，離落點 16 以內會被秒殺：留在外圍。之後全員向泰坦移動（D4 順路撿突破極限碎片）。',
@@ -446,13 +451,13 @@ function build(S) {
   MV(30.15, 'far1', '泰坦上天：去他面向的對面', A1('P3A-F07'), {
     def: (S2) => `泰坦面向 ${DIR4[S2.roll.j1]} 跳起，會落在那裡：去對面最遠處（安全區內，場地要縮小了）。`,
   }, 'P3A-F07', { preview: false });
-  MV(34.3, 'land1', '落地：向泰坦移動', (S2) => { const a = fp('P3A-F11'); return a.map((p, i) => T1(S2, p ? [p[0], (i % 3 - 1) * 0.5] : p)); }, {
+  MV(34.3, 'land1', '落地：向泰坦移動', (S2) => ROLES.map((r, i) => T1(S2, [KB_SPOT(i)[0], (i % 3 - 1) * 0.5])), {
     MT: '跑到泰坦正面拉住他（面向場中）。', def: '跑到泰坦正面、貼近泰坦（大怒震會把人往場中擊退）。',
   }, 'P3A-F09', { preview: false });
-  MV(39.5, 'kbSide', '看爆破岩石：貼近泰坦，站另一邊', (S2) => { const a = fp('P3A-F11'); return a.map((p, i) => T1(S2, p ? [p[0], KB_Z[i]] : p)); }, {
-    def: '大怒震把全員往場中擊退 26 並暈眩：看外側靠中線的那顆岩石在哪一邊，貼著泰坦站另一邊，被擊退到岩石之間（黃色虛線圈是你的落點）。',
+  MV(39.5, 'kbSide', '看爆破岩石：站泰坦正前方，往另一邊偏一點', (S2) => ROLES.map((r, i) => T1(S2, KB_SPOT(i))), {
+    def: '大怒震從泰坦中心往外擊退 24 並暈眩：看外側靠中線的那顆岩石在哪一邊，站在泰坦正前方、往另一邊只偏半步（偏太多會被推到外側的岩石上），黃色虛線圈是你的落點。',
   }, 'P3A-F11', { preview: false });
-  MV(45.1, 'spread', '暈眩結束：前後分散，看石牢點名', (S2) => gaolSpots(S2, A1('P3A-F16')(S2)), {
+  MV(45.1, 'spread', '暈眩結束：前後分散，看石牢點名', (S2) => gaolSpots(S2, A1('P3A-F16', (b) => { b[H2] = [9.2, 2.4]; })(S2)), {   // H2：避開第 6 顆岩石的落點
     def: (S2, slot) => {
       const g = S2.s.gaol.find((x) => x.slot === slot);
       return g ? `你被點名花崗石牢：照順序（泰坦→龍→忍→詩→召→騎→白→學→岩石）站「${g.name}」，0:50 會被關住。` : '前後分散，看誰被點名花崗石牢；地裂馬上來。';
@@ -509,7 +514,7 @@ function build(S) {
   }, 'P3B-F32', { preview: false, jitter: false });
   MV(126.1, 'run2', '繼續沿場邊跑', runAt(80, -80), { MT: '繼續逆時針跑，躲第二輪圈。', def: '繼續順時針跑，躲第二輪圈。' }, 'P3B-F34', { preview: false, jitter: false });
   MV(129.2, 'run3', '繼續跑＋躲地裂第一波', runAt(120, -120), { MT: '繼續逆時針跑；同時躲開地裂的線。', def: '繼續順時針跑；同時躲開地裂的線。' }, 'P3B-F36', { preview: false, jitter: false });
-  MV(130.6, 'run4', '地裂第二波：站回第一波的線上', runAt(160, -160), { def: '第一波打完：往前跑並站到第一波打過的線上（第二波打在線與線之間）。' }, 'P3B-F38', { preview: false });
+  MV(131.1, 'run4', '地裂第二波：站回第一波的線上', runAt(160, -160), { def: '第一波打完：往前跑並站到第一波打過的線上（第二波打在線與線之間）。' }, 'P3B-F38', { preview: false });
   MV(136.0, 'behind', 'MT 讓泰坦面向朝外，人群在背後', A2('P3B-F42'), {
     MT: '把泰坦面向調整朝外（就近），準備碎岩、山崩。', def: '在泰坦背後集合輸出。',
   }, 'P3B-F42');
@@ -525,10 +530,10 @@ function tick(S, dt) {
   for (const a of s.anim) if (S.t >= a.t0 && S.t <= a.t1 + dt) titan.lift = a.from + (a.to - a.from) * Math.min(1, (S.t - a.t0) / (a.t1 - a.t0));
   // 大怒震落點預覽（教學）
   if (s.kbPrev && S.t <= 43.0) {
-    const d = Math.hypot(titan.pos.x, titan.pos.z) || 1;
     for (const p of s.kbPrev) {
       const c = S.chars[p.owner], k = S.hasStatus(c.slot, 'antikb') ? 0 : K.KB;   // 開防擊退：落點就是原地
-      p.x = c.pos.x - titan.pos.x / d * k; p.z = c.pos.z - titan.pos.z / d * k;
+      const dx = c.pos.x - titan.pos.x, dz = c.pos.z - titan.pos.z, d = Math.hypot(dx, dz) || 1;
+      p.x = c.pos.x + dx / d * k; p.z = c.pos.z + dz / d * k;
     }
   }
   // 污泥：站在裡面太久會死
@@ -586,7 +591,7 @@ const CUES = [
   [19.0, '碎岩／山崩：MT 死刑順劈'],
   [23.0, '大地之重 ×2：腳下出圈，走出去再走回來'],
   [30.0, '泰坦轉向跳起：去他面向的對面（場地縮小）'],
-  [39.0, '爆破岩石 5 顆＋大怒震：貼近泰坦站對的一邊'],
+  [39.0, '爆破岩石 5 顆＋大怒震：站泰坦正前方，往對的一邊偏半步'],
   [45.0, '花崗石牢點名 3 人：照順序站 泰坦位／1 號位／岩石位'],
   [46.0, '地裂：躲開 5 條直線'],
   [51.0, '地裂②；0:53 石牢連鎖爆炸，留下污泥'],

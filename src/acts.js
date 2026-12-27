@@ -11,11 +11,11 @@ const RE = {
 };
 const element = (f) => { const L = f.label || ''; return RE.fire.test(L) ? 'fire' : RE.wind.test(L) ? 'wind' : RE.earth.test(L) || f.tint === 'earth' ? 'earth' : 'magic'; };
 const WHO = { garuda: '迦樓羅', ifrit: '伊弗利特', titan: '泰坦', ultima: '究極神兵', lahabrea: '拉哈布雷亞' };
-// 讀條名稱 → 動作。null：施放的不是本體（台風眼、飛翎雨、中高壓由看不見的分身放），本體不做動作
+// 讀條名稱 → 動作。null：施放的不是本體（台風眼、飛翎雨、中高壓由看不見的分身放），本體不做動作；大地粉碎時泰坦跳到空中，由模擬端控制高度
 const CASTS = {
   garuda: [[/Eye|台風眼|Rain|飛翎|Meso|中高壓/, null], [/Wheel|邪輪/, 'wheel'], [/Slipstream|Friction|烈風刃/, 'slash'], [/Aerial/, 'blast'], [/Downburst/, 'flap'], [/./, 'song']],
   ifrit: [[/Cyclone|深紅/, 'dash'], [/Incinerate/, 'breath'], [/咆哮/, 'howl'], [/Eruption|地火|Plume/, 'quake'], [/Hellfire/, 'hellfire'], [/./, 'cast']],
-  titan: [[/Upheaval/, 'upheaval'], [/怒震/, 'stomp'], [/地裂/, 'slide'], [/大地之重/, 'weight'], [/大地之怒/, 'fury'], [/./, 'cast']],
+  titan: [[/Geocrush/, null], [/Upheaval/, 'upheaval'], [/怒震/, 'stomp'], [/地裂/, 'slide'], [/大地之重/, 'weight'], [/大地之怒/, 'fury'], [/./, 'cast']],
   ultima: [[/台風眼/, null], [/魔科學激光/, 'laser'], [/誘導射線/, 'beam'], [/吸附|火神爆裂/, 'thrust'], [/^究極$/, 'ultima'], [/幻想|召喚|光輝炎柱|光柱/, 'summon'], [/地裂/, 'slam'], [/./, 'cast']],
   lahabrea: [[/./, 'cast']],
 };

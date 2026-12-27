@@ -11,11 +11,11 @@ const IDX = { MT: 0, OT: 1, H1: 2, H2: 3, D1: 4, D2: 5, D3: 6, D4: 7 };
 
 const K = {
   SLIP_HALF: PI / 4, SLIP_LEN: 11.7, SONG_HALF: 2.5, SONG_LEN: 40,
-  GW_R: 6.5, WHEEL_R: 8.7, WHEEL_IN2: 7, EYE_IN: 12, EYE_OUT: 25, GIGA_R: 5.0, BUBBLE_R: 4.0, BUBBLE_SEC: 1.4,
-  FRIC_R: 5, RAIN_R: 2.0, MESO_R: 3, PASS_HALF: 1, MAX_THERMAL: 2, CHARGES: 4, END: 168.5,
+  GW_R: 8, WHEEL_R: 8.7, WHEEL_IN2: 7, EYE_IN: 12, EYE_OUT: 25, GIGA_R: 6.5, BUBBLE_R: 6, BUBBLE_SEC: 1.4,
+  FRIC_R: 5, RAIN_R: 3, MESO_R: 3, PASS_HALF: 1, MAX_THERMAL: 2, CHARGES: 4, END: 168.5,
   RING_TANK: 10.4, CLONE_R: 19.5,
 };
-const BUBBLE_AT = { x: -4.6, z: -0.6 };
+const BUBBLE_AT = { x: -4.6, z: -0.6 }, OPEN_GW = { x: 12.6, z: 0 };   // 高氣壓圈（刺羽死亡處）／開場龍捲（MT 擋歌的位置）
 /** 開場改在東邊（B）開怪：攻略 F02~F04（原本在北邊 A）整組順時針轉 90°；F05 之後照攻略。 */
 const OPEN_ROT = 90;
 /** 倒數時的出生位置：補師在南邊（C 點附近），其餘人在東邊（B 點附近）集合。 */
@@ -42,14 +42,14 @@ const openRot = (a) => a.map((p) => (p ? rot2(p, OPEN_ROT) : p));
 /** 0:14~0:34 依你們的打法南北對調（MT 在北、迦樓羅面向 A、人群靠 C），東西不變。 */
 const flipNS = (p) => [p[0], -p[1]];
 const flipAll = (a) => a.map((p) => (p ? flipNS(p) : p));
-/** 羽毛雨離開位置：以攻略位置為準，但自動與當次鎖定位置拉開距離。 */
+/** 以攻略位置為準，但與 spots 每一點拉開 minD（各點可用 d 另外指定）。 */
 function repel(p, spots, minD) {
   let x = p[0], z = p[1];
   for (let it = 0; it < 8; it++) {
     let moved = false;
     for (const q of spots) {
-      const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz);
-      if (d < minD) { const k = (minD - d + 0.05) / (d || 1); x += (d ? dx : 1) * k; z += (d ? dz : 0) * k; moved = true; }
+      const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz), m = q.d === undefined ? minD : q.d;
+      if (d < m) { const k = (m - d + 0.05) / (d || 1); x += (d ? dx : 1) * k; z += (d ? dz : 0) * k; moved = true; }
     }
     if (!moved) break;
   }
@@ -57,14 +57,14 @@ function repel(p, spots, minD) {
   if (d > 18.8) { x *= 18.8 / d; z *= 18.8 / d; }
   return [x, z];
 }
-/** 從 from 到 to，若直線會穿過中心區（距離中心 < 6），改沿外圈弧線走一個中繼點。 */
-function viaRim(from, to) {
+/** 從 from 到 to，若直線會穿過中心區（距離中心 < 6），改沿半徑 r 的弧線走一個中繼點。 */
+function viaRim(from, to, r) {
   const seg = segInfo({ x: 0, z: 0 }, { x: from[0], z: from[1] }, { x: to[0], z: to[1] });
   if (seg.d >= 6) return null;
   const b0 = Math.atan2(from[0], -from[1]), b1 = Math.atan2(to[0], -to[1]);
   let d = b1 - b0; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI;
   const bm = b0 + d / 2;
-  return [11.5 * Math.sin(bm), -11.5 * Math.cos(bm)];
+  return [r * Math.sin(bm), -r * Math.cos(bm)];
 }
 const tipf = (m) => (slot) => {
   const r = ROLES[slot];
@@ -111,7 +111,7 @@ function build(S) {
 
   // ---------------------------------------------------------------- 機制
   const slipstream = (t0, quiet) => S.hazard({
-    t0, tRes: t0 + 2.49, kind: 'cone', label: 'Slipstream（螺旋氣流）', tankSafe: true, tankDmg: 60, quiet, buster: true,
+    t0, tRes: t0 + 2.49, kind: 'cone', label: 'Slipstream（螺旋氣流）', tankSafe: true, tankDmg: 60, quiet, buster: true, bare: true,
     geom: () => { faceMT(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     castBy: ['迦樓羅', 'Slipstream', 2.2],
     killMsg: '被 Slipstream（迦樓羅正面扇形）擊中：非坦克不能站正面',
@@ -119,7 +119,7 @@ function build(S) {
 
   // 扇形的對象在讀條開始時就鎖定（讀條中 MT 倒地也不會轉向別人）
   const downburst = (tRes) => { let tg = null; S.aim(() => g, tRes - 2.5, tRes + 0.2, () => tg.pos); return S.hazard({
-    t0: tRes - 4.5, omen: tRes - 2.5, assistFrom: tRes - 4.5, tRes, kind: 'cone', label: 'Downburst（下行突風）', tankSafe: true, tankDmg: 45, buster: true,
+    t0: tRes - 4.5, omen: tRes - 2.5, assistFrom: tRes - 4.5, tRes, kind: 'cone', label: 'Downburst（下行突風）', bare: true, tankSafe: true, tankDmg: 45, buster: true,
     geom: () => { tg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     follow: (f) => { f.x = g.pos.x; f.z = g.pos.z; f.rot = Math.atan2(tg.pos.x - g.pos.x, tg.pos.z - g.pos.z); },
     killMsg: '被 Downburst 扇形（迦樓羅→MT 方向）擊中',
@@ -131,10 +131,10 @@ function build(S) {
       src = srcFn();
       targetSlot = S.pickAlive(slot0);   // 預定的人倒地 → 點下一個活著的非坦克
       S.mark(targetSlot, 'song', tMark, tRes);
-      fx = S.addFx({ kind: 'rect', x: src.pos.x, z: src.pos.z, w: K.SONG_HALF * 2, len: K.SONG_LEN, t0: tShow, assistFrom: tMark, t1: tRes, label, tint: 'line' });
+      fx = S.addFx({ kind: 'rect', x: src.pos.x, z: src.pos.z, w: K.SONG_HALF * 2, len: K.SONG_LEN, t0: tShow, assistFrom: tMark, t1: tRes, label, tint: 'line', bare: true });
       fx.follow = (f) => { const tg = S.chars[targetSlot]; f.x = src.pos.x; f.z = src.pos.z; f.rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z); };
     });
-    at(tShow, () => S.cast(src.look === 'garuda' ? '迦樓羅' : src.name, 'Mistral Song', tShow, tRes - tShow));
+    at(tShow, () => S.cast(src.look === 'garuda' ? '迦樓羅' : src.name, 'Mistral Song', tShow, tRes - tShow, true));
     S.aim(() => src, tShow, tRes + 0.3, () => S.chars[targetSlot].pos);   // 對著被點名的人
     at(tRes, () => {
       const tg = S.chars[targetSlot];
@@ -155,7 +155,7 @@ function build(S) {
     let spot = null;
     at(t0 - 0.01, () => { spot = s.gw[spotKey]; });
     S.hazard({
-      t0, tRes, kind: 'circle', label: 'Great Whirlwind（大龍卷風）', castBy: ['龍捲', 'Great Whirlwind', tRes - t0],
+      t0, tRes, kind: 'circle', label: 'Great Whirlwind（大龍卷風）', castBy: ['龍捲', 'Great Whirlwind', tRes - t0], castBare: true,
       geom: () => (spot ? { x: spot.x, z: spot.z, r: K.GW_R } : { x: 0, z: 0, r: 0 }),
       killMsg: `被 Great Whirlwind 大龍卷風（半徑 ${K.GW_R}）吃到`,
     });
@@ -173,7 +173,7 @@ function build(S) {
     let hit = [];
     at(tCast, () => {
       for (const p of s.rains[idx]) S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.RAIN_R, t0: tCast, t1: tEffect + 0.2, label: 'Feather Rain', tint: 'rain' });
-      S.cast('迦樓羅', 'Feather Rain（飛翎雨）', tCast, 0.7);
+      S.cast('迦樓羅', 'Feather Rain（飛翎雨）', tCast, 0.7, true);
     });
     at(tCast + 0.7, () => { hit = S.alive().filter((c) => s.rains[idx].some((p) => inCircle(c.pos, p, K.RAIN_R))); });
     at(tEffect + 0.2, () => { for (const c of hit) S.kill(c, '被 Feather Rain 羽毛雨命中（沒有離開鎖定位置）'); });
@@ -207,7 +207,7 @@ function build(S) {
     at(tCast, () => {
       target = S.chars[S.pickAlive(slot)];
       S.mark(target.slot, 'friction', tCast, tRes);
-      const fx = S.addFx({ kind: 'circle', x: target.pos.x, z: target.pos.z, r: K.FRIC_R, t0: tCast, t1: tRes, label: 'Friction（烈風刃）', tint: 'share' });
+      const fx = S.addFx({ kind: 'circle', x: target.pos.x, z: target.pos.z, r: K.FRIC_R, t0: tCast, t1: tRes, label: 'Friction（烈風刃）', tint: 'share', bare: true });
       fx.follow = (f) => { f.x = target.pos.x; f.z = target.pos.z; };
       S.cast('迦樓羅', 'Friction（烈風刃）', tCast, 1.7);
     });
@@ -219,7 +219,7 @@ function build(S) {
 
   const eye = (t0, tRes) => S.hazard({
     t0, tRes, kind: 'ring', label: 'Eye of the Storm（台風眼）', tankSafe: true, tankDmg: 35, quiet: true,
-    geom: { x: 0, z: 0, inner: K.EYE_IN, r: K.EYE_OUT }, castBy: ['迦樓羅', 'Eye of the Storm', 2.7],
+    geom: { x: 0, z: 0, inner: K.EYE_IN, r: K.EYE_OUT }, castBy: ['迦樓羅', 'Eye of the Storm', 2.7], castBare: true,
     killMsg: '被 Eye of the Storm 外環（距離中心 12 以上）擊中',
   });
   const wheel = (t0, tRes) => S.hazard({
@@ -344,7 +344,7 @@ function build(S) {
       };
       th.ends = () => { const e = th.end(); return e ? [[th.clone.pos, e.pos]] : []; };
       s.meso.push(th); S.tethers.push(th);
-      const fx = S.addFx({ kind: 'circle', r: K.MESO_R, t0: 119.56, t1: 124.64, label: 'Mesohigh（中高壓）', tint: 'meso' });
+      const fx = S.addFx({ kind: 'circle', r: K.MESO_R, t0: 119.56, t1: 124.64, label: 'Mesohigh（中高壓）', tint: 'meso', bare: true });
       fx.follow = (f) => { const e = th.end(); if (e) { f.x = e.pos.x; f.z = e.pos.z; f.hidden = false; } else f.hidden = true; };
     });
     S.log('中高壓連線：被連線者以外的人可擋線（擋線者需有低氣壓）', -1, true);
@@ -374,14 +374,14 @@ function build(S) {
     killMsg: '被覺醒邪輪旋風第 1 段（圓形）擊中',
   });
   S.hazard({
-    t0: 149.3, omen: 151.55, assistFrom: 149.3, tRes: 151.6, kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）',
+    t0: 149.3, omen: 151.55, assistFrom: 149.3, tRes: 151.6, kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）', bare: true,
     geom: () => ({ x: g.pos.x, z: g.pos.z, inner: K.WHEEL_IN2, r: 20 }),
     killMsg: `被覺醒邪輪旋風第 2 段（環形）擊中：要貼近迦樓羅（${K.WHEEL_IN2} 以內）`,
   });
   let shareTg = null;
   S.aim(() => g, 152.1, 154.8, () => shareTg.pos);
   S.hazard({
-    t0: 152.1, omen: 152.1, tRes: 154.6, kind: 'cone', label: 'Downburst（覺醒）8 人分攤', tint: 'share', noKill: true,
+    t0: 152.1, omen: 152.1, tRes: 154.6, kind: 'cone', label: 'Downburst（覺醒）8 人分攤', tint: 'share', bare: true, castBare: true, noKill: true,
     geom: () => { shareTg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     follow: (f) => { f.x = g.pos.x; f.z = g.pos.z; f.rot = Math.atan2(shareTg.pos.x - g.pos.x, shareTg.pos.z - g.pos.z); },
     castBy: ['迦樓羅', 'Downburst（覺醒）', 2.5],
@@ -410,6 +410,8 @@ function build(S) {
   // ---------------------------------------------------------------- 走位（攻略畫面）
   const MV = (t, id, title, spots, tip, frame, opt) => S.move(t, id, title, spots, Object.assign({ tip: tipf(tip), frame }, opt || {}));
   const bub = [BUBBLE_AT.x, BUBBLE_AT.z];
+  /** 高氣壓圈還在的時候：只有 inside 進圈，其他人保持在圈外（碰到就會把低氣壓消掉）。 */
+  const outBub = (id, inside, ov) => () => fp(id, ov).map((p, i) => (!p ? p : inside.includes(i) ? bub.slice() : repel(p, [BUBBLE_AT], K.BUBBLE_R + 0.7)));
 
   MV(-4.99, 'spawn', '倒數：預備位置', spawnSpots, {
     T: '開怪前：站東邊（B 點）集合；MT 負責開怪。',
@@ -430,17 +432,17 @@ function build(S) {
     MT: '穿過迦樓羅站到她正前方最近處約 (12.6,0)：寒風之歌的直線第一個必須是你，龍捲會生在你腳下。',
     def: '留在原位。寒風之歌會從迦樓羅穿過 MT 打向被點名的補師（在正中間），你站在直線上 MT 後方會被波及一點傷害。',
   }, 'P1-F03 轉 90°');
-  MV(13.0, 'pull1', 'MT 拉迦樓羅到中心、面向 A', () => { const a = openRot(fp('P1-F04')); a[MT] = [0, -3.6]; return a; }, {
+  MV(13.0, 'pull1', 'MT 拉迦樓羅到中心、面向 A', () => { const a = openRot(fp('P1-F04')); a[MT] = [0, -3.6]; return a.map((p) => repel(p, [OPEN_GW], K.GW_R + 0.8)); }, {
     MT: '把迦樓羅拉到中心，你站她北側 (0,-3.6)，讓她面向 A。',
-    def: `離開龍捲（半徑 ${K.GW_R}，在 (12.6,0)）：站 (5,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到迦樓羅背後（南、靠 C）。`,
+    def: `離開龍捲（半徑 ${K.GW_R}，在 (12.6,0)）：站 (4,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到迦樓羅背後（南、靠 C）。`,
   }, 'P1-F04 轉 90°');
   MV(18.0, 'spiny', '刺羽與柔羽出現', () => flipAll(fp('P1-F05')), {
     MT: '站迦樓羅正前方（北）(0,-3.6)，讓她面向 A。',
     OT: '第一時間搶刺羽仇恨，站西側約 (-7,0) 把它拉住。',
     def: '站迦樓羅背後（南、靠 C）。柔羽（紫）會連線 D1/D2/D3/D4 並自動集中過來，之後用 AOE 打掉（本練習器自動處理）。',
   }, 'P1-F05 南北對調');
-  MV(20.8, 'slipOut', 'MT 離開螺旋氣流', () => only(MT, [6.8, -3.6]), {
-    MT: '迦樓羅讀條螺旋氣流：往東側走出扇形（讀條 2.5 秒）。',
+  MV(20.8, 'slipOut', 'MT 離開螺旋氣流', () => only(MT, [3.7, -0.6]), {
+    MT: '迦樓羅讀條螺旋氣流：往東側走出扇形（讀條 2.5 秒），但不要走進東邊的龍捲。',
     def: '原地不動。',
   }, 'P1-F05 南北對調');
   MV(23.2, 'slipBack', 'MT 回正面、OT 拉刺羽回中場', () => flipAll(fp('P1-F06')), {
@@ -457,28 +459,28 @@ function build(S) {
     OT: '往西走到 (-9,0)，拉著刺羽（不要打死它）。',
     def: '往東離開 1 號位到約 (5,-2)，羽毛雨只有小範圍，走開 5 以上就安全。',
   }, 'P1-F07');
-  MV(36.9, 'south1', '集合南側、躲刺羽爆炸', () => fp('P1-F09'), {
+  MV(36.9, 'south1', '集合南側、躲刺羽爆炸', () => fp('P1-F09').map((p) => repel(p, [BUBBLE_AT], K.GIGA_R + 0.7)), {
     MT: '迦樓羅回來：站她正面 (0,3)。',
     OT: '拉刺羽在西側 (-4.6,-0.6) 處被打死；你站 (2.3,-4.4)。',
     def: `集合到南側 (1,3.6)：刺羽死亡處會爆炸（半徑 ${K.GIGA_R}），要離它 ${K.GIGA_R} 以上。`,
   }, 'P1-F09');
-  MV(43.6, 'bubbleOT', 'OT 進高氣壓圈', () => fp('P1-F10', { 1: bub }), {
+  MV(43.6, 'bubbleOT', 'OT 進高氣壓圈', outBub('P1-F10', [OT]), {
     OT: '高氣壓圈出現在 (-4.6,-0.6)：你有 2 層低氣壓，站進去停留 1.4 秒消除 → 充能 +1。',
     def: '在南側 (0.5,4) 集合，準備吃烈風刃。',
   }, 'P1-F10');
-  MV(46.8, 'offBubble', 'OT 離開人群、其餘集合', () => fp('P1-F11'), {
+  MV(46.8, 'offBubble', 'OT 離開人群、其餘集合', outBub('P1-F11', []), {
     OT: '離開人群到 (5,-5)：不要被烈風刃命中（你已清空低氣壓）。',
     def: '全員在南側 (0,5.5) 集合吃第一次烈風刃：命中者 +1 層低氣壓。',
   }, 'P1-F11');
-  MV(51.9, 'cleanse1', 'H1/H2/D3/D4 進圈消除 1 層', () => fp('P1-F12'), {
+  MV(51.9, 'cleanse1', 'H1/H2/D3/D4 進圈消除 1 層', outBub('P1-F12', [H1, H2, D3, D4]), {
     H: '進高氣壓圈消除 1 層（不充能，全體約 4000）。',
     D3: '進高氣壓圈消除 1 層（不充能）。', D4: '進高氣壓圈消除 1 層（不充能）。',
     def: '留在南側，不要進圈（D1/D2/MT 需要保留層數）。',
   }, 'P1-F12');
-  MV(54.4, 'stack2', '全員集合吃烈風刃 ②', () => fp('P1-F13', { D1: [1.4, 4.4], D2: [0.8, 4.9], H2: [1.6, 5.4] }), {
+  MV(54.4, 'stack2', '全員集合吃烈風刃 ②', outBub('P1-F13', [], { D1: [1.4, 4.4], D2: [0.8, 4.9], H2: [1.6, 5.4] }), {
     def: '全員集合到南側 (0.5,4.5) 吃第二次烈風刃：MT、D1、D2 會疊到 2 層，其餘 1 層。',
   }, 'P1-F13', { spread: true });
-  MV(58.9, 'm1enter', 'D1 先進圈', () => fp('P1-F14', { D1: bub, D2: [-2.0, -6.1] }), {
+  MV(58.9, 'm1enter', 'D1 先進圈', outBub('P1-F14', [D1], { D2: [-2.0, -6.1] }), {
     D1: '進高氣壓圈停留 1.4 秒：2 層 → 充能 +1（全體約 25000）。',
     D2: '先在圈北側 (-2,-6) 等，D1 結束後再進。',
     def: '留在南側，治療準備補血。',
@@ -487,7 +489,8 @@ function build(S) {
     D2: '進高氣壓圈停留 1.4 秒：2 層 → 充能 +1。',
     def: '留在南側。',
   }, 'P1-F14');
-  MV(63.8, 'stack3', '全員 1 號位集中', () => all([0, 2.0]), { def: '全員回中心 1 號位集合（迦樓羅即將上天）。' }, 'P1-F14', { spread: true });
+  MV(63.8, 'stack3', '圈外集合', () => all([1.8, 3.2]), { def: '在高氣壓圈外集合，等圈消失再回 1 號位（還有低氣壓的人碰到圈會被清掉）。' }, 'P1-F14', { spread: true });
+  MV(66.5, 'stack3b', '全員 1 號位集中', () => all([0, 2.0]), { def: '全員回中心 1 號位集合（迦樓羅即將上天）。' }, 'P1-F14', { spread: true });
   MV(69.05, 'leave2', '羽毛雨 ②：往東離開', leave(1, 'P1-F15'), {
     def: '迦樓羅上天的瞬間按圖往東散開（約 x=4~9），離開 1 號位 5 以上。',
   }, 'P1-F15');
@@ -523,24 +526,26 @@ function build(S) {
       const sc = d - dev * 0.02;
       if (sc > bs) { bs = sc; best = b; }
     }
-    const rot = best - 80, sp = S2.s.rains[3] || [];
+    const rot = best - 80, sp = (S2.s.rains[3] || []).concat(torn.map((q) => ({ x: q.x, z: q.z, d: K.GW_R + 0.8 })));
     const a = fp('P1-F22');
-    const fin = a.map((p, i) => (i === MT ? p : repel(rot2(p, rot), sp, K.RAIN_R + 0.9)));
+    const fin = a.map((p, i) => (i === MT ? repel(p, sp, K.RAIN_R + 0.9) : repel(rot2(p, rot), sp, K.RAIN_R + 0.9)));
+    const o = atBearing(best, 6.2);
+    fin[OT] = repel([o.x, o.z], sp, K.RAIN_R + 0.9);   // OT 直接去離兩顆龍捲最遠的方向
     return { fin, torn };
   };
   MV(101.45, 'leave4', '分身羽毛雨：離開', (S2) => {
     const { fin } = leave4Plan(S2);
     const out = fin.map((p, i) => (isTank(i) ? null : p));
     for (const i of [MT, OT]) {
-      const from = [S2.chars[i].pos.x, S2.chars[i].pos.z], via = viaRim(from, fin[i]);
-      out[i] = via || fin[i];
+      const from = [S2.chars[i].pos.x, S2.chars[i].pos.z], via = viaRim(from, fin[i], i === MT ? 11.5 : 7.8);
+      out[i] = via ? repel(via, S2.s.rains[3] || [], K.RAIN_R + 0.9) : fin[i];
     }
     return out;
   }, {
     def: '分身上天瞬間，往「遠離兩顆龍捲」的方向散開（約 6~9，圖示不唯一）；坦克腳下會生成大龍卷風（半徑 ' + K.GW_R + '）。',
     T: '沿外圈繞開中心走（不要穿過人群原本的位置），MT 去迦樓羅旁、OT 跟人群。',
   }, 'P1-F22');
-  MV(103.3, 'leave4b', '坦克就位', (S2) => { const { fin } = leave4Plan(S2); const a = Array(8).fill(null); a[MT] = fin[MT]; a[OT] = fin[OT]; return a; }, {
+  MV(103.2, 'leave4b', '坦克就位', (S2) => { const { fin } = leave4Plan(S2); const a = Array(8).fill(null); a[MT] = fin[MT]; a[OT] = fin[OT]; return a; }, {
     T: '繞到定位：MT 站迦樓羅旁（東北），OT 與人群會合。', def: '留在原位。',
   }, 'P1-F22', { preview: false });
   MV(108.0, 'pull2', 'MT 把迦樓羅拉回 1 號位', () => fp('P1-F24'), {

@@ -249,7 +249,8 @@ class Sim {
     this.fx.push(fx);
     return fx;
   }
-  cast(who, name, t0, dur) { this.casts.push({ who, name, t0, t1: t0 + dur }); }
+  /** bare：原版看不到這條讀條（瞬發，或由看不見的分身施放）。實戰模式不顯示，動作與聲音照常。 */
+  cast(who, name, t0, dur, bare) { this.casts.push({ who, name, t0, t1: t0 + dur, bare: !!bare }); }
   mark(slot, type, t0, t1) { this.marks.push({ slot, type, t0, t1 }); }
   activeMarks() { return this.marks.filter((m) => this.t >= m.t0 && this.t <= m.t1); }
   activeCasts() { return this.casts.filter((c) => this.t >= c.t0 && this.t <= c.t1); }
@@ -363,9 +364,9 @@ class Sim {
     if (o.buster) this.at(o.t0, () => this.expect('buster', tRes, o.label, o.busterTarget));   // busterTarget：死刑打的不是主坦時（例如誘導射線）
     this.at(o.t0, () => {
       const g = typeof o.geom === 'function' ? o.geom() : o.geom;
-      fx = this.addFx(Object.assign({ t1: tRes, label: o.label || '', tint: o.tint || 'danger', assistFrom: o.assistFrom }, g, { kind: o.kind, t0: o.omen === undefined ? o.t0 : o.omen }));
+      fx = this.addFx(Object.assign({ t1: tRes, label: o.label || '', tint: o.tint || 'danger', assistFrom: o.assistFrom, bare: !!o.bare }, g, { kind: o.kind, t0: o.omen === undefined ? o.t0 : o.omen }));
       if (o.follow) fx.follow = o.follow;
-      if (o.castBy) this.cast(o.castBy[0], o.castBy[1], o.t0, o.castBy[2]);
+      if (o.castBy) this.cast(o.castBy[0], o.castBy[1], o.t0, o.castBy[2], o.castBare);
     });
     const test = (c) => {
       const f = fx; if (!f) return false;

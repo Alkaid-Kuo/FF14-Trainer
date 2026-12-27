@@ -7,7 +7,7 @@ const PI = Math.PI;
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const pick = (o, keys) => { const r = {}; for (const k of keys) if (o[k] !== undefined && typeof o[k] !== 'function') r[k] = o[k]; return r; };
-const FX_KEYS = ['id', 'kind', 'x', 'z', 'rot', 'r', 'inner', 'half', 'len', 'w', 't0', 't1', 'tint', 'label', 'assistFrom', 'hidden'];
+const FX_KEYS = ['id', 'kind', 'x', 'z', 'rot', 'r', 'inner', 'half', 'len', 'w', 't0', 't1', 'tint', 'label', 'assistFrom', 'bare', 'hidden'];
 const ZONE_KEYS = ['x', 'z', 'r', 'label', 'style', 'active', 't0', 't1'];
 const PREV_KEYS = ['x', 'z', 'r', 't0', 't1', 'kb', 'owner'];
 

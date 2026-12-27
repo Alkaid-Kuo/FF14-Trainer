@@ -84,7 +84,7 @@ function build(S) {
   const laneFx = (bearing, tCast, tRes, half, label, tankDmg) => {
     const e = ESPOT(bearing);
     return S.hazard({
-      t0: tCast, tRes, kind: 'rect', label, tankSafe: true, tankDmg: tankDmg || 80,
+      t0: tCast, tRes, kind: 'rect', label, bare: true, tankSafe: true, tankDmg: tankDmg || 80,
       geom: { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: half * 2, len: K.LANE_LEN },
       killMsg: `被 ${label}（俯衝線）擊中：非坦克不能站在俯衝路徑上`,
     });
@@ -92,7 +92,7 @@ function build(S) {
 
   // 扇形的對象在讀條開始時就鎖定（讀條中坦克倒地也不會轉向別人）
   const incinerate = (t) => { let tg = null; S.aim(() => ifrit, t - 1.2, t + 0.3, () => tg.pos); return S.hazard({
-    t0: t - 1.2, omen: t - 1.2, tRes: t, kind: 'cone', label: 'Incinerate（烈焰焚燒）', tankSafe: true, tankDmg: 40, buster: true,
+    t0: t - 1.2, omen: t - 1.2, tRes: t, kind: 'cone', label: 'Incinerate（烈焰焚燒）', bare: true, castBare: true, tankSafe: true, tankDmg: 40, buster: true,
     geom: () => { tg = S.mainTank(); ifrit.turnTo(tg.pos); return { x: ifrit.pos.x, z: ifrit.pos.z, rot: ifrit.rot, half: K.INC_HALF, len: K.INC_LEN }; },
     follow: (f) => { f.x = ifrit.pos.x; f.z = ifrit.pos.z; f.rot = Math.atan2(tg.pos.x - ifrit.pos.x, tg.pos.z - ifrit.pos.z); },
     castBy: ['伊弗利特', 'Incinerate', 1.2],
@@ -101,7 +101,7 @@ function build(S) {
 
   const searingPulse = (slotFn, t) => {
     S.hazard({
-      t0: t - 0.7, omen: t - 0.7, tRes: t, kind: 'circle', label: 'Searing Wind（灼熱咆哮）', tint: 'meso', noKill: true,
+      t0: t - 0.7, omen: t - 0.7, tRes: t, kind: 'circle', label: 'Searing Wind（灼熱咆哮）', bare: true, tint: 'meso', noKill: true,
       geom: () => { const h = S.chars[slotFn()]; return { x: h.pos.x, z: h.pos.z, r: K.WIND_R }; },
       follow: (f) => { const h = S.chars[slotFn()]; f.x = h.pos.x; f.z = h.pos.z; },
       onResolve: (list) => {
@@ -166,9 +166,9 @@ function build(S) {
     at(tMark, () => {
       slot = S.pickAlive(slot0, [D1, D2, D3, D4, H1, H2]);
       S.mark(slot, 'crush', tMark, tRes);
-      const fx = S.addFx({ kind: 'circle', r: K.CRUSH_R, t0: tMark, t1: tRes, label: 'Flaming Crush（烈焰碎擊）', tint: 'share', assistFrom: tMark });
+      const fx = S.addFx({ kind: 'circle', r: K.CRUSH_R, t0: tMark, t1: tRes, label: 'Flaming Crush（烈焰碎擊）', tint: 'share', assistFrom: tMark, bare: true });
       fx.follow = (f) => { const c = S.chars[slot]; f.x = c.pos.x; f.z = c.pos.z; };
-      S.cast('伊弗利特', 'Flaming Crush（烈焰碎擊）', tMark, tRes - tMark);
+      S.cast('伊弗利特', 'Flaming Crush（烈焰碎擊）', tMark, tRes - tMark, true);
     });
     at(tRes, () => {
       const tg = S.chars[slot];
@@ -195,7 +195,7 @@ function build(S) {
   S.aim(() => ifrit, 2.93, 9.2, 'hold');   // 從出現到衝完都朝正前方（場地中心），不看坦克
   const dashFrom = R.openerBearing, dashEdge = ESPOT(dashFrom);
   S.hazard({
-    t0: 5.12, tRes: 8.10, kind: 'rect', label: 'Crimson Cyclone（深紅旋風）', tankSafe: true, tankDmg: 80,
+    t0: 5.12, tRes: 8.10, kind: 'rect', label: 'Crimson Cyclone（深紅旋風）', bare: true, tankSafe: true, tankDmg: 80,
     geom: { x: dashEdge.x, z: dashEdge.z, rot: Math.atan2(-dashEdge.x, -dashEdge.z), w: K.LANE_HALF * 2, len: K.LANE_LEN },
     castBy: ['伊弗利特', 'Crimson Cyclone', 2.7], killMsg: '被深紅旋風（俯衝線）擊中：非坦克不能站在俯衝路徑上',
   });
@@ -209,7 +209,7 @@ function build(S) {
   plumes.push(atBearing(R.nsPlume, 18)); plumes.push(atBearing(R.ewPlume, 18));
   s.plumes = plumes;
   at(5.16, () => {
-    S.cast('伊弗利特', 'Radiant Plume（光輝炎柱）', 5.16, 3.7);
+    S.cast('伊弗利特', 'Radiant Plume（光輝炎柱）', 5.16, 3.7, true);
     for (const p of plumes) S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.PLUME_R, t0: 5.16, t1: 9.13, label: 'Radiant Plume' });
   });
   at(9.13, () => { for (const c of S.alive()) if (plumes.some((p) => inCircle(c.pos, p, K.PLUME_R))) S.kill(c, '被光輝炎柱（半徑 8 圓形）擊中'); });

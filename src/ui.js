@@ -1257,14 +1257,14 @@ function updateHud() {
   });
 
   let castHtml = '';
-  for (const c of sim.activeCasts().slice(-3)) {
+  const assist = S.mode === 'guide';
+  for (const c of sim.activeCasts().filter((x) => assist || !x.bare).slice(-3)) {
     const p = Math.max(0, Math.min(1, (sim.t - c.t0) / (c.t1 - c.t0)));
     const [big, en] = castName(c.name);
     castHtml += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div><div class="nm"><b>${big}</b><small>${zh(c.who)}${en ? '　' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div></div>`;
   }
   if (castHtml !== lastCastHtml) { $('casts').innerHTML = castHtml; lastCastHtml = castHtml; }
 
-  const assist = S.mode === 'guide';
   const lines = sim.feed.filter((f) => sim.t - f.t < 7 && sim.t >= f.t && (assist || !f.hint) && (!solo || f.slot === -1 || f.slot === sim.playerSlot)).slice(-3);
   const fh = lines.map((f) => `<div class="${f.slot === sim.playerSlot ? 'me' : ''}${/死亡/.test(f.text) ? ' bad' : ''}">${zh(f.text)}</div>`).join('');
   if (fh !== lastFeedHtml) { $('feed').innerHTML = fh; lastFeedHtml = fh; }
