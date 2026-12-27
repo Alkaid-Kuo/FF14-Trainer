@@ -78,8 +78,6 @@ function build(S) {
   const ifrit = s.ifrit;
   const plan = runPlan(R);
   const ESPOT = (b) => atBearing(b, K.EDGE_R);
-  const faceTank = () => { const c = S.mainTank(); ifrit.rot = Math.atan2(c.pos.x - ifrit.pos.x, c.pos.z - ifrit.pos.z); };   // 拉怪坦克倒地 → 面向另一位坦克
-  s.faceTank = faceTank;
   const HW1 = R.howl1, HW2 = R.howl2;
 
   // ---------------------------------------------------------------- 機制
@@ -93,9 +91,9 @@ function build(S) {
   };
 
   // 扇形的對象在讀條開始時就鎖定（讀條中坦克倒地也不會轉向別人）
-  const incinerate = (t) => { let tg = null; return S.hazard({
+  const incinerate = (t) => { let tg = null; S.aim(() => ifrit, t - 1.2, t + 0.3, () => tg.pos); return S.hazard({
     t0: t - 1.2, omen: t - 1.2, tRes: t, kind: 'cone', label: 'Incinerate（烈焰焚燒）', tankSafe: true, tankDmg: 40, buster: true,
-    geom: () => { tg = S.mainTank(); faceTank(); return { x: ifrit.pos.x, z: ifrit.pos.z, rot: ifrit.rot, half: K.INC_HALF, len: K.INC_LEN }; },
+    geom: () => { tg = S.mainTank(); ifrit.turnTo(tg.pos); return { x: ifrit.pos.x, z: ifrit.pos.z, rot: ifrit.rot, half: K.INC_HALF, len: K.INC_LEN }; },
     follow: (f) => { f.x = ifrit.pos.x; f.z = ifrit.pos.z; f.rot = Math.atan2(tg.pos.x - ifrit.pos.x, tg.pos.z - ifrit.pos.z); },
     castBy: ['伊弗利特', 'Incinerate', 1.2],
     killMsg: '被 Incinerate（伊弗利特正面扇形）擊中：非坦克不能站正面',
@@ -120,10 +118,11 @@ function build(S) {
   };
   const howl = (slotFn, tCast, tOn, dur, pulses) => {
     let who = slotFn();
-    const cur = () => who;
-    at(tCast, () => { S.cast('伊弗利特', 'Inferno Howl（灼熱咆哮）', tCast, 1.7); });
+    const cur = () => who, pick = () => { who = S.pickAlive(who, [H1, H2, D1, D2, D3, D4]); };   // 預定的補師倒地 → 點下一個活著的人
+    at(tCast, () => { pick(); S.cast('伊弗利特', 'Inferno Howl（灼熱咆哮）', tCast, 1.7); });
+    S.aim(() => ifrit, tCast, tOn + 0.3, () => S.chars[who].pos);   // 對著被點名的補師咆哮
     at(tOn, () => {
-      who = S.pickAlive(slotFn(), [H1, H2, D1, D2, D3, D4]);   // 預定的補師倒地 → 點下一個活著的人
+      pick();
       const h = S.chars[who]; h.searing = true; S.addStatus(h.slot, 'searing', dur); S.log(`${h.key} 被點名灼熱咆哮：遠離人群`, h.slot);
     });
     at(tOn + dur, () => { S.chars[who].searing = false; });
@@ -193,6 +192,7 @@ function build(S) {
 
   // ---------------------------------------------------------------- 時間軸：覺醒前
   at(2.93, () => { ifrit.visible = true; });
+  S.aim(() => ifrit, 2.93, 9.2, 'hold');   // 從出現到衝完都朝正前方（場地中心），不看坦克
   const dashFrom = R.openerBearing, dashEdge = ESPOT(dashFrom);
   S.hazard({
     t0: 5.12, tRes: 8.10, kind: 'rect', label: 'Crimson Cyclone（深紅旋風）', tankSafe: true, tankDmg: 80,
@@ -458,7 +458,7 @@ function build(S) {
 
 function tick(S, dt) {
   const s = S.s, ifrit = s.ifrit;
-  if (ifrit && !ifrit.dead && ifrit.visible && s.faceTank) s.faceTank();
+  if (ifrit && !ifrit.dead && ifrit.visible) S.faceTank(ifrit);
   for (const n of s.nails || []) {
     if (n.dead) continue;
     if (n.drainFrom !== undefined) { const i = n.order, kill = [57.66, 62.55, 66.03, 69.46][i]; n.hp = Math.max(0.02, Math.min(1, (kill - S.t) / (kill - 45))); }

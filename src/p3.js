@@ -129,7 +129,7 @@ function build(S) {
     for (const c of S.alive()) S.damage(c, pct, name, true);
   };
   // 順劈的對象在讀條開始時就鎖定（讀條中 MT 倒地也不會轉向人群）
-  const buster = (t, name) => { let mt = null; return S.hazard({
+  const buster = (t, name) => { let mt = null; S.aim(() => titan, t - 0.8, t + 0.2, () => mt.pos); return S.hazard({
     t0: t - 0.8, omen: t - 0.8, tRes: t, kind: 'cone', label: name, tankSafe: true, tankDmg: 55, buster: true,
     geom: () => { mt = S.mainTank(); return { x: titan.pos.x, z: titan.pos.z, rot: dirTo(mt.pos), half: K.BUSTER_HALF, len: K.BUSTER_LEN, npcIgnore: [mt.slot] }; },
     follow: (f) => { f.x = titan.pos.x; f.z = titan.pos.z; f.rot = dirTo(mt.pos); },
@@ -151,6 +151,7 @@ function build(S) {
   const W1 = [0, PI / 4, -PI / 4, PI / 2, -PI / 2], W2 = [PI / 8, -PI / 8, 3 * PI / 8, -3 * PI / 8, PI];
   const landslide = (i, tCast, tRes, tRes2) => {
     let l1 = [], l2 = [];
+    S.aim(() => titan, tCast, (tRes2 || tRes) + 0.3, 'hold');   // 讀條開始時轉向目標，之後不再跟著轉
     at(tCast, () => {
       const alive = S.alive();
       if (!alive.length) return;
@@ -158,7 +159,8 @@ function build(S) {
       R.lsTargets[i] = tg.key;
       S.cast('泰坦', `Landslide（地裂）`, tCast, tRes - tCast);
       S.log(`地裂目標：${tg.key}（從泰坦往 ${tg.key} 方向放 5 條直線，間隔 45°）`, -1, true);
-      const r0 = dirTo(tg.pos), o = { x: titan.pos.x, z: titan.pos.z };
+      titan.turnTo(tg.pos);
+      const r0 = titan.rot, o = { x: titan.pos.x, z: titan.pos.z };
       l1 = W1.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: 'Landslide（地裂）', tint: 'earth' }));
       if (tRes2) l2 = W2.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tRes2 - 0.02, assistFrom: tRes, t1: tRes2, label: 'Landslide（地裂・覺醒追加）', tint: 'earth' }));
     });
@@ -519,7 +521,7 @@ function build(S) {
 function tick(S, dt) {
   const s = S.s, titan = s.titan;
   // 泰坦面向 MT（跳躍時除外）
-  if (s.faceMT && titan.visible && !titan.dead) { const m = S.mainTank(); titan.rot = Math.atan2(m.pos.x - titan.pos.x, m.pos.z - titan.pos.z); }
+  if (s.faceMT && titan.visible && !titan.dead) S.faceTank(titan);
   for (const a of s.anim) if (S.t >= a.t0 && S.t <= a.t1 + dt) titan.lift = a.from + (a.to - a.from) * Math.min(1, (S.t - a.t0) / (a.t1 - a.t0));
   // 大怒震落點預覽（教學）
   if (s.kbPrev && S.t <= 43.0) {

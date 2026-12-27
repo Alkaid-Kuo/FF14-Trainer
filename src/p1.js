@@ -115,10 +115,10 @@ function build(S) {
     geom: () => { faceMT(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     castBy: ['迦樓羅', 'Slipstream', 2.2],
     killMsg: '被 Slipstream（迦樓羅正面扇形）擊中：非坦克不能站正面',
-  });
+  }) && S.aim(() => g, t0, t0 + 2.7, 'hold');
 
   // 扇形的對象在讀條開始時就鎖定（讀條中 MT 倒地也不會轉向別人）
-  const downburst = (tRes) => { let tg = null; return S.hazard({
+  const downburst = (tRes) => { let tg = null; S.aim(() => g, tRes - 2.5, tRes + 0.2, () => tg.pos); return S.hazard({
     t0: tRes - 4.5, omen: tRes - 2.5, assistFrom: tRes - 4.5, tRes, kind: 'cone', label: 'Downburst（下行突風）', tankSafe: true, tankDmg: 45, buster: true,
     geom: () => { tg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
     follow: (f) => { f.x = g.pos.x; f.z = g.pos.z; f.rot = Math.atan2(tg.pos.x - g.pos.x, tg.pos.z - g.pos.z); },
@@ -135,6 +135,7 @@ function build(S) {
       fx.follow = (f) => { const tg = S.chars[targetSlot]; f.x = src.pos.x; f.z = src.pos.z; f.rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z); };
     });
     at(tShow, () => S.cast(src.look === 'garuda' ? '迦樓羅' : src.name, 'Mistral Song', tShow, tRes - tShow));
+    S.aim(() => src, tShow, tRes + 0.3, () => S.chars[targetSlot].pos);   // 對著被點名的人
     at(tRes, () => {
       const tg = S.chars[targetSlot];
       const rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z);
@@ -210,6 +211,7 @@ function build(S) {
       fx.follow = (f) => { f.x = target.pos.x; f.z = target.pos.z; };
       S.cast('迦樓羅', 'Friction（烈風刃）', tCast, 1.7);
     });
+    S.aim(() => g, tCast, tRes, () => target.pos);
     at(tRes, () => {
       for (const c of S.alive()) if (inCircle(c.pos, target.pos, K.FRIC_R)) { S.damage(c, 15, 'Friction'); addThermal(c); }
     });
@@ -378,6 +380,7 @@ function build(S) {
     killMsg: '被覺醒邪輪旋風第 2 段（環形）擊中：要貼近迦樓羅（6.5 以內）',
   });
   let shareTg = null;
+  S.aim(() => g, 152.1, 154.8, () => shareTg.pos);
   S.hazard({
     t0: 152.1, omen: 152.1, tRes: 154.6, kind: 'cone', label: 'Downburst（覺醒）8 人分攤', tint: 'share', noKill: true,
     geom: () => { shareTg = mtc(); return { x: g.pos.x, z: g.pos.z, rot: g.rot, half: K.SLIP_HALF, len: K.SLIP_LEN }; },
@@ -605,7 +608,7 @@ function build(S) {
 function tick(S, dt) {
   const s = S.s;
   const g = s.garuda;
-  if (g && S.t >= 0 && g.visible && !g.dead && g.targetable) { const m = S.mainTank(); g.rot = Math.atan2(m.pos.x - g.pos.x, m.pos.z - g.pos.z); }
+  if (g && S.t >= 0 && g.visible && !g.dead && g.targetable) S.faceTank(g);
   for (const p of S.actors) {
     if (p.look !== 'plume' || p.dead || !p.drain) continue;
     p.hp = Math.max(0, p.hp - p.drain * dt);

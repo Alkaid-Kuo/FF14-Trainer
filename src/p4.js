@@ -194,6 +194,7 @@ function build(S) {
   };
   const laser = (t0, tRes) => {
     let tg = null;
+    S.aim(() => ult, t0, t0 + 2.0, () => tg.pos);   // 讀條時看著第 2 仇恨，放完轉回一仇
     S.hazard({
       t0, omen: t0, tRes, kind: 'circle', label: '誘導射線', tankSafe: true, tankDmg: 60, buster: true, busterTarget: () => tg,
       geom: () => { tg = offTank(); return { x: tg.pos.x, z: tg.pos.z, r: K.LASER_R, npcIgnore: [tg.slot] }; },
@@ -227,7 +228,8 @@ function build(S) {
   S.hazard({ t0: tb(34), tRes: tb(37), kind: 'rect', label: '深紅旋風（覺醒）', castBy: ['伊弗利特', '深紅旋風（覺醒）', 3.0],
     geom: () => ({ x: s.ifrit.pos.x, z: s.ifrit.pos.z, rot: Math.atan2(-s.ifrit.pos.x, -s.ifrit.pos.z), w: K.LANE_HALF * 2, len: 44 }), killMsg: '被深紅旋風（俯衝線）擊中' });
   at(tb(36.9), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.moveTo(o.x, o.z, 180); });
-  at(tb(37.2), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.pos.x = o.x; s.ifrit.pos.z = o.z; s.ifrit.goal = null; face(s.ifrit, { x: 0, z: 0 }); });
+  at(tb(37.2), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.pos.x = o.x; s.ifrit.pos.z = o.z; s.ifrit.goal = null; });
+  at(tb(37.7), () => face(s.ifrit, { x: 0, z: 0 }));
   for (const off of [-45, 45]) {
     S.hazard({ t0: tb(38), omen: tb(39.5), assistFrom: tb(38), tRes: tb(40), kind: 'rect', label: '十字火焰（減傷足夠，不致死）', noKill: true, tint: 'line',
       geom: () => { const e = atBearing(R.pi + 180 + off, 20); return { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: K.CROSS_HALF * 2, len: 44, harmless: true }; },
@@ -327,7 +329,9 @@ function build(S) {
       const tg = alive[Math.floor(R.ls[i] * alive.length)], o = from();
       R.lsTargets[i] = tg.key;
       S.cast(who, '地裂', tCast, tRes - tCast);
-      const r0 = Math.atan2(tg.pos.x - o.x, tg.pos.z - o.z);
+      const src = S.actors.find((a) => a.name === who && !a.dead);
+      src.turnTo(tg.pos); src.aims.push({ t1: (tRes2 || tRes) + 0.3, to: 'hold' });   // 讀條開始時轉向目標，之後不再跟著轉
+      const r0 = src.rot;
       l1 = W1.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: `地裂（${who}）`, tint: 'earth' }));
       if (tRes2) l2 = W2.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tRes2 - 0.02, assistFrom: tRes, t1: tRes2, label: '地裂（覺醒追加）', tint: 'earth' }));
     });
@@ -519,6 +523,7 @@ function build(S) {
     const h = S.chars[s.searWho];
     h.searing = true; S.addStatus(h.slot, 'searing', 29.5);
     S.cast('伊弗利特', '灼熱咆哮（覺醒）', tb(118), 1.0);
+    s.ifrit.aims.push({ t1: tb(120), to: () => h.pos });   // 對著被點名的補師咆哮
     S.log(`${h.key} 被點名灼熱咆哮：立刻往 C 點方向離開人群（每 6 秒一次，半徑 ${K.WIND_R}）`, h.slot, true);
   });
   at(tb(147.5), () => { S.chars[s.searWho].searing = false; });
@@ -544,8 +549,10 @@ function build(S) {
   S.hazard({ t0: tb(122), tRes: tb(125), kind: 'rect', label: '深紅旋風（覺醒）', castBy: ['伊弗利特', '深紅旋風（覺醒）', 3.0],
     geom: () => ({ x: s.ifrit.pos.x, z: s.ifrit.pos.z, rot: Math.atan2(-s.ifrit.pos.x, -s.ifrit.pos.z), w: K.LANE_HALF * 2, len: 44 }), killMsg: '被深紅旋風（伊弗利特的俯衝線）擊中' });
   const ifrLand = { x: 14.4 * mx, z: -14.2 };
+  at(tb(122), () => face(s.ifrit, { x: 0, z: 0 }));   // 咆哮看完補師，轉回俯衝方向
   at(tb(124.9), () => s.ifrit.moveTo(ifrLand.x, ifrLand.z, 180));
-  at(tb(125.1), () => { s.ifrit.pos.x = ifrLand.x; s.ifrit.pos.z = ifrLand.z; s.ifrit.goal = null; face(s.ifrit, { x: 0, z: 0 }); });
+  at(tb(125.1), () => { s.ifrit.pos.x = ifrLand.x; s.ifrit.pos.z = ifrLand.z; s.ifrit.goal = null; });
+  at(tb(125.6), () => face(s.ifrit, { x: 0, z: 0 }));
   for (const off of [-45, 45]) {
     S.hazard({ t0: tb(125.2), omen: tb(126.2), assistFrom: tb(125.2), tRes: tb(127), kind: 'rect', label: '十字火焰（減傷足夠，不致死）', noKill: true, tint: 'line',
       geom: () => { const e = atBearing(bearingOf(ifrLand) + off, 20); return { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: K.CROSS_HALF * 2, len: 44, harmless: true }; },
@@ -575,6 +582,7 @@ function build(S) {
   }
   const diffractive = (tRes) => {
     let tg = null;
+    S.aim(() => ult, tRes - 1.5, tRes + 0.3, () => tg.pos);
     S.hazard({
       t0: tRes - 1.5, omen: tRes - 1.5, tRes, kind: 'cone', label: '擴散射線', tankSafe: true, tankDmg: 50, buster: true,
       geom: () => { tg = S.mainTank(); return { x: ult.pos.x, z: ult.pos.z, rot: Math.atan2(tg.pos.x - ult.pos.x, tg.pos.z - ult.pos.z), half: K.DIFF_HALF, len: K.DIFF_LEN, npcIgnore: [tg.slot] }; },
@@ -666,6 +674,7 @@ function build(S) {
       fx.follow = (f) => { const t = S.chars[sg.tgt].pos; f.x = sg.src.pos.x; f.z = sg.src.pos.z; f.rot = Math.atan2(t.x - sg.src.pos.x, t.z - sg.src.pos.z); };
     });
     at(tb(200), () => S.cast(k ? 'Chirada' : 'Suparna', '寒風之歌', tb(200), 2.5));
+    S.aim(() => s.clones[k], tb(200), tb(202.8), () => S.chars[s.songs[k].tgt].pos);   // 對著被點名的人
     at(tb(202.5), () => {
       const sg = s.songs[k], src = sg.src.pos, tg = S.chars[sg.tgt];
       const rot = Math.atan2(tg.pos.x - src.x, tg.pos.z - src.z);
@@ -737,6 +746,7 @@ function build(S) {
     s.pillarWho = S.pickAlive(SU.pillar, [SU.pillar, ...NON_TANKS_ORDER]);
     S.mark(s.pillarWho, 'pillar', tb(203), tb(213));
     S.cast('究極神兵', '光柱', tb(203), 1.0);
+    ult.aims.push({ t1: tb(204.2), to: () => S.chars[s.pillarWho].pos });
     S.log(`光柱點名 ${ROLES[s.pillarWho].key}：腳下連續 6 次小範圍，人群要一直移動`, -1, true);
   });
   for (let k = 0; k < 6; k++) {
@@ -768,6 +778,8 @@ function build(S) {
     geom: () => ({ x: ult.pos.x, z: ult.pos.z, rot: LPATH[SU.lasers[i]], w: K.MLASER_W, len: 44 }),
     killMsg: '被魔科學激光擊中（3 條固定路徑之一，讀條時避開 3 條路徑）',
   }));
+  [206, 210, 214].forEach((t, i) => at(tb(t), () => { ult.rot = LPATH[SU.lasers[i]]; }));   // 讀條開始時轉向激光的方向
+  at(tb(217.5), () => face(ult, { x: 0, z: 0 }));
   // 3:32 迦樓羅、伊弗利特回來；泰坦覺醒地裂、中高壓（OT 擋）、烈焰碎擊
   at(tb(212), () => {
     show(s.garuda, true); s.garuda.pos.x = -14.2; s.garuda.pos.z = -14.0;
@@ -1096,7 +1108,7 @@ function predationPlan(S) {
 
 function tick(S, dt) {
   const s = S.s, u = s.ultima;
-  if (s.faceTank && u.visible && !u.dead) { const m = S.mainTank(); u.rot = Math.atan2(m.pos.x - u.pos.x, m.pos.z - u.pos.z); }
+  if (s.faceTank && u.visible && !u.dead) S.faceTank(u);
   // 魔導浮游炮：法系 LB3 打到 → 4 秒後消失（其他人補刀）
   if (s.bits.length && !s.bitsDown) {
     const l = S.lbLog.find((x) => x.kind === 'caster' && x.lv >= 3 && x.t >= LB_TASKS[0].from - 0.6 && x.t <= LB_TASKS[0].by);

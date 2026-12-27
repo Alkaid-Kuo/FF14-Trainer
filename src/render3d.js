@@ -432,7 +432,7 @@ class Renderer3D {
       case 'feather': m = MD.plume(0xc8f59a, 0x3a9a2a); m.float.scale.setScalar(1.9); break;
       default: m = MD.shard(); break;
     }
-    const info = { m, label: null, badgeKey: '', badge: null, blob: this.blob(BLOB_R[a.look]), pose: { t: 0, raise: 0, strike: 0, walk: 0, phase: 0, stomp: 0 }, wasCast: false, fade: 1, px: 0, pz: 0 };
+    const info = { m, label: null, badgeKey: '', badge: null, blob: this.blob(BLOB_R[a.look]), pose: { t: 0, raise: 0, strike: 0, walk: 0, phase: 0, stomp: 0 }, wasCast: false, fade: 1, px: 0, pz: 0, yaw: 0, shown: false };
     info.blob.position.y = 0.02; m.group.add(info.blob);
     const labelY = { garuda: 8.6, sister: 6.6, ifrit: 8.0, ifrit_clone: 6.9, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 11.0, lahabrea: 4.6, bit: 2.6 }[a.look];
     const bg = { garuda: 'rgba(8,40,28,0.85)', ifrit: 'rgba(60,12,8,0.85)', ifrit_clone: 'rgba(60,12,8,0.8)', nail: 'rgba(60,20,8,0.85)', titan: 'rgba(56,38,16,0.85)', ultima: 'rgba(36,24,70,0.85)', lahabrea: 'rgba(50,8,8,0.85)' }[a.look];
@@ -903,7 +903,11 @@ class Renderer3D {
       // 跳到空中（泰坦）：往上飛出畫面，地上的影子跟著變化
       const ly = a.lift ? a.lift * a.lift * 40 : 0;
       g.position.set(ap.x, ly, ap.z);
-      g.rotation.y = irot(a, o.alpha);
+      // 轉身要花時間（最快每秒 9 弧度）；瞬移或重新出現時直接朝向新方向
+      const yaw = irot(a, o.alpha), turn = U.angDiff(yaw, info.yaw);
+      info.yaw = info.shown ? info.yaw + Math.sign(turn) * Math.min(Math.abs(turn), Math.max(Math.abs(turn) * 8, 0.6) * dts, 9 * dts) : yaw;
+      info.shown = a.visible;
+      g.rotation.y = info.yaw;
       info.blob.position.y = 0.02 - ly;
       if (a.look === 'titan') {
         const k = 1 + (a.lift || 0) * 0.8; info.blob.scale.set(BLOB_R.titan * k, BLOB_R.titan * k, 1); info.blob.material.opacity = 0.5 * (1 - (a.lift || 0) * 0.6);

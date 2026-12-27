@@ -153,8 +153,10 @@ class Actor {
     this.goal = null; this.speed = 0;
     this.hp = 1; this.blue = false; this.tint = null; this.dead = false;
     this.lift = 0;                     // 跳到空中的高度比例（0 = 地面，1 = 看不見的高空）
+    this.aims = [];                    // 招式指定的朝向：{ t1, to }（見 Sim.aim）
   }
   moveTo(x, z, speed) { this.goal = { x, z }; this.speed = speed; }
+  turnTo(p) { this.rot = Math.atan2(p.x - this.pos.x, p.z - this.pos.z); }
   stepMove(dt) {
     if (!this.goal) return;
     const dx = this.goal.x - this.pos.x, dz = this.goal.z - this.pos.z, d = Math.hypot(dx, dz), m = this.speed * dt;
@@ -252,6 +254,21 @@ class Sim {
   activeMarks() { return this.marks.filter((m) => this.t >= m.t0 && this.t <= m.t1); }
   activeCasts() { return this.casts.filter((c) => this.t >= c.t0 && this.t <= c.t1); }
   actor(look, name, x, z, rot) { const a = new Actor(look, name, x, z, rot); a.id = (this.actorSeq = (this.actorSeq || 0) + 1); this.actors.push(a); return a; }
+  /** 招式在 t0～t1 決定 Boss 的朝向。who 回傳 Boss（排時間軸時可能還沒出場）；to 回傳要一路看著的位置，或 'hold'＝維持當下的方向。 */
+  aim(who, t0, t1, to) { this.at(t0, () => { who().aims.push({ t1, to }); }); }
+  /** 面向拉怪的坦克。招式有指定朝向、或正在讀條時不轉身。 */
+  faceTank(a) {
+    if (a.aims.length || this.activeCasts().some((c) => c.who === a.name)) return;
+    a.turnTo(this.mainTank().pos);
+  }
+  /** 套用招式指定的朝向（重疊時後開始的優先）。 */
+  aimStep() {
+    for (const a of this.actors) {
+      if (!a.aims.length) continue;
+      a.aims = a.aims.filter((x) => this.t <= x.t1);
+      if (a.aims.length && a.aims[a.aims.length - 1].to !== 'hold') a.turnTo(a.aims[a.aims.length - 1].to());
+    }
+  }
   despawn(a) { if (!a) return; a.dead = true; a.visible = false; }
   alive() { return this.chars.filter((c) => c.alive); }
 
@@ -472,6 +489,7 @@ class Sim {
     }
     this.t = t1;
     this.entities(dt);
+    this.aimStep();
     if (this.phase.tick) this.phase.tick(this, dt);
     this.skillStep(dt);
     this.fxStep();
