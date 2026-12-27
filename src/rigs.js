@@ -80,22 +80,23 @@ function animateIfrit(m, p) {
 
 // ------------------------------------------------------------------ 泰坦
 function titan() {
-  const m = make('titan', 'titan', { glow: 4 }); return m;
+  const m = make('titan', 'titan', { glow: 4, rim: 0.12 }); return m;
 }
 function animateTitan(m, p) {
-  const { t, raise, strike, walk, phase } = p, b = m.b, st = sin(p.stomp * PI), br = sin(t * 1.1);
-  b.hips.position.y = m.rest.hips.y + br * 0.03 - st * 0.18 + Math.abs(sin(phase)) * walk * 0.14 - strike * 0.25;
-  b.spine.rotation.x = 0.08 - raise * 0.14 + strike * 0.26 + st * 0.08; b.chest.rotation.x = 0.12 - raise * 0.22 + strike * 0.3 + br * 0.018; b.chest.rotation.y = sin(phase) * walk * 0.12;
-  b.neck.rotation.x = -0.05 - br * 0.02; b.head.rotation.x = -0.12 + raise * 0.05 + strike * 0.1 + sin(t * 0.7) * 0.03; b.head.rotation.y = (1 - raise) * sin(t * 0.45) * 0.14;
-  b.jaw.rotation.x = 0.03 + raise * 0.3 + strike * 0.35; b.mane.rotation.x = sin(t * 1.4) * 0.05 + walk * 0.15; b.mane.rotation.z = sin(t * 1.1) * 0.04;
-  b.mane2.rotation.x = sin(t * 1.4 - 0.7) * 0.07 + walk * 0.12 - strike * 0.2; b.mane2.rotation.y = sin(t * 1.1 - 0.6) * 0.08; b.mane3.rotation.x = sin(t * 1.4 - 1.5) * 0.1 + walk * 0.1 - strike * 0.25; b.mane3.rotation.y = sin(t * 1.1 - 1.3) * 0.14;
+  // 模型本身就是待機姿勢（下巴貼著胸口、沒有脖子），脖子與頭只能小幅轉，前傾由脊椎和胸口帶
+  const { t, raise, strike, walk, phase } = p, b = m.b, st = sin(p.stomp * PI), br = sin(t * 1.1), low = strike + st * 0.7, wk = Math.min(1, walk * 2), tri = Math.asin(sin(phase)) / (PI / 2);
+  b.hips.position.y = m.rest.hips.y + br * 0.01 - low * 0.217 - (1 - Math.cos(0.58 * tri * wk)) * 1.9;   // 蹲下、跨步時身體降低的量剛好等於腿彎掉的長度，踩地的腳才不會浮起或陷進地裡
+  b.spine.rotation.x = -raise * 0.1 + strike * 0.24 + st * 0.06 + walk * 0.05; b.chest.rotation.x = -raise * 0.18 + strike * 0.28 + br * 0.016 + walk * 0.04; b.chest.rotation.y = sin(phase) * walk * 0.1;
+  b.neck.rotation.x = -strike * 0.06; b.head.rotation.x = -raise * 0.1 - strike * 0.12 - br * 0.012 + sin(t * 0.7) * 0.015; b.head.rotation.y = (1 - raise) * sin(t * 0.45) * 0.09;
+  b.jaw.rotation.x = 0.01 + raise * 0.2 + strike * 0.24; b.mane.rotation.x = 0.02 + sin(t * 1.4) * 0.03 + walk * 0.03 - strike * 0.1; b.mane.rotation.z = sin(t * 1.1) * 0.04;
+  b.mane2.rotation.x = sin(t * 1.4 - 0.7) * 0.05 + walk * 0.04 - strike * 0.12; b.mane2.rotation.y = sin(t * 1.1 - 0.6) * 0.08; b.mane3.rotation.x = sin(t * 1.4 - 1.5) * 0.09 + walk * 0.04 + strike * 0.1; b.mane3.rotation.y = sin(t * 1.1 - 1.3) * 0.14;
   for (const [s, k, sx] of [['R', 0, 1], ['L', PI, -1]]) {
-    const sw = sin(phase + k) * walk, lift = max(0, Math.cos(phase + k)) * walk, foot = s === 'R' ? st : 0;
-    b['armU.' + s].rotation.x = -raise * 2.1 - strike * 1.0 + sw * 0.35 + st * 0.35 + br * 0.02; b['armU.' + s].rotation.z = sx * (-0.4 + raise * 0.3 + br * 0.015);   // 模型的手臂是張開的（才不會跟身側黏住），待機時放下來
-    b['armL.' + s].rotation.x = -0.18 - raise * 0.7 + strike * 0.25 - Math.abs(sw) * 0.2; b['hand.' + s].rotation.x = -raise * 0.2 + strike * 0.2;
-    b['legU.' + s].rotation.x = -sw * 0.45 - foot * 0.75 - strike * 0.18; b['legL.' + s].rotation.x = lift * 0.6 + foot * 0.85 + strike * 0.3; b['foot.' + s].rotation.x = -lift * 0.15 - foot * 0.1 - strike * 0.12;
+    const sw = (s === 'R' ? tri : -tri) * wk, lift = max(0, Math.cos(phase + k)) * wk, foot = s === 'R' ? st : 0;   // 踩地的腿等速往後推，一步的長度剛好等於他移動的速度，腳才不會滑
+    b['armU.' + s].rotation.x = -raise * 2.1 - strike * 0.6 + sin(phase + k) * wk * 0.24 + st * 0.35 + br * 0.015; b['armU.' + s].rotation.z = sx * (-0.4 + raise * 0.34 + strike * 0.08 + br * 0.012);   // 模型的手臂是張開的（才不會跟身側黏住），待機時放下來
+    b['armL.' + s].rotation.x = -raise * 0.75 + strike * 0.1 - Math.abs(sw) * 0.16; b['hand.' + s].rotation.x = -raise * 0.2 + strike * 0.2;
+    b['legU.' + s].rotation.x = -sw * 0.58 - lift * 0.35 - foot * 0.65 - low * 0.32; b['legL.' + s].rotation.x = lift * 0.85 + foot * 0.75 + low * 0.6; b['foot.' + s].rotation.x = sw * 0.58 - lift * 0.4 - foot * 0.1 - low * 0.28;
   }
-  m.mat.emissiveIntensity = 3 + sin(t * 3.1) * 0.5 + raise * 3 + strike * 3;
+  m.mat.emissiveIntensity = 2.7 + sin(t * 3.1) * 0.4 + raise * 2 + strike * 2;
 }
 
 // ------------------------------------------------------------------ 迦樓羅（分身：同一份貼圖換色）
