@@ -27,27 +27,54 @@ function emitter(m, bone, pos) {
 
 // ------------------------------------------------------------------ 伊弗利特
 function ifrit(variant) {
-  const m = make('ifrit', 'ifrit', { glow: 5, swap: variant === 'blue' ? 'bgr' : undefined, scale: variant === 'boss' ? 1 : 0.86 });
-  m.flameCol = variant === 'blue' ? 0x5ab4ff : 0xff7a2a;
-  for (const s of [-1, 1]) emitter(m, 'chest', [s * 0.75, 3.95, 0.7]);
-  emitter(m, 'spine', [0, 4.3, -0.4]); emitter(m, 'tail4', [0, 3.3, -5.9]);
+  const m = make('ifrit', 'ifrit', { glow: 5, swap: variant === 'blue' ? 'bgr' : undefined, scale: variant === 'boss' ? 1.07 : 0.92 });
+  m.flameCol = variant === 'blue' ? 0x5ab4ff : 0xff7a2a; m.at = { hand: where(m.b['hand.R']).p, foot: where(m.b['foot.R']).p }; m.rush = 0; m.was = [0, 0, 0];      // at：靜止時手腕、腳跟的位置；rush、was：俯衝的程度、上一幀的時間與位置
+  for (const s of [-1, 1]) emitter(m, 'chest', [s * 0.8, 5.65, 1.0]);
+  emitter(m, 'spine', [0, 6.45, -0.6]); emitter(m, 'tail4', [0, 5.3, -5.2]);
   return m;
 }
+/** 骨頭目前在模型座標裡的旋轉與位置。 */
+function where(b) {
+  const q = new T.Quaternion(), p = new T.Vector3();
+  for (let x = b; x && x.isBone; x = x.parent) { p.applyQuaternion(x.quaternion).add(x.position); q.premultiply(x.quaternion); }
+  return { q, p };
+}
+/** 以 a 為 x 軸、n 為 y 軸的朝向。 */
+function facing(a, n) {
+  const x = a.clone().normalize(), y = n.clone().addScaledVector(x, -n.dot(x)).normalize();
+  return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, new T.Vector3().crossVectors(x, y)));
+}
+/** 兩節肢體的反向運動學：u（上臂）→ l（前臂）→ e（手），手腕落在模型座標 to、手的朝向是 turn，手肘往 pole 那邊頂。身體怎麼動，手腳都會踩在原地。 */
+function reach(m, u, l, e, to, pole, turn) {
+  const b = m.b, A = m.rest[l], B = m.rest[e], up = where(b[u].parent), D = to.clone().sub(b[u].position.clone().applyQuaternion(up.q).add(up.p));
+  const la = A.length(), lb = B.length(), d = Math.min(D.length(), (la + lb) * 0.998); D.normalize();
+  const x = (la * la - lb * lb + d * d) / (2 * d), side = pole.clone().addScaledVector(D, -pole.dot(D)).normalize();
+  const a = D.clone().multiplyScalar(x).addScaledVector(side, Math.sqrt(max(0, la * la - x * x))), c = D.clone().multiplyScalar(d).sub(a), n = a.clone().cross(c), n0 = A.clone().cross(B);
+  const q1 = facing(a, n).multiply(facing(A, n0).invert()), q2 = facing(c, n).multiply(facing(B, n0).invert());
+  b[u].quaternion.copy(up.q.invert().multiply(q1)); b[l].quaternion.copy(q1.invert().multiply(q2)); b[e].quaternion.copy(q2.invert().multiply(turn));
+}
+/** 走路的一步：回傳 [前後, 抬高 0～1]。前半圈抬起往前跨，後半圈等速往後推（位移跟移動速度一致，才不會滑步）。 */
+function step(ph) { const u = ((ph / PI) % 2 + 2) % 2, r = 0.98; return u < 1 ? [-r * Math.cos(u * PI), sin(u * PI)] : [r * (3 - 2 * u), 0]; }
 function animateIfrit(m, p) {
-  const { t, raise, strike, walk, phase } = p, b = m.b, br = sin(t * 1.6);
-  // 讀條時前半身撐起、仰頭，出招時往下砸
-  b.hips.position.y = m.rest.hips.y + br * 0.02 + Math.abs(sin(phase)) * walk * 0.1 - raise * 0.12;
-  b.spine.rotation.x = -raise * 0.2 + strike * 0.1; b.chest.rotation.x = -raise * 0.26 + strike * 0.22 + br * 0.014;
-  b.neck.rotation.x = raise * 0.05 + strike * 0.15 - br * 0.02; b.head.rotation.x = -raise * 0.12 + strike * 0.25 + (1 - raise) * sin(t * 0.9) * 0.06;
-  b.neck.rotation.y = (1 - raise) * sin(t * 0.5) * 0.1; b.head.rotation.y = (1 - raise) * sin(t * 0.5 - 0.4) * 0.14;
+  // 俯衝（一幀移動一大段）時不管有沒有在讀條，都前半身壓低、四肢著地撲過去，停下來再回到原本的動作
+  const { t, walk, phase } = p, { x, z } = m.group.position, dt = t - m.was[0]; m.rush = dt > 0 && dt < 0.2 && Math.hypot(x - m.was[1], z - m.was[2]) > dt * 30 ? 1 : max(0, m.rush - max(0, dt) * 3); m.was = [t, x, z];
+  const raise = p.raise * (1 - m.rush), strike = max(p.strike, m.rush), b = m.b, br = sin(t * 1.6), go = Math.min(1, walk * 2), calm = 1 - raise, h0 = (1 - go) * calm * max(0, 1 - strike * 1.6), hang = h0 * h0 * (3 - 2 * h0);
+  // 待機時一手撐地、另一手懸在胸前（hang）；讀條時前半身撐起、雙手離地張開、仰頭咆哮；出招時整個前半身砸回地上
+  b.hips.position.set(sin(t * 0.55) * 0.05 * calm, m.rest.hips.y - 0.12 + br * 0.025 - go * 0.14 + Math.abs(sin(phase)) * walk * 0.1 + raise * 0.05 - strike * 0.45, m.rest.hips.z);
+  b.hips.rotation.x = -0.02 - raise * 0.05; b.spine.rotation.set(-raise * 0.22 + strike * 0.1, hang * 0.05, 0); b.chest.rotation.set(0.01 - raise * 0.32 + strike * 0.16 + br * 0.014, hang * 0.08 - sin(phase) * walk * 0.06, sin(t * 0.55) * 0.02 * calm - hang * 0.05);
+  b.neck.rotation.set(-0.02 + raise * 0.16 + strike * 0.02 - br * 0.02, calm * sin(t * 0.5) * 0.1 - hang * 0.08, 0); b.head.rotation.set(0.1 - raise * 0.12 + strike * 0.06 + calm * sin(t * 0.9) * 0.05, calm * sin(t * 0.5 - 0.4) * 0.14 - hang * 0.05, 0);
   b.jaw.rotation.x = 0.06 + raise * 0.42 + strike * 0.3 + max(0, br) * 0.04;
-  for (const [s, k] of [['R', 0], ['L', PI]]) {
-    const st = sin(phase + k) * walk, lift = max(0, Math.cos(phase + k)) * walk;
-    b['armU.' + s].rotation.x = raise * 0.1 - strike * 0.25 - st * 0.5; b['armU.' + s].rotation.z = (s === 'R' ? 1 : -1) * raise * 0.16;
-    b['armL.' + s].rotation.x = raise * 0.35 - lift * 0.6 - st * 0.1 - strike * 0.1; b['hand.' + s].rotation.x = lift * 0.7 + raise * 0.1;
-    b['legU.' + s].rotation.x = st * 0.5 + raise * 0.12; b['legL.' + s].rotation.x = lift * 0.55; b['foot.' + s].rotation.x = -lift * 0.35 - raise * 0.12;
+  // 站姿左右錯開：右手撐在前面、左手懸著，後腿右後左前
+  for (const [s, sx, k, hx, hz, fz] of [['R', 1, 0, 0.1, 0.45, -1.1], ['L', -1, PI, 0.05, 0.1, 0.75]]) {
+    const [az, ay] = step(phase + k), [lz, ly] = step(phase + k + PI), rest = 1 - go, W = m.at.hand, K = m.at.foot, h = sx < 0 ? hang : 0;
+    const hand = new T.Vector3(sx * (W.x + hx * rest), W.y + ay * 0.7 * go, W.z + hz * rest + (az - 0.25) * go).lerp(new T.Vector3(sx * 2.8, 3.85 + sx * 0.25, 2.6), raise * raise).lerp(new T.Vector3(-1.2 + sin(t * 0.8) * 0.05, 3.35 + br * 0.07, 2.05 + sin(t * 0.8 + 1) * 0.05), h);
+    const pole = new T.Vector3(sx * 0.35, -0.05, -1).lerp(new T.Vector3(sx * 1.5, 0.35 + br * 0.05, -0.8), raise).lerp(new T.Vector3(-1.2, -0.1, -0.7), h);      // 撐地的手：手肘朝後，上臂近乎垂直；懸著的手：手肘往外頂
+    reach(m, 'armU.' + s, 'armL.' + s, 'hand.' + s, hand, pole, new T.Quaternion().setFromEuler(new T.Euler(ay * go * 0.3 - raise * 0.5 + h * (1.35 + sin(t * 0.8 + 0.6) * 0.06), sx * (0.1 * rest + raise * 0.2) * (1 - h) - h * 0.15, h * 0.12))); b['fing.' + s].rotation.x = h * (0.75 + sin(t * 0.8 + 0.2) * 0.08) + raise * 0.2 + ay * go * 0.2;
+    reach(m, 'legU.' + s, 'legL.' + s, 'foot.' + s, new T.Vector3(sx * (K.x + 0.12 * rest), K.y + ly * 0.4 * go, K.z + fz * rest + lz * go), new T.Vector3(sx * 0.5, 0.3, 1), new T.Quaternion().setFromEuler(new T.Euler(ly * go * 0.25, sx * 0.12, 0)));
+    b['cap.' + s].quaternion.identity().slerp(b['armU.' + s].quaternion, 0.5);      // 肩甲只跟著上臂轉一半
+    b['spur.' + s].rotation.set(sin(t * 0.8 - 0.5) * 0.03 + raise * 0.18 - strike * 0.12, sx * raise * 0.12, sx * (sin(t * 0.8) * 0.03 + raise * 0.2 - strike * 0.1));
   }
-  for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 1.3 - i * 0.55) * 0.16; b['tail' + i].rotation.x = -0.02 + raise * 0.09 + sin(t * 0.9 - i * 0.4) * 0.05; }
+  for (let i = 1; i <= 4; i++) { b['tail' + i].rotation.y = sin(t * 1.3 - i * 0.55) * 0.13; b['tail' + i].rotation.x = -0.02 + raise * 0.09 + sin(t * 0.9 - i * 0.4) * 0.05; }
   m.mat.emissiveIntensity = 4.2 + sin(t * 2.6) * 0.8 + raise * 4 + strike * 3;
 }
 
