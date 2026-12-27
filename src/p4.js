@@ -27,7 +27,7 @@ const K = {
   PLAN_R: 17.2, PLAN_MARGIN: 1.3,
   // P4C 爆擊之究極幻想
   EYE_IN: 12, WOL_R: 6, CRUSH_R: 4, CRUSH_NEED: 6, MESO_R: 3, PASS_HALF: 1.0, WIND_R: 14,
-  ORB: [3.2, -5.0], ORB_TOUCH: 1.4, ORB_BLAST: 6.0, ORB_LIFE: 5.5,
+  ORB: [3.2, -5.0], ORB_TOUCH: 1.4, ORB_SOAK: 2.2, ORB_BLAST: 6.0, ORB_LIFE: 5.5,
   PLUME_C_R: 8, DIFF_HALF: PI / 3, DIFF_LEN: 18, VULCAN_KB: 15,
   // P4D 亂擊之究極幻想
   ERUPT_D_R: 8, SONG_HALF: 2.5, SONG_LEN: 40, GW_R: 8, GSONG_HALF: PI * 75 / 180, GSONG_LEN: 21.7,
@@ -91,7 +91,7 @@ function setup(S) {
   s.ultima = S.actor('ultima', '究極神兵', 0, -9.2, 0);
   s.ultima.visible = false; s.ultima.targetable = false;
   s.bits = []; s.laha = null; s.garuda = null; s.ifrit = null; s.titan = null; s.clones = [];
-  s.charges = 0; s.woken = false;
+  s.charges = 0; s.woken = false; s.aether = 0;
   s.orbs = []; s.feathers = []; s.featherOn = false; s.steer = []; s.meso = {}; s.mesoBy = {}; s.mesoLog = []; s.songs = [null, null]; s.gw = [null, null];
   s.searWho = null; s.gaolWho = null; s.pillarWho = null;
   for (const k of [OT, H1, H2, D4]) S.chars[k].thermal = 1;   // P1 遺留的低氣壓（擋中高壓用）
@@ -1065,13 +1065,17 @@ function popOrb(S, o, by) {
   S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.ORB_BLAST, t0: S.t, t1: S.t + 0.4, label: '以太炸彈爆炸', tint: 'meso', harmless: true });
   S.sound('boom');
   by.stats.orbPops = (by.stats.orbPops || 0) + 1;
+  // 每有一人撞球，以太槽 +1（帶到 P5：槽數越多，以太球越晚融合）；究極神兵會向撞球的人連一條紫線
+  const soak = S.alive().filter((c) => dist(c.pos, p) <= K.ORB_SOAK);
+  S.s.aether += soak.length;
+  S.tethers.push({ kind: 'aether', t0: S.t, t1: S.t + 2.5, ends: () => soak.filter((c) => c.alive).map((c) => [S.s.ultima.pos, c.pos]) });
   for (const c of S.alive()) {
     if (dist(c.pos, p) > K.ORB_BLAST) continue;
     if (c === by) { S.damage(c, 20, '以太炸彈', true); continue; }
     S.damage(c, 30, '以太炸彈爆炸（離撞球的人太近）');
     c.stats.orbHits = (c.stats.orbHits || 0) + 1;
   }
-  S.log(`${by.key} 撞掉以太炸彈`, by.slot);
+  S.log(`${by.key} 撞掉以太炸彈（以太槽 ${S.s.aether}）`, by.slot);
 }
 /** 羽毛雨離開位置：以攻略位置為準，但自動與鎖定位置拉開距離。 */
 function repel(p, spots, minD) {
@@ -1277,7 +1281,7 @@ const ROLE_DESC = [
 ];
 
 PHASES.p4 = {
-  id: 'p4', name: 'P4 究極神兵', short: '究極神兵', preRoll: -3, end: K.END, maxCharges: 0, chargeLabel: '',
+  id: 'p4', name: 'P4 究極神兵', short: '究極神兵', preRoll: -3, end: K.END, maxCharges: 0, chargeLabel: '', aether: 'count',
   bossLook: ['bit', 'lahabrea', 'ultima'], bossR: 4, activeTank: (S) => S.s.tank,
   waymarks: { 2: [K.WM2[0], K.WM2[1]] },   // 攻略 P4 的 2 號標點（花崗石牢跑這裡）
   checkpoints: CHECKPOINTS, cues: CUES, roleDesc: ROLE_DESC,

@@ -29,6 +29,10 @@ const STATUS_DEF = {
   doom: { name: '死亡宣告（治療 LB3 才能解除）', icon: '死', color: '#9b4dff' },
   down: { name: '擊倒（無法行動）', icon: '倒', color: '#c0a060' },
   sticky: { name: '吸附式炸彈（倒數結束爆炸）', icon: '彈', color: '#ff5a5a' },
+  sticky1: { name: '吸附以太炸彈（第 1 隻蠻神時爆炸，全員分攤）', icon: '彈', color: '#ff5a5a' },
+  sticky2: { name: '吸附以太炸彈（第 2 隻蠻神時爆炸，全員分攤）', icon: '彈', color: '#ff5a5a' },
+  sticky3: { name: '吸附以太炸彈（第 3 隻蠻神時爆炸，全員分攤）', icon: '彈', color: '#ff5a5a' },
+  lifted: { name: '魔導拘束（狂暴處決）', icon: '縛', color: '#c47bff' },
   // 技能
   swift: { name: '即刻詠唱', icon: '即', color: '#c58cff' },
   sprint: { name: '衝刺', icon: '衝', color: '#6fd3ff' },
@@ -168,12 +172,12 @@ class Actor {
 const PHASES = {};
 
 class Sim {
-  /** opts: { phase, seed, playerSlot, autoPlayer, stopOnDeath, onDeath?, startPos?, preRoll?, variant?, remote?, dead?, lb?, carry? }
+  /** opts: { phase, seed, playerSlot, autoPlayer, stopOnDeath, onDeath?, startPos?, preRoll?, variant?, remote?, dead?, lb?, carry?, aether? }
       startPos / preRoll：完整體驗模式接續上一階段時，沿用上一階段結束時的位置，preRoll 0＝無倒數直接開始。
       variant：打法（例如 P3 的 'regular' / 'suicide'）。
       remote：連線時其他真人玩家的職位（位置由網路傳來，不由 AI 控制）。
       onDeath：'stop'（預設，有人死亡就失敗）或 'continue'（繼續打：倒地可以復活，真人全倒地才結束）。
-      dead / lb / carry：完整體驗接續上一階段的倒地者、極限技量表、技能冷卻。 */
+      dead / lb / carry / aether：完整體驗接續上一階段的倒地者、極限技量表、技能冷卻、以太槽。 */
   constructor(opts) {
     this.phase = PHASES[opts.phase || 'p1'];
     this.seed = opts.seed >>> 0;
@@ -203,6 +207,7 @@ class Sim {
     this.tankSwap = null;              // 倒地過的坦克：另一位坦克接手拉怪，直到下一次走位時他已起身
     this.guides = ROLES.map(() => ({ cur: null, next: null }));   // 每個職位各自的教學指引（連線時每人看自己的）
     this.s = {};                       // 階段自訂狀態
+    this.carryAether = opts.aether === undefined ? null : opts.aether;   // 上一階段帶來的以太槽（null＝單獨練這個階段）
     this.roll = this.phase.roll(this.seed);
 
     const start = opts.startPos || this.phase.start(this.roll);
@@ -580,7 +585,7 @@ class Sim {
 
   /** 繼續打模式：真人全部倒地、沒有人正在救（也沒有人能救）就結束。 */
   checkWipe() {
-    if (!this.keepGoing || this.status !== 'running') return;
+    if (!this.keepGoing || this.status !== 'running' || (this.phase.holdWipe && this.phase.holdWipe(this))) return;
     const hs = [...this.humans].map((s) => this.chars[s]);
     if (!hs.every((c) => !c.alive && !this.waitingPlan(c))) { this.wipeT = null; return; }
     if (this.wipeT === null) this.wipeT = this.t;
@@ -616,6 +621,9 @@ class Sim {
 
   get charges() { return this.s.charges || 0; }
   get woken() { return !!this.s.woken; }
+  /** 以太槽：P4 撞以太炸彈累積的格數；gauge 是 P5 結尾的充能進度（0～1，還沒開始是 null）。 */
+  get aether() { return this.s.aether || 0; }
+  get gauge() { return this.s.gauge === undefined ? null : this.s.gauge; }
   /** 結算檢查（slot 省略＝本機玩家）。 */
   objectives(slot) { return this.phase.objectives(this, slot === undefined ? this.playerSlot : slot); }
   badge(c) {
