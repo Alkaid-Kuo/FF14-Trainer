@@ -11,7 +11,7 @@ const IDX = { MT: 0, OT: 1, H1: 2, H2: 3, D1: 4, D2: 5, D3: 6, D4: 7 };
 
 const K = {
   SLIP_HALF: PI / 4, SLIP_LEN: 11.7, SONG_HALF: 2.5, SONG_LEN: 40,
-  GW_R: 6.5, WHEEL_R: 8.4, WHEEL_IN2: 6.5, EYE_IN: 12, EYE_OUT: 25, GIGA_R: 5.0, BUBBLE_R: 4.0, BUBBLE_SEC: 1.4,
+  GW_R: 6.5, WHEEL_R: 8.7, WHEEL_IN2: 7, EYE_IN: 12, EYE_OUT: 25, GIGA_R: 5.0, BUBBLE_R: 4.0, BUBBLE_SEC: 1.4,
   FRIC_R: 5, RAIN_R: 2.0, MESO_R: 3, PASS_HALF: 1, MAX_THERMAL: 2, CHARGES: 4, END: 168.5,
   RING_TANK: 10.4, CLONE_R: 19.5,
 };
@@ -157,7 +157,7 @@ function build(S) {
     S.hazard({
       t0, tRes, kind: 'circle', label: 'Great Whirlwind（大龍卷風）', castBy: ['龍捲', 'Great Whirlwind', tRes - t0],
       geom: () => (spot ? { x: spot.x, z: spot.z, r: K.GW_R } : { x: 0, z: 0, r: 0 }),
-      killMsg: '被 Great Whirlwind 大龍卷風（半徑 6.5）吃到',
+      killMsg: `被 Great Whirlwind 大龍卷風（半徑 ${K.GW_R}）吃到`,
     });
   };
 
@@ -225,7 +225,7 @@ function build(S) {
   const wheel = (t0, tRes) => S.hazard({
     t0, tRes, kind: 'circle', label: 'Wicked Wheel（邪輪旋風）',
     geom: () => ({ x: g.pos.x, z: g.pos.z, r: K.WHEEL_R }), castBy: ['迦樓羅', 'Wicked Wheel', 2.7],
-    killMsg: '被 Wicked Wheel（迦樓羅腳下半徑 8.4）擊中',
+    killMsg: `被 Wicked Wheel（迦樓羅腳下半徑 ${K.WHEEL_R}）擊中`,
   });
 
   const spawnPlumes = (spots) => {
@@ -273,7 +273,7 @@ function build(S) {
   at(37.9, () => { S.despawn(s.spiny); s.spiny = null; });
   S.hazard({
     t0: 38.21, tRes: 41.19, kind: 'circle', label: '刺羽爆炸（Gigastorm）', castBy: ['刺羽', 'Gigastorm', 2.7],
-    geom: { x: BUBBLE_AT.x, z: BUBBLE_AT.z, r: K.GIGA_R }, killMsg: '被刺羽爆炸（半徑 5）擊中',
+    geom: { x: BUBBLE_AT.x, z: BUBBLE_AT.z, r: K.GIGA_R }, killMsg: `被刺羽爆炸（半徑 ${K.GIGA_R}）擊中`,
   });
   at(38.3, () => { S.cast('迦樓羅', 'Mistral Shriek（寒風之嘯）', 38.3, 2.7); S.expect('raid', 41.28); });
   at(41.28, () => S.raidwide('Mistral Shriek', 40));
@@ -296,7 +296,7 @@ function build(S) {
 
   // 分身登場：羽毛雨 ③、寒風之歌 ×2、台風眼 + 邪輪旋風
   at(87.62, () => {
-    for (let i = 0; i < 2; i++) { const a = S.actor('sister', i ? 'Chirada' : 'Suparna', 0, 0, 0); a.visible = false; a.tint = i ? '#e0b25a' : '#56d0d0'; s.clones.push(a); }
+    for (let i = 0; i < 2; i++) { const a = S.actor('sister', i ? 'Chirada' : 'Suparna', 0, 0, 0); a.visible = false; a.tint = i ? '#e0b25a' : '#56d0d0'; a.pos.x = i ? 6 : -6; s.clones.push(a); }
   });
   at(89.52, () => s.clones.forEach((a) => { a.visible = true; }));
   featherRain(2, 89.85, 91.36, 92.34);
@@ -321,7 +321,6 @@ function build(S) {
 
   // 柔羽 ② + 中高壓
   at(108.0, () => g.moveTo(0.1, 0.1, 4));
-  at(111.8, () => { g.rot = Math.PI / 2; });
   at(110.84, () => { spawnPlumes(R.plumes2); plumeTethers(110.84, 126.4); });
   plumesGather({ x: -1.8, z: 0 }, 113.0, [123.1, 124.3, 125.3, 126.3], 114.5);
   at(117.38, () => s.clones.forEach((a, i) => { a.pos.x = i ? 19.8 : -19.8; a.pos.z = 0; a.rot = i ? -PI / 2 : PI / 2; }));
@@ -376,8 +375,8 @@ function build(S) {
   });
   S.hazard({
     t0: 149.3, omen: 151.55, assistFrom: 149.3, tRes: 151.6, kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）',
-    geom: () => ({ x: g.pos.x, z: g.pos.z, inner: K.WHEEL_IN2, r: 45 }),
-    killMsg: '被覺醒邪輪旋風第 2 段（環形）擊中：要貼近迦樓羅（6.5 以內）',
+    geom: () => ({ x: g.pos.x, z: g.pos.z, inner: K.WHEEL_IN2, r: 20 }),
+    killMsg: `被覺醒邪輪旋風第 2 段（環形）擊中：要貼近迦樓羅（${K.WHEEL_IN2} 以內）`,
   });
   let shareTg = null;
   S.aim(() => g, 152.1, 154.8, () => shareTg.pos);
@@ -397,7 +396,7 @@ function build(S) {
       for (const c of inside) S.damage(c, 35 * 8 / n, 'Downburst（覺醒）分攤');
     },
   });
-  slipstream(158.6, false);
+  slipstream(159.9, false);
   at(163.5, () => {
     s.shard = S.actor('shard', '突破極限碎片', g.pos.x, g.pos.z, 0);
     S.despawn(g); S.log('擊殺迦樓羅：掉落突破極限碎片（D2 拾起）');
@@ -433,7 +432,7 @@ function build(S) {
   }, 'P1-F03 轉 90°');
   MV(13.0, 'pull1', 'MT 拉迦樓羅到中心、面向 A', () => { const a = openRot(fp('P1-F04')); a[MT] = [0, -3.6]; return a; }, {
     MT: '把迦樓羅拉到中心，你站她北側 (0,-3.6)，讓她面向 A。',
-    def: '離開龍捲（半徑 6.5，在 (12.6,0)）：站 (5,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到迦樓羅背後（南、靠 C）。',
+    def: `離開龍捲（半徑 ${K.GW_R}，在 (12.6,0)）：站 (5,±2) 一帶，貼著龍捲邊緣但不要進去。接著移到迦樓羅背後（南、靠 C）。`,
   }, 'P1-F04 轉 90°');
   MV(18.0, 'spiny', '刺羽與柔羽出現', () => flipAll(fp('P1-F05')), {
     MT: '站迦樓羅正前方（北）(0,-3.6)，讓她面向 A。',
@@ -461,7 +460,7 @@ function build(S) {
   MV(36.9, 'south1', '集合南側、躲刺羽爆炸', () => fp('P1-F09'), {
     MT: '迦樓羅回來：站她正面 (0,3)。',
     OT: '拉刺羽在西側 (-4.6,-0.6) 處被打死；你站 (2.3,-4.4)。',
-    def: '集合到南側 (1,3.6)：刺羽死亡處會爆炸（半徑 5），要離它 5 以上。',
+    def: `集合到南側 (1,3.6)：刺羽死亡處會爆炸（半徑 ${K.GIGA_R}），要離它 ${K.GIGA_R} 以上。`,
   }, 'P1-F09');
   MV(43.6, 'bubbleOT', 'OT 進高氣壓圈', () => fp('P1-F10', { 1: bub }), {
     OT: '高氣壓圈出現在 (-4.6,-0.6)：你有 2 層低氣壓，站進去停留 1.4 秒消除 → 充能 +1。',
@@ -538,7 +537,7 @@ function build(S) {
     }
     return out;
   }, {
-    def: '分身上天瞬間，往「遠離兩顆龍捲」的方向散開（約 6~9，圖示不唯一）；坦克腳下會生成大龍卷風（半徑 6.5）。',
+    def: '分身上天瞬間，往「遠離兩顆龍捲」的方向散開（約 6~9，圖示不唯一）；坦克腳下會生成大龍卷風（半徑 ' + K.GW_R + '）。',
     T: '沿外圈繞開中心走（不要穿過人群原本的位置），MT 去迦樓羅旁、OT 跟人群。',
   }, 'P1-F22');
   MV(103.3, 'leave4b', '坦克就位', (S2) => { const { fin } = leave4Plan(S2); const a = Array(8).fill(null); a[MT] = fin[MT]; a[OT] = fin[OT]; return a; }, {
@@ -580,12 +579,12 @@ function build(S) {
     MT: '螺旋氣流讀條：繞到迦樓羅背後（西側）。', def: '留在原位。',
   }, 'P1-F32');
   MV(146.5, 'wheelWait', '覺醒邪輪旋風：先在外面', () => fp('P1-F33'), {
-    def: '邪輪旋風（覺醒）讀條：第 1 段是迦樓羅腳下圓形（半徑 8.4），先站在圈外。',
+    def: '邪輪旋風（覺醒）讀條：第 1 段是迦樓羅腳下圓形（半徑 ' + K.WHEEL_R + '），先站在圈外。',
   }, 'P1-F33');
   MV(149.4, 'wheelIn', '圈消失後立刻貼近迦樓羅', () => fp('P1-F34'), {
-    def: '第 1 段圈消失的瞬間立刻跑向迦樓羅（6.5 以內）：第 2 段是無預警的環形範圍。',
+    def: '第 1 段圈消失的瞬間立刻跑向迦樓羅（' + K.WHEEL_IN2 + ' 以內）：第 2 段是無預警的環形範圍。',
   }, 'P1-F34');
-  MV(151.0, 'wheelIn2', '待在迦樓羅身邊', () => fp('P1-F35'), { def: '待在迦樓羅 6.5 以內，等第 2 段結束。' }, 'P1-F35');
+  MV(151.0, 'wheelIn2', '待在迦樓羅身邊', () => fp('P1-F35'), { def: `待在迦樓羅 ${K.WHEEL_IN2} 以內，等第 2 段結束。` }, 'P1-F35');
   MV(152.3, 'share', '覺醒下行突風：8 人分攤', () => {
     const a = all([10.8, 0]);
     a[MT] = [10.8, -0.4]; a[OT] = [9.0, 0.4]; a[H1] = [9.4, -1.6]; a[H2] = [9.8, 1.4]; a[D1] = [11.6, -2.0]; a[D2] = [11.8, 1.6]; a[D3] = [12.6, 0]; a[D4] = [13.0, -1.2];
@@ -669,7 +668,7 @@ const CUES = [
   [20.6, '螺旋氣流：MT 離開正面，結束後回正面'],
   [26.6, '下行突風：正面扇形，MT 承受'],
   [33.9, '迦樓羅上天瞬間，6 人腳下標羽毛雨 → 立刻離開 1 號位'],
-  [38.2, '刺羽死亡處爆炸（半徑 5）＋寒風之嘯全體攻擊'],
+  [38.2, `刺羽死亡處爆炸（半徑 ${K.GIGA_R}）＋寒風之嘯全體攻擊`],
   [43.5, '高氣壓圈出現：OT 帶 2 層低氣壓進去充能'],
   [48.7, '烈風刃 ①：集合吃，OT 先離開'],
   [52.0, 'H1/H2/D3/D4 進圈消除 1 層（不充能）'],

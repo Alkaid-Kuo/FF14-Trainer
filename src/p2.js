@@ -13,7 +13,7 @@ const IDX = { MT: 0, OT: 1, H1: 2, H2: 3, D1: 4, D2: 5, D3: 6, D4: 7 };
 
 const K = {
   EDGE_R: 19.5, LANE_HALF: 9, LANE_LEN: 44, CROSS_HALF: 5, PLUME_R: 8, ERUPT_R: 8, WIND_R: 14, CRUSH_R: 4, CRUSH_NEED: 6,
-  INC_HALF: PI / 4, INC_LEN: 15, NAIL_R: 10, END: 167.5, CHARGES: 4, SAFE_R: 17.5, RUN_R: 17.4,
+  INC_HALF: PI / 3, INC_LEN: 15, NAIL_R: 10, END: 167.5, CHARGES: 4, SAFE_R: 17.5, RUN_R: 17.4,
 };
 const DIR8 = ['A（北）', '東北', 'B（東）', '東南', 'C（南）', '西南', 'D（西）', '西北'];
 const DASH = { hit: [126.41, 127.83, 129.22, 130.64], cast: [123.43, 124.85, 126.24, 127.66], cross: 2.15 };
@@ -111,7 +111,7 @@ function build(S) {
           if (c === h) continue;
           // 非坦克吃不住傷害（屍體被擊飛）；坦克受傷並被擊退，撞到場地邊緣一樣會死
           if (isTank(c.slot)) { S.damage(c, 45, 'Searing Wind'); S.knock(c, h.pos, 8, 0.6); }
-          else { S.kill(c, '被灼熱咆哮波及（太靠近持有熱風的補師，半徑 14）'); S.knock(c, h.pos, 13, 0.9); }
+          else { S.kill(c, '被灼熱咆哮波及（太靠近持有熱風的補師，半徑 ' + K.WIND_R + '）'); S.knock(c, h.pos, 13, 0.9); }
         }
       },
     });
@@ -201,7 +201,7 @@ function build(S) {
   });
   // 俯衝：從一邊衝到對面
   at(7.95, () => { const o = ESPOT(norm360(dashFrom + 180)); ifrit.moveTo(o.x, o.z, 180); });
-  at(8.2, () => { const o = ESPOT(norm360(dashFrom + 180)); ifrit.pos.x = o.x; ifrit.pos.z = o.z; ifrit.goal = null; });
+  at(8.2, () => { const o = ESPOT(norm360(dashFrom + 180)); ifrit.pos.x = o.x; ifrit.pos.z = o.z; ifrit.goal = null; ifrit.visible = false; });
   // 光輝炎柱
   const plumes = [];
   for (let bearing = 45; bearing < 360; bearing += 90) plumes.push(atBearing(bearing, 11 * Math.SQRT2));
@@ -270,7 +270,7 @@ function build(S) {
   });
   for (const b of cloneB) laneFx(b, 96.91, 99.89, K.LANE_HALF, 'Crimson Cyclone（分身）');
   at(99.75, () => s.clones.forEach((a, i) => { const o = ESPOT(norm360(cloneB[i] + 180)); a.moveTo(o.x, o.z, 180); }));
-  at(101.1, () => { s.clones.forEach((a) => S.despawn(a)); s.clones = []; });
+  at(100.05, () => { s.clones.forEach((a) => S.despawn(a)); s.clones = []; });   // 衝到對面就消失
   howl(() => HW1, 102.84, 104.79, 30.9, [110.77, 116.78, 122.80, 128.82, 134.83]);
   crush(R.crush[0], 109.88, 115.0);
 
@@ -289,7 +289,7 @@ function build(S) {
   dashFrom4.forEach((b, i) => {
     laneFx(b, DASH.cast[i], DASH.hit[i], K.LANE_HALF, '深紅旋風');
     at(DASH.hit[i] - 0.15, () => { const o = ESPOT(norm360(b + 180)); if (s.clones[i]) s.clones[i].moveTo(o.x, o.z, 180); });
-    at(DASH.hit[i] + 1.2, () => { if (s.clones[i]) S.despawn(s.clones[i]); });
+    at(DASH.hit[i] + 0.15, () => { if (s.clones[i]) S.despawn(s.clones[i]); });
   });
   {
     const tc = DASH.hit[R.body] + DASH.cross, bb = R.nails[R.body];

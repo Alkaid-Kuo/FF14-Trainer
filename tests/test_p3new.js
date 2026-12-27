@@ -79,7 +79,7 @@ const mk = (o) => new U.Sim(Object.assign({ phase: 'p3', seed: 7, playerSlot: 4,
 // 8) 自殺流：OT 沒有死 → 失敗；早起 → 失敗；正確時機起身 → 通過
 {
   const s = mk({ variant: 'suicide', playerSlot: 1 }); s.fastForward(26.3); s.setPlayerAuto(false);
-  run(s, 30, (S) => ({ x: 1, z: 0 }));
+  run(s, 30, (S) => ({ x: 0, z: -1 }));
   ok(s.status === 'failed' && /要留在第二波/.test(s.failure.cause), '自殺流 OT 躲開第二波 → ' + (s.failure && s.failure.cause));
 }
 {

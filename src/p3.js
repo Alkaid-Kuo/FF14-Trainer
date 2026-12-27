@@ -16,9 +16,9 @@ const FR = U.FRAMES;
 
 const K = {
   END: 166, CHARGES: 4, EDGE: 17.2, GEO_KILL: 16, SHRINK1: 16.5, SHRINK2: 12.5,
-  WOTL_R: 4, BUSTER_LEN: 14, BUSTER_HALF: PI / 3,
-  IMPACT_R: 2.5, BOMB_R: 4, KB: 26, KB_DUR: 0.8,
-  LS_W: 4.2, LS_LEN: 40, GAOL_TOL: 3, GAOL_BLAST_R: 4.5, SLUDGE_R: 6, SLUDGE_DWELL: 0.4,   // 污泥：攻略圖直徑 0.60 → 半徑 6，三攤相連
+  WOTL_R: 6, BUSTER_LEN: 14, BUSTER_HALF: PI / 3,
+  IMPACT_R: 3.5, BOMB_R: 4, KB: 26, KB_DUR: 0.8,
+  LS_W: 4.2, LS_LEN: 40, GAOL_TOL: 3, GAOL_BLAST_R: 6, SLUDGE_R: 6, SLUDGE_DWELL: 0.4,   // 污泥：攻略圖直徑 0.60 → 半徑 6，三攤相連
   LINK: 12.5, TITAN_REACH: 10, LOCK: 50.2,   // 石牢連鎖：相鄰石牢間距上限；靠王的污泥要在泰坦中心 10 以內（泰坦體型＋污泥）；被關住的時間
   CHAIN_START: 6.5,                          // 引爆炸彈的爆炸碰得到的石牢距離（攻略：爆破岩石依序引爆石牢直到泰坦腳下）
   RUN_R: 11, MARGIN: 0.9, HORIZON: 3.6,
@@ -131,7 +131,7 @@ function build(S) {
   // 順劈的對象在讀條開始時就鎖定（讀條中 MT 倒地也不會轉向人群）
   const buster = (t, name) => { let mt = null; S.aim(() => titan, t - 0.8, t + 0.2, () => mt.pos); return S.hazard({
     t0: t - 0.8, omen: t - 0.8, tRes: t, kind: 'cone', label: name, tankSafe: true, tankDmg: 55, buster: true,
-    geom: () => { mt = S.mainTank(); return { x: titan.pos.x, z: titan.pos.z, rot: dirTo(mt.pos), half: K.BUSTER_HALF, len: K.BUSTER_LEN, npcIgnore: [mt.slot] }; },
+    geom: () => { mt = S.mainTank(); return { x: titan.pos.x, z: titan.pos.z, rot: dirTo(mt.pos), half: K.BUSTER_HALF, len: /Rock/.test(name) ? 10.55 : 15.55, npcIgnore: [mt.slot] }; },
     follow: (f) => { f.x = titan.pos.x; f.z = titan.pos.z; f.rot = dirTo(mt.pos); },
     killMsg: `被${name}（泰坦正面順劈）擊中：非坦克不能站在泰坦正面`,
   }); };
@@ -144,11 +144,11 @@ function build(S) {
     });
     at(tRes, () => {
       const hit = S.alive().filter((c) => spots.some((p) => inCircle(c.pos, p, K.WOTL_R)));
-      if (onHit) onHit(hit); else for (const c of hit) S.kill(c, '被大地之重（腳下的圈，半徑 4）擊中');
+      if (onHit) onHit(hit); else for (const c of hit) S.kill(c, `被大地之重（腳下的圈，半徑 ${K.WOTL_R}）擊中`);
     });
   };
   /** 地裂：從泰坦往目標方向放 5 條直線（間隔 45°）；覺醒後在兩兩之間追加看不見的第二波。 */
-  const W1 = [0, PI / 4, -PI / 4, PI / 2, -PI / 2], W2 = [PI / 8, -PI / 8, 3 * PI / 8, -3 * PI / 8, PI];
+  const W1 = [0, PI / 4, -PI / 4, 3 * PI / 4, -3 * PI / 4], W2 = [PI / 8, -PI / 8, PI / 2, -PI / 2, PI];
   const landslide = (i, tCast, tRes, tRes2) => {
     let l1 = [], l2 = [];
     S.aim(() => titan, tCast, (tRes2 || tRes) + 0.3, 'hold');   // 讀條開始時轉向目標，之後不再跟著轉
@@ -173,15 +173,15 @@ function build(S) {
   /** 爆破岩石：落地衝擊（小）→ 讀條爆炸（半徑 4）。 */
   const bomb = (p, tImpact, tCast, tExp) => {
     let a = null;
-    S.hazard({ t0: tImpact - 1.0, tRes: tImpact, kind: 'circle', geom: { x: p[0], z: p[1], r: K.IMPACT_R }, label: 'Bomb Boulder（落地衝擊）', tint: 'earth', killMsg: '被爆破岩石落地衝擊（半徑 2.5）擊中' });
+    S.hazard({ t0: tImpact - 1.0, tRes: tImpact, kind: 'circle', geom: { x: p[0], z: p[1], r: K.IMPACT_R }, label: 'Bomb Boulder（落地衝擊）', tint: 'earth', killMsg: `被爆破岩石落地衝擊（半徑 ${K.IMPACT_R}）擊中` });
     at(tImpact, () => { a = S.actor('bomb', '爆破岩石', p[0], p[1], 0); a.hp = 0; S.sound('rock'); });
     at(tCast, () => { if (a) a.hp = 1; });
-    S.hazard({ t0: tCast, tRes: tExp, kind: 'circle', geom: { x: p[0], z: p[1], r: K.BOMB_R }, label: 'Burst（爆破岩石爆炸）', tint: 'danger', killMsg: '被爆破岩石爆炸（半徑 4）擊中' });
+    S.hazard({ t0: tCast, tRes: tExp, kind: 'circle', geom: { x: p[0], z: p[1], r: K.BOMB_R }, label: 'Burst（爆破岩石爆炸）', tint: 'danger', killMsg: `被爆破岩石爆炸（半徑 ${K.BOMB_R}）擊中` });
     at(tExp, () => S.despawn(a));
   };
   const tumult = (t0, n) => {
     at(t0 - 0.3, () => S.cast('泰坦', `Tumult（怒震 ×${n}）`, t0 - 0.3, n));
-    for (let k = 0; k < n; k++) at(t0 + k, () => { raid('Tumult（怒震）', 5, 0.28); if (k === 0) S.log(`怒震：連續 ${n} 次全體攻擊`); });
+    for (let k = 0; k < n; k++) at(t0 + k * 1.1, () => { raid('Tumult（怒震）', 5, 0.28); if (k === 0) S.log(`怒震：連續 ${n} 次全體攻擊`); });
   };
   const shrink = (tWarn, tOn, r) => {
     at(tWarn, () => { S.shrink = { r, warn: tWarn, from: tOn, prev: S.edgeR < U.C.EDGE_DEATH ? S.edgeR : null }; s.nextEdgeR = r; S.log(`場地周圍出現危險區域：安全區縮小到半徑 ${r}`); });
@@ -206,8 +206,8 @@ function build(S) {
   lift(3.9, 4.5, 1, 0);
   geocrush(0.0, 4.5, { x: 0, z: 0 });
   at(5.0, () => { s.faceMT = true; });
-  at(7.0, () => { titan.targetable = true; S.cast('泰坦', 'Earthen Fury（大地之怒）', 7.0, 3.0); S.expect('raid', 13.0); });
-  at(13.0, () => { raid('Earthen Fury（大地之怒）', 35, 0.8); S.log('大地之怒：全體攻擊'); });
+  at(7.0, () => { titan.targetable = true; S.cast('泰坦', 'Earthen Fury（大地之怒）', 7.0, 3.0); S.expect('raid', 10.0); });
+  at(10.0, () => { raid('Earthen Fury（大地之怒）', 35, 0.8); S.log('大地之怒：全體攻擊'); });
   buster(19.0, 'Rock Buster（碎岩）');
   buster(22.0, 'Mountain Buster（山崩）');
   at(23.0, () => S.cast('泰坦', 'Weight of the Land（大地之重）', 23.0, 3.0));
@@ -215,7 +215,7 @@ function build(S) {
   wotl(26.0, 29.0, (hit) => {
     for (const c of hit) {
       if (sui && SUI.includes(c.slot)) S.kill(c, '自殺流：留在第二波大地之重裡', { planned: true, until: c.slot === D3 ? RR_DEADLINE : RISE.deadline });
-      else S.kill(c, '被大地之重（腳下的圈，半徑 4）擊中');
+      else S.kill(c, `被大地之重（腳下的圈，半徑 ${K.WOTL_R}）擊中`);
     }
     if (sui) for (const k of SUI) if (S.chars[k].alive) fail(k, `自殺流：${ROLES[k].key} 要留在第二波大地之重裡死亡（只剩 MT／H1／H2／D4 活著，石牢才會固定點 H1／H2／D4）`);
   });
@@ -228,7 +228,7 @@ function build(S) {
   at(36.0, () => { s.kbPrev = [...S.humans].map((slot) => ({ x: 0, z: 0, r: 1.1, t0: 39.0, t1: 43.0, kb: true, owner: slot })); S.previews.push(...s.kbPrev); });
   at(37.0, () => S.log('泰坦召喚爆破岩石'));
   BOMBS.forEach((b) => bomb(T1(S, b), 40.0, 41.0, 44.0));
-  at(39.4, () => S.cast('泰坦', 'Upheaval（大怒震）', 39.4, 3.0));
+  at(38.7, () => S.cast('泰坦', 'Upheaval（大怒震）', 38.7, 4.0));
   at(39.0, () => S.log(`爆破岩石：情況 ${R.mirror ? 2 : 1}。看外側靠中線那顆岩石在哪一邊，貼近泰坦站「另一邊」，被擊退到岩石之間`, -1, true));
   at(43.0, () => {
     const u = kbDir();
@@ -358,7 +358,7 @@ function build(S) {
   at(67.0, () => S.cast('泰坦', 'Weight of the Land（大地之重）', 67.0, 3.0));
   wotl(67.0, 70.0);
   wotl(70.0, 73.0);
-  landslide(2, 73.0, 75.0, 78.0);
+  landslide(2, 72.8, 75.0, 77.0);
   at(78.5, () => { const p = T1(S, [-10.1, 0]); titan.moveTo(p[0], p[1], 3); });
   jump(81.0, 86.0, R.j2);
   shrink(83.0, 86.0, K.SHRINK2);
@@ -390,14 +390,14 @@ function build(S) {
     if (c.alive) { c.stunUntil = 0; c.invulnUntil = S.t + 0.3; S.removeStatus(c.slot, 'gaol'); }
     S.log('花崗石牢被擊破');
   });
-  landslide(3, 100.0, 102.0, 105.0);
+  landslide(3, 99.8, 102.0, 104.0);
   tumult(108.0, 6);
   buster(116.0, 'Rock Buster（碎岩）');
   buster(120.0, 'Mountain Buster（山崩）');
   at(121.0, () => S.log('泰坦召喚爆破岩石：會依序落在場中附近 4 處，全員貼著安全區邊緣跑（MT 逆時針、其他人順時針）'));
   BOMBS2.forEach((b, i) => bomb(T2(S, b), 124.0 + 2 * i, 126.0 + 2 * i, [129.0, 131.0, 134.0, 136.0][i]));
   at(123.0, () => S.cast('泰坦', 'Weight of the Land（大地之重・覺醒 3 輪）', 123.0, 2.0));
-  wotl(123.0, 125.0); wotl(126.0, 128.0); wotl(129.0, 131.0);
+  wotl(122.0, 125.0); wotl(125.0, 128.0); wotl(128.0, 131.0);
   at(123.5, () => { const p = T2(S, [3.0, 7.2]); titan.moveTo(p[0], p[1], 3); });
   at(125.5, () => { const p = T2(S, [6.5, 4.6]); titan.moveTo(p[0], p[1], 3); });
   landslide(4, 129.0, 130.5, 134.0);
@@ -405,7 +405,7 @@ function build(S) {
   buster(140.0, 'Rock Buster（碎岩）');
   buster(144.0, 'Mountain Buster（山崩）');
   at(145.0, () => S.cast('泰坦', 'Weight of the Land（大地之重・覺醒 3 輪）', 145.0, 2.0));
-  wotl(145.0, 147.0); wotl(148.0, 150.0); wotl(151.0, 153.0);
+  wotl(145.0, 148.0); wotl(148.0, 151.0); wotl(151.0, 154.0);
   tumult(156.0, 8);
   at(165.0, () => { S.despawn(titan); S.log('擊殺泰坦'); });
   at(K.END, () => S.finishWith(s.woken, `泰坦沒有覺醒（${s.charges}/${K.CHARGES}）：花崗石牢沒有被爆破岩石連鎖炸開，泰坦位沒有污泥`));
@@ -435,7 +435,7 @@ function build(S) {
     MT: '碎岩、山崩是對你的順劈死刑：開減傷，其他人都在泰坦背後。', def: '待在泰坦背後，不要進他正面的順劈範圍。',
   }, 'P3A-F03');
   MV(23.25, 'wotl1', '大地之重①：離開腳下的圈', A0('P3A-F04'), {
-    MT: '腳下出圈（半徑 4）：往旁邊走出去（攻略：往右）。', def: '腳下出圈（半徑 4）：人群一起往旁邊走出去（攻略：往左）。',
+    MT: `腳下出圈（半徑 ${K.WOTL_R}）：往旁邊走出去（攻略：往右）。`, def: `腳下出圈（半徑 ${K.WOTL_R}）：人群一起往旁邊走出去（攻略：往左）。`,
     sOT: '自殺流：先照常躲第一波。', sD1: '自殺流：先照常躲第一波。', sD2: '自殺流：先照常躲第一波。', sD3: '自殺流：先照常躲第一波。',
   }, 'P3A-F04', { preview: false });
   MV(26.25, 'wotl2', '大地之重②：走回原位', (S2) => sui4null(S2, A0('P3A-F06')(S2)), {

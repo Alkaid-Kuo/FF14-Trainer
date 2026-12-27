@@ -21,17 +21,17 @@ const tb = (s) => B + s;
 const K = {
   END: B + 241.5,
   MISSILE_R: 10, MISSILE_D: 17, BITS_BOOM: 19, CASTER_LB_HIT: 4, MELEE_LB_HIT: 5,
-  STICKY_R: 5, LASER_R: 4.5, VENT_R: 14,
-  WHEEL_R: 8.4, WHEEL_IN2: 6.5, WHEEL_OUT2: 20, LANE_HALF: 9, CROSS_HALF: 5,
-  LS_W: 4.2, LS_LEN: 40, PLUME_R: 8, ERUPT_R: 8, RAIN_R: 2, BOMB_R: 4, IMPACT_R: 2.5, CLONE_WHEEL_R: 6.5, FETTER_D: 14,
+  STICKY_R: 5, LASER_R: 4, VENT_R: 14,
+  WHEEL_R: 8.7, WHEEL_IN2: 7, WHEEL_OUT2: 20, LANE_HALF: 9, CROSS_HALF: 5,
+  LS_W: 6, LS_LEN: 40, PLUME_R: 8, ERUPT_R: 8, RAIN_R: 2, BOMB_R: 6.3, IMPACT_R: 4.3, CLONE_WHEEL_R: 8.36, FETTER_D: 14,
   PLAN_R: 17.2, PLAN_MARGIN: 1.3,
   // P4C 爆擊之究極幻想
-  EYE_IN: 13, WOL_R: 4.8, CRUSH_R: 4, CRUSH_NEED: 6, MESO_R: 3, PASS_HALF: 1.0, WIND_R: 14,
-  ORB: [3.2, -5.0], ORB_TOUCH: 1.4, ORB_BLAST: 7.0, ORB_LIFE: 5.5,
-  PLUME_C_R: 9.6, DIFF_HALF: PI / 3, DIFF_LEN: 20, VULCAN_KB: 15,
+  EYE_IN: 13, WOL_R: 6, CRUSH_R: 4, CRUSH_NEED: 6, MESO_R: 3, PASS_HALF: 1.0, WIND_R: 14,
+  ORB: [3.2, -5.0], ORB_TOUCH: 1.4, ORB_BLAST: 6.0, ORB_LIFE: 5.5,
+  PLUME_C_R: 8, DIFF_HALF: PI / 3, DIFF_LEN: 18, VULCAN_KB: 15,
   // P4D 亂擊之究極幻想
-  ERUPT_D_R: 8.6, SONG_HALF: 2.5, SONG_LEN: 40, GW_R: 6, GSONG_HALF: PI / 3, GSONG_LEN: 20,
-  FEATHER_R: 18.8, FEATHER_HIT: 2.5, FEATHER_EDGE: 15.0, FEATHER_BOOM: 8, FEATHER_SPEED: 30, SPIN0: B + 205, SPIN1: B + 220,
+  ERUPT_D_R: 8, SONG_HALF: 2.5, SONG_LEN: 40, GW_R: 6, GSONG_HALF: PI * 75 / 180, GSONG_LEN: 21.7,
+  FEATHER_R: 17, FEATHER_HIT: 2.5, FEATHER_EDGE: 15.0, FEATHER_BOOM: 8, FEATHER_SPEED: 30, SPIN0: B + 205, SPIN1: B + 220,
   PILLAR_R: 2.4, MLASER_W: 7.8, WM2: [-9.2, -3.6], GAOL_TOL: 3,
 };
 /** P4A 的極限技：誰負責、什麼種類、什麼時候（from～by 之間按），AI 在 ai 秒使用。 */
@@ -40,11 +40,11 @@ const LB_TASKS = [
   { kind: 'healer', slot: H1, from: 26.0, ai: 26.1, by: 30.5, what: '0:26～0:30 治療 LB3（生命鼓動）：解除死亡宣告' },
   { kind: 'melee', slot: D2, from: 38.0, ai: 38.3, by: 40.5, what: '0:38～0:40 近戰 LB3（月遁血祭）：擊殺拉哈布雷亞' },
   { kind: 'tank', slot: OT, from: 48.0, ai: 48.3, by: 56.5, what: '0:48～0:56 坦克 LB3（終極堡壘）：扛下究極' },
-  { kind: 'tank', slot: OT, from: B + 231, ai: B + 232, by: B + 239.5, what: '3:51～3:59 坦克 LB3（終極堡壘）：扛下第二次究極' },
+  { kind: 'tank', slot: OT, from: B + 231, ai: B + 232, by: B + 236.2, what: '3:51～3:56 坦克 LB3（終極堡壘）：扛下第二次究極' },
 ];
 /** 極限技槽（攻略）：[時間, 格數]。 */
 const LB_SET = [[0, 3], [21, 0], [25, 3], [36, 0], [38, 3], [46, 0], [48, 3]];
-const W1 = [0, PI / 4, -PI / 4, PI / 2, -PI / 2], W2 = [PI / 8, -PI / 8, 3 * PI / 8, -3 * PI / 8, PI];
+const W1 = [0, PI / 4, -PI / 4, 3 * PI / 4, -3 * PI / 4], W2 = [PI / 8, -PI / 8, PI / 2, -PI / 2, PI];
 // 泰坦的爆破岩石（攻略：泰坦在西北），依序落在場中一圈
 const BOMBS = [[-4.8, -5.8], [4.0, -5.8], [7.4, 0], [4.0, 5.6], [-4.2, 5.6], [-7.4, 0]];
 
@@ -147,7 +147,7 @@ function build(S) {
   at(46.0, () => { if (s.laha && !s.laha.dead) { S.despawn(s.laha); wipe(D2, '冥暗：拉哈布雷亞沒有被擊殺（D2 要在 0:38～0:40 用近戰 LB3）'); } });
   // 究極神兵：究極（全屏超高額傷害）要開坦克 LB3 扛
   at(48.0, () => { show(ult, true); ult.pos.x = 0; ult.pos.z = -9.2; ult.rot = 0; S.log('究極神兵出現（不可選中）：OT 開坦克 LB3'); });
-  at(51.0, () => { S.cast('究極神兵', '究極', 51.0, 6.0); });
+  at(51.7, () => { S.cast('究極神兵', '究極', 51.7, 5.0); });
   at(57.0, () => {
     S.screenFx.push({ t: S.t, type: 'raidwide', power: 1 });
     for (const c of S.alive()) {
@@ -171,7 +171,7 @@ function build(S) {
 
   // ---------------------------------------------------------------- P4B：追擊之究極幻想
   at(tb(-0.5), () => { show(ult, true); ult.pos.x = 0; ult.pos.z = -7.8; ult.rot = 0; });
-  at(tb(0), () => { ult.targetable = true; s.faceTank = true; S.cast('究極神兵', '魔導核爆', tb(0), 3.0); S.expect('raid', tb(4)); S.log('究極神兵可以選中'); });
+  at(tb(0), () => { ult.targetable = true; s.faceTank = true; S.cast('究極神兵', '魔導核爆', tb(0), 4.0); S.expect('raid', tb(4)); S.log('究極神兵可以選中'); });
   at(tb(4), () => raid('魔導核爆', 30, 0.8));
   // 吸附以太炸彈（主仇）＋誘導射線（第 2 仇恨）
   const sticky = (t0, tHit, tBoom) => {
@@ -192,20 +192,21 @@ function build(S) {
       onResolve: (list) => { if (list.some((c) => c !== holder)) holder.stats.stickyHits = (holder.stats.stickyHits || 0) + 1; },
     });
   };
-  const laser = (t0, tRes) => {
+  const laser = (tRes) => {
+    const t0 = tRes - 3;
     let tg = null;
-    S.aim(() => ult, t0, t0 + 2.0, () => tg.pos);   // 讀條時看著第 2 仇恨，放完轉回一仇
+    S.aim(() => ult, t0, tRes + 0.4, () => tg.pos);   // 讀條時看著第 2 仇恨，放完轉回一仇
     S.hazard({
       t0, omen: t0, tRes, kind: 'circle', label: '誘導射線', tankSafe: true, tankDmg: 60, buster: true, busterTarget: () => tg,
       geom: () => { tg = offTank(); return { x: tg.pos.x, z: tg.pos.z, r: K.LASER_R, npcIgnore: [tg.slot] }; },
       follow: (f) => { f.x = tg.pos.x; f.z = tg.pos.z; },
-      castBy: ['究極神兵', '誘導射線', 2.0],
+      castBy: ['究極神兵', '誘導射線', 3.0],
       killMsg: '被誘導射線波及：第 2 仇恨的坦克要遠離人群',
       onResolve: (list) => { if (list.some((c) => c !== tg)) tg.stats.laserHits = (tg.stats.laserHits || 0) + 1; },
     });
   };
   sticky(tb(8.2), tb(9), tb(17));
-  laser(tb(9), tb(14));
+  laser(tb(12.4));
   // 追擊之究極幻想：四個召喚獸同時出招
   at(tb(20), () => S.cast('究極神兵', '追擊之究極幻想', tb(20), 2.0));
   at(tb(27), () => { ult.targetable = false; s.faceTank = false; });
@@ -225,11 +226,10 @@ function build(S) {
   S.hazard({ t0: tb(38), omen: tb(39.85), assistFrom: tb(38), tRes: tb(40), kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）',
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, inner: K.WHEEL_IN2, r: K.WHEEL_OUT2 }), killMsg: '被邪輪旋風第 2 段（環形）擊中：要站在離迦樓羅很遠的場邊' });
   // 伊弗利特：深紅旋風（覺醒）俯衝＋十字火焰（減傷足夠，不致死）
-  S.hazard({ t0: tb(34), tRes: tb(37), kind: 'rect', label: '深紅旋風（覺醒）', castBy: ['伊弗利特', '深紅旋風（覺醒）', 3.0],
+  S.hazard({ t0: tb(35), tRes: tb(38), kind: 'rect', label: '深紅旋風（覺醒）', castBy: ['伊弗利特', '深紅旋風（覺醒）', 3.0],
     geom: () => ({ x: s.ifrit.pos.x, z: s.ifrit.pos.z, rot: Math.atan2(-s.ifrit.pos.x, -s.ifrit.pos.z), w: K.LANE_HALF * 2, len: 44 }), killMsg: '被深紅旋風（俯衝線）擊中' });
-  at(tb(36.9), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.moveTo(o.x, o.z, 180); });
-  at(tb(37.2), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.pos.x = o.x; s.ifrit.pos.z = o.z; s.ifrit.goal = null; });
-  at(tb(37.7), () => face(s.ifrit, { x: 0, z: 0 }));
+  at(tb(37.9), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.moveTo(o.x, o.z, 180); });
+  at(tb(38.2), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.pos.x = o.x; s.ifrit.pos.z = o.z; s.ifrit.goal = null; show(s.ifrit, false); });   // 衝到對面就消失
   for (const off of [-45, 45]) {
     S.hazard({ t0: tb(38), omen: tb(39.5), assistFrom: tb(38), tRes: tb(40), kind: 'rect', label: '十字火焰（減傷足夠，不致死）', noKill: true, tint: 'line',
       geom: () => { const e = atBearing(R.pi + 180 + off, 20); return { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: K.CROSS_HALF * 2, len: 44, harmless: true }; },
@@ -279,7 +279,7 @@ function build(S) {
   let baits = [];
   at(tb(56), () => {
     baits = S.alive().sort((a, b) => dist(b.pos, s.ifrit.pos) - dist(a.pos, s.ifrit.pos)).slice(0, 2);
-    S.cast('伊弗利特', '地火噴發', tb(56), 2.0);
+    S.cast('伊弗利特', '地火噴發', tb(56), 2.5);
     S.log(`地火噴發：${baits.map((b) => b.key).join('、')}（離伊弗利特最遠的 2 人）腳下連續 4 次`, -1, true);
   });
   [56, 58, 60, 62].forEach((t) => {
@@ -318,7 +318,7 @@ function build(S) {
     S.hazard({ t0: tImp - 1.0, tRes: tImp, kind: 'circle', geom: { x: b[0], z: b[1], r: K.IMPACT_R }, label: '爆破岩石（落地衝擊）', tint: 'earth', killMsg: '被爆破岩石落地衝擊擊中' });
     at(tImp, () => { a = S.actor('bomb', '爆破岩石', b[0], b[1], 0); a.hp = 0; S.sound('rock'); });
     at(tExp - 3, () => { if (a) a.hp = 1; });
-    S.hazard({ t0: tExp - 3, tRes: tExp, kind: 'circle', geom: { x: b[0], z: b[1], r: K.BOMB_R }, label: '爆破岩石爆炸', killMsg: '被爆破岩石爆炸（半徑 4）擊中' });
+    S.hazard({ t0: tExp - 3, tRes: tExp, kind: 'circle', geom: { x: b[0], z: b[1], r: K.BOMB_R }, label: '爆破岩石爆炸', killMsg: '被爆破岩石爆炸（半徑 ' + K.BOMB_R + '）擊中' });
     at(tExp, () => S.despawn(a));
   });
   const landslide = (i, who, from, tCast, tRes, tRes2) => {
@@ -339,8 +339,8 @@ function build(S) {
     if (tRes2) at(tRes2, () => { lsHit(l2, '第二波（看不見，在第一波的線之間）'); S.sound('rock'); });
   };
   at(tb(70), () => { ult.moveTo(0, 9.6, 3); });
-  landslide(0, '泰坦', () => s.titan.pos, tb(70), tb(73), tb(75));
-  landslide(1, '究極神兵', () => ult.pos, tb(71), tb(74));
+  landslide(0, '泰坦', () => s.titan.pos, tb(70.8), tb(73), tb(75));
+  landslide(1, '究極神兵', () => ult.pos, tb(71.8), tb(74));
   at(tb(77), () => S.cast('究極神兵', '召喚迦樓羅', tb(77), 2.0));
   at(tb(77.7), () => S.cast('泰坦', '怒震 ×7', tb(77.7), 7));
   for (let k = 0; k < 7; k++) at(tb(78 + k), () => raid('怒震', 5, 0.28));
@@ -353,13 +353,13 @@ function build(S) {
   });
   sticky(tb(81.4), tb(82), tb(92));
   at(tb(82.3), () => { s.tank = OT; S.log('OT 挑釁接主仇（MT 退避，變第 2 仇恨）'); });
-  S.hazard({ t0: tb(86), tRes: tb(88.7), kind: 'circle', label: '邪輪旋風（分身）', castBy: ['Suparna', '邪輪旋風', 2.7], geom: () => ({ x: s.clones[0].pos.x, z: s.clones[0].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
-  S.hazard({ t0: tb(86), tRes: tb(88.7), kind: 'circle', label: '邪輪旋風（分身）', geom: () => ({ x: s.clones[1].pos.x, z: s.clones[1].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
+  S.hazard({ t0: tb(84.3), tRes: tb(87.3), kind: 'circle', label: '邪輪旋風（分身）', castBy: ['Suparna', '邪輪旋風', 2.7], geom: () => ({ x: s.clones[0].pos.x, z: s.clones[0].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
+  S.hazard({ t0: tb(84.3), tRes: tb(87.3), kind: 'circle', label: '邪輪旋風（分身）', geom: () => ({ x: s.clones[1].pos.x, z: s.clones[1].pos.z, r: K.CLONE_WHEEL_R }), killMsg: '被分身的邪輪旋風擊中' });
   at(tb(86), () => { S.cast('迦樓羅', '寒風之嘯', tb(86), 2.0); S.expect('raid', tb(88)); });
   at(tb(88), () => raid('寒風之嘯', 40, 0.9));
   at(tb(89), () => s.clones.forEach((a) => show(a, false)));
   featherRain(tb(90), tb(90.4), tb(91), '分身');
-  laser(tb(90), tb(95));
+  laser(tb(95));
   at(tb(92), () => { if (s.garuda) show(s.garuda, false); });
   featherRain(tb(93), tb(93.3), tb(94), '迦樓羅');
   at(tb(95), () => { s.clones.forEach((a) => S.despawn(a)); s.clones = []; S.despawn(s.garuda); s.garuda = null; });
@@ -473,8 +473,8 @@ function build(S) {
     at(tRes, () => { lsHit(l1, '第一波'); S.sound('rock'); });
     at(tRes2, () => { lsHit(l2, '第二波（看不見，在第一波的線之間）'); S.sound('rock'); });
   };
-  const nuke = (t0, tRes) => {
-    at(t0, () => { S.cast('究極神兵', '魔導核爆', t0, tRes - t0 - 1); S.expect('raid', tRes); });
+  const nuke = (tRes) => {
+    at(tRes - 5, () => { S.cast('究極神兵', '魔導核爆', tRes - 5, 4.0); S.expect('raid', tRes); });
     at(tRes, () => raid('魔導核爆', 30, 0.8));
   };
 
@@ -522,8 +522,8 @@ function build(S) {
     s.searWho = S.pickAlive(AN.sear, [H1, H2, D4, D3, D1, D2]);
     const h = S.chars[s.searWho];
     h.searing = true; S.addStatus(h.slot, 'searing', 29.5);
-    S.cast('伊弗利特', '灼熱咆哮（覺醒）', tb(118), 1.0);
-    s.ifrit.aims.push({ t1: tb(120), to: () => h.pos });   // 對著被點名的補師咆哮
+    S.cast('伊弗利特', '灼熱咆哮（覺醒）', tb(118), 2.0);
+    s.ifrit.aims.push({ t1: tb(120.4), to: () => h.pos });   // 對著被點名的補師咆哮
     S.log(`${h.key} 被點名灼熱咆哮：立刻往 C 點方向離開人群（每 6 秒一次，半徑 ${K.WIND_R}）`, h.slot, true);
   });
   at(tb(147.5), () => { S.chars[s.searWho].searing = false; });
@@ -551,8 +551,7 @@ function build(S) {
   const ifrLand = { x: 14.4 * mx, z: -14.2 };
   at(tb(122), () => face(s.ifrit, { x: 0, z: 0 }));   // 咆哮看完補師，轉回俯衝方向
   at(tb(124.9), () => s.ifrit.moveTo(ifrLand.x, ifrLand.z, 180));
-  at(tb(125.1), () => { s.ifrit.pos.x = ifrLand.x; s.ifrit.pos.z = ifrLand.z; s.ifrit.goal = null; });
-  at(tb(125.6), () => face(s.ifrit, { x: 0, z: 0 }));
+  at(tb(125.1), () => { s.ifrit.pos.x = ifrLand.x; s.ifrit.pos.z = ifrLand.z; s.ifrit.goal = null; show(s.ifrit, false); });   // 衝到對面就消失
   for (const off of [-45, 45]) {
     S.hazard({ t0: tb(125.2), omen: tb(126.2), assistFrom: tb(125.2), tRes: tb(127), kind: 'rect', label: '十字火焰（減傷足夠，不致死）', noKill: true, tint: 'line',
       geom: () => { const e = atBearing(bearingOf(ifrLand) + off, 20); return { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: K.CROSS_HALF * 2, len: 44, harmless: true }; },
@@ -565,7 +564,7 @@ function build(S) {
   meso('m2', tb(128), tb(134), AN.meso[1], () => [s.searWho], '第二次（灼熱咆哮的補師）');
   steer(tb(128.05), tb(131), (S2) => (S2.s.meso.m2 ? S2.s.meso.m2.by : null), mesoSpot('m2', 8));
   steer(tb(131), tb(134), (S2) => (S2.s.meso.m2 ? S2.s.meso.m2.by : null), mesoSpot('m2', 4.2));
-  nuke(tb(132), tb(137));
+  nuke(tb(137));
   at(tb(136), () => show(s.garuda, false));
   featherRain(tb(136), tb(137), tb(138), '迦樓羅');
   at(tb(138.5), () => { S.despawn(s.garuda); s.garuda = null; });
@@ -574,7 +573,7 @@ function build(S) {
   at(tb(143), () => { show(ult, true); ult.pos.x = 0; ult.pos.z = 0; ult.rot = 0; ult.targetable = true; S.log('究極神兵出現在 1 號位（面向 C）'); });
   at(tb(145), () => { s.faceTank = true; ult.moveTo(0, -4.8, 2.5); S.log('MT 把究極神兵往 A 點拉'); });
   eye(tb(145), tb(148), '究極神兵');
-  laser(tb(148), tb(153));
+  laser(tb(153));
   eye(tb(157), tb(159), '究極神兵');
   S.hazard({ t0: tb(158), tRes: tb(163), kind: 'circle', label: '光輝炎柱', castBy: ['究極神兵', '光輝炎柱', 2.0], geom: { x: 0, z: 0, r: 0 }, noKill: true });
   for (const p of [[7, 0], [-7, 0], [0, -6.6], [0, 6.6]]) {
@@ -623,7 +622,7 @@ function build(S) {
   };
   eye(tb(168), tb(170), '究極神兵');
   vulcan(tb(169));
-  laser(tb(173), tb(179));
+  laser(tb(179));
   eye(tb(180), tb(182), '究極神兵');
   vulcan(tb(181));
   diffractive(tb(184));
@@ -646,7 +645,7 @@ function build(S) {
   at(tb(197), () => {
     eBaits = SU.erupt.filter((k) => S.chars[k].alive);
     for (const k of eBaits) S.mark(k, 'erupt', tb(197), tb(206));
-    S.cast('伊弗利特', '地火噴發', tb(197), 2.0);
+    S.cast('伊弗利特', '地火噴發', tb(197), 2.5);
     S.log(`地火噴發：${eBaits.map((k) => ROLES[k].key).join('、')}（人群一起移動，先走出圈就停）`, -1, true);
   });
   [197, 199, 201, 203].forEach((t, i) => {
@@ -773,25 +772,25 @@ function build(S) {
   featherRain(tb(206), tb(207), tb(208), '迦樓羅');
   // 究極神兵：魔科學激光 ×3（3 條固定路徑隨機）
   const LPATH = [Math.atan2(-14.6, 14.2), -PI / 2, 0];   // 穿過場中往西南、沿北邊往西、沿東邊往南
-  [[206, 208], [210, 213], [214, 217]].forEach(([a, b], i) => S.hazard({
+  [[205.8, 208.8], [210, 213], [214.2, 217.2]].forEach(([a, b], i) => S.hazard({
     t0: tb(a), omen: tb(b) - 1.2, assistFrom: tb(a), tRes: tb(b), kind: 'rect', label: '魔科學激光', castBy: ['究極神兵', '魔科學激光', b - a],
     geom: () => ({ x: ult.pos.x, z: ult.pos.z, rot: LPATH[SU.lasers[i]], w: K.MLASER_W, len: 44 }),
     killMsg: '被魔科學激光擊中（3 條固定路徑之一，讀條時避開 3 條路徑）',
   }));
-  [206, 210, 214].forEach((t, i) => at(tb(t), () => { ult.rot = LPATH[SU.lasers[i]]; }));   // 讀條開始時轉向激光的方向
+  [205.8, 210, 214.2].forEach((t, i) => at(tb(t), () => { ult.rot = LPATH[SU.lasers[i]]; }));   // 讀條開始時轉向激光的方向
   at(tb(217.5), () => face(ult, { x: 0, z: 0 }));
   // 3:32 迦樓羅、伊弗利特回來；泰坦覺醒地裂、中高壓（OT 擋）、烈焰碎擊
   at(tb(212), () => {
     show(s.garuda, true); s.garuda.pos.x = -14.2; s.garuda.pos.z = -14.0;
     show(s.ifrit, true); s.ifrit.pos.x = 14.8; s.ifrit.pos.z = 14.2; face(s.ifrit, { x: 0, z: 0 });
   });
-  landslideC('泰坦', () => s.titan.pos, tb(214), tb(216.5), tb(219));
+  landslideC('泰坦', () => s.titan.pos, tb(214.3), tb(216.5), tb(218.5));
   meso('m3', tb(214), tb(220), SU.meso, [OT, MT, H2, H1, D4, D3, D1, D2], '第三次（OT）');
   steer(tb(214.05), tb(217.15), (S2) => (S2.s.meso.m3 ? S2.s.meso.m3.by : null), mesoSpot('m3', 9.9));
   steer(tb(217.15), tb(220), (S2) => (S2.s.meso.m3 ? S2.s.meso.m3.by : null), mesoSpot('m3', 7.2));
   crush(tb(215), tb(220), SU.crush, [MT, H1, H2, D1, D2, D3, D4]);
   at(tb(221), () => { S.despawn(s.ifrit); S.despawn(s.titan); s.ifrit = null; s.titan = null; });
-  nuke(tb(221), tb(227));
+  nuke(tb(227));
   at(tb(222), () => show(s.garuda, false));
   featherRain(tb(222), tb(223), tb(224), '迦樓羅');
   at(tb(224.5), () => { S.despawn(s.garuda); s.garuda = null; });
@@ -800,11 +799,11 @@ function build(S) {
   at(tb(229), () => { S.lb = 3; S.log('極限技槽回復滿'); });
   at(tb(230), () => { show(ult, true); ult.pos.x = 0; ult.pos.z = 0; ult.rot = 0; S.log('究極神兵出現在 1 號位（面向 C）'); });
   at(tb(231), () => { ult.targetable = true; S.cast('究極神兵', '究極', tb(231), 5.0); S.log('究極神兵讀條究極：OT 開坦克 LB3', -1, true); });
-  at(tb(240), () => {
+  at(tb(236.3), () => {
     S.screenFx.push({ t: S.t, type: 'raidwide', power: 1 });
     for (const c of S.alive()) {
       if (S.hasStatus(c.slot, 'lbtank')) S.damage(c, 60, '究極（坦克 LB3 減傷）', true);
-      else S.kill(c, '究極：沒有坦克 LB3 的減傷（OT 要在 3:51～3:59 使用）', { force: true });
+      else S.kill(c, '究極：沒有坦克 LB3 的減傷（OT 要在 3:51～3:56 使用）', { force: true });
     }
   });
   at(K.END, () => S.finishWith(true));
@@ -1035,7 +1034,7 @@ function build(S) {
   MV(tb(220.1), 'd-ot', 'OT 離開羽毛', (S2) => { const by = S2.s.mesoBy.m3; return only([[by === null || by === undefined ? OT : by, FR['P4D-F23'].pos.OT.slice()]]); }, { OT: '中高壓結束：離開場邊（羽毛 3:42 爆炸）。', def: '' }, 'P4D-F23', { jitter: false });
   MV(tb(222.05), 'd-rain', '飛翎雨：散開', posD('P4D-F23', { rain: true }), { def: '迦樓羅上天放飛翎雨：離開原本的位置（魔導核爆全屏攻擊）。' }, 'P4D-F23', { preview: false, jitter: false });
   MV(tb(228.5), 'd-f24', '究極：在究極神兵北側集合', posD('P4D-F24'), {
-    OT: '究極神兵讀條究極：3:51～3:59 用坦克 LB3（技能列的 LB）。', def: '在究極神兵北側集合，等 OT 的坦克 LB3 扛下究極。',
+    OT: '究極神兵讀條究極：3:51～3:56 用坦克 LB3（技能列的 LB）。', def: '在究極神兵北側集合，等 OT 的坦克 LB3 扛下究極。',
   }, 'P4D-F24', { spread: true });
 }
 
