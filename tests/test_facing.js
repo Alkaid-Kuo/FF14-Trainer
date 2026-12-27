@@ -3,8 +3,8 @@
 const path = require('path');
 const src = path.resolve(process.argv[3] || path.join(__dirname, '..', 'src'));
 const U = require(path.join(src, 'core.js'));
-for (const f of ['frames', 'p1', 'p2', 'p3', 'p4']) require(path.join(src, f + '.js'));
-const N = parseInt(process.argv[2] || '4', 10), DT = 1 / 30, TOL = 0.06, LEN = { p1: 170, p2: 170, p3: 175, p4: 330 };
+for (const f of ['frames', 'p1', 'p2', 'p3', 'p4', 'p5']) require(path.join(src, f + '.js'));
+const N = parseInt(process.argv[2] || '4', 10), DT = 1 / 30, TOL = 0.06, LEN = { p1: 170, p2: 170, p3: 175, p4: 330, p5: 130 };
 const LOOKS = new Set(['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'ultima']);
 const FACED = /Slipstream|Downburst|Mistral Song|寒風之歌|Incinerate|Landslide|地裂|擴散射線|深紅旋風|Cyclone|山崩|碎岩/;
 const HOWL = /灼熱咆哮/;
@@ -12,7 +12,7 @@ const off = (a, b) => Math.abs(U.angDiff(a, b));
 const seen = {}, bad = {};
 const check = (rule, ok, where) => { seen[rule] = (seen[rule] || 0) + 1; if (!ok) (bad[rule] = bad[rule] || []).push(where); };
 
-for (const phase of ['p1', 'p2', 'p3', 'p4']) for (let seed = 1; seed <= N; seed++) {
+for (const phase of ['p1', 'p2', 'p3', 'p4', 'p5']) for (let seed = 1; seed <= N; seed++) {
   const S = new U.Sim({ phase, seed, playerSlot: 0, autoPlayer: true, stopOnDeath: false });
   const start = new Map();
   while (S.status === 'running' && S.t < LEN[phase]) {

@@ -4,8 +4,8 @@
 
 ## 目前進度
 
-- P1～P4 完成並上線。
-- **待做**：P5 三神過場秀＋以太槽（`docs/P5規格.md`）。以太槽要從 P4 撞球開始計。
+- P1～P4 完成並上線。P5 三神過場秀＋以太槽做完，在工作分支 `claude/p5`，等試玩後上線。
+- P5 還是推測、要看影片核對的：蠻神順序有幾種、以太槽對融合時間的影響、以太球傷害、處決順序（`docs/P5規格.md` 第 5、6 節）。
 - 沒核對過、要看影片才知道的：Boss 轉身快慢、泰坦左右噴火方向、爆破岩石落地與羽毛爆炸有沒有地面預警、`docs/原版出招紀錄.md` 裡標【查不到】與【推測】的項目。
 - P4 後半的時間照攻略剪短，比原版快 2～9 秒（對照表在 `docs/原版出招紀錄.md`）；過場 0:57～1:34 縮成 4 秒。
 
@@ -16,7 +16,7 @@ python3 build.py [另存路徑]                          # 打包到 server/publ
 (cd server && npm ci)                              # 連線測試要用
 node tools/run-tests.js                            # 全部模擬測試，約 25 秒
 (cd tools && npm run setup)                        # 第一次：裝瀏覽器檢查要用的 Playwright
-HTML=x.html node tools/ui-check.js flow            # 也有 kb、layout 0、layout 2、net、themes、p4
+HTML=x.html node tools/ui-check.js flow            # 也有 kb、layout 0、layout 2、net、themes（P1～P5 畫面）、p4
 node tools/views.js x.html 2d,3d,both              # 像真人一樣切畫面
 node tools/live.js x.html p4 262 12                # 真的跑一段：音效、錯誤、繪製時間
 node tools/acts.js x.html out.jpg p4 ultima laser  # 逐招截圖，看動作
@@ -43,6 +43,7 @@ node tools/pose.js …                               # 究極神兵擺姿勢近�
 
 - 沒有亂數和時鐘，固定步長 1/60。同一組隨機＋同樣操作的結果必須完全相同，倒回（`src/tape.js`）和連線都靠這點。隨機只能從該場的種子來。
 - 傷害不致死，只有機制會致死。
+- 以太槽 `S.aether` 在 P4 累積、由 `advanceChain()` 帶到 P5（連線快照與倒回也要帶）；單獨練 P5 時用 `K.AETHER`。
 - `addFx`／`hazard` 的 `bare: true`＝原版沒有地面預警；`cast` 第 5 個參數或 `castBare`＝原版沒有讀條。實戰模式不顯示，教學模式照畫。不要為了隱藏而刪掉 fx 或 cast，動作、音效、隊友 AI 都要讀。
 - `S.log(文字, 職位, true)` 只在教學模式顯示：會洩漏站位答案的都要加 `true`。
 - 每個 `cast` 要在 `src/acts.js` 有對應的動作與音效。

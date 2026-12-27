@@ -1,12 +1,13 @@
 // 每隻 Boss 的招式都要對應到自己的動作，而且動作的「判定瞬間」要跟判定範圍對得上。
 const path = require('path'), src = (f) => path.join(__dirname, '..', 'src', f);
-const U = require(src('core.js')); for (const f of ['frames.js', 'p1.js', 'p2.js', 'p3.js', 'p4.js']) require(src(f));
+const U = require(src('core.js')); for (const f of ['frames.js', 'p1.js', 'p2.js', 'p3.js', 'p4.js', 'p5.js']) require(src(f));
 const AC = require(src('acts.js'));
 const WANT = {
   p1: { garuda: ['slash', 'wheel', 'song', 'blast', 'flap'], sister: ['song'] },
   p2: { ifrit: ['dash', 'breath', 'howl', 'quake', 'hellfire'], ifrit_clone: ['dash'] },
   p3: { titan: ['slide', 'slide2', 'stomp', 'weight', 'upheaval', 'fury', 'punch'] },
   p4: { ultima: ['laser', 'beam', 'ultima', 'summon', 'thrust', 'slam', 'cast'], lahabrea: ['cast'], garuda: ['wheel'], sister: ['wheel'], ifrit: ['dash'], titan: ['slide', 'stomp'] },
+  p5: { ultima: ['ultima', 'thrust', 'summon'], garuda: ['wheel', 'blast'], ifrit: ['quake', 'hellfire'], ifrit_clone: ['dash'], titan: ['weight', 'fury'] },
 };
 const SFX = require(src('audio.js')).SOUNDS;
 let bad = 0; const fail = (m) => { bad++; if (bad < 20) console.log('BAD', m); };

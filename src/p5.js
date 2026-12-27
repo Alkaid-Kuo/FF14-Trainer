@@ -94,7 +94,7 @@ function build(S) {
     s.fuseT = S.t + Math.min(K.ORB_LIFE_MAX, K.ORB_LIFE + K.ORB_PER * s.aether);
     s.pairs = PAIRS.map((q) => {
       const mid = { x: (q.spots[0][0] + q.spots[1][0]) / 2, z: (q.spots[0][1] + q.spots[1][1]) / 2 };
-      return { t0: S.t, go: S.t + (q.team.some((k) => S.chars[k].alive && !S.chars[k].auto) ? 2.8 : 2.1), orbs: q.spots.map((p) => { const a = S.actor('orb', '以太球', p[0], p[1], 0); a.targetable = false; return { a, from: { x: p[0], z: p[1] }, mid, popped: false }; }) };
+      return { t0: S.t, go: S.t + (q.team.some((k) => S.chars[k].alive && !S.chars[k].auto) ? 2.8 : 2.1), orbs: q.spots.map((p, i) => { const a = S.actor('orb', i ? '' : '以太球', p[0], p[1], 0); a.targetable = false; return { a, from: { x: p[0], z: p[1] }, mid, popped: false }; }) };
     });
     for (const q of s.pairs) { const [a, b] = q.orbs; S.tethers.push({ kind: 'aether', t0: S.t, t1: s.fuseT, ends: () => (a.popped || b.popped ? [] : [[a.a.pos, b.a.pos]]) }); }
     S.log(`四個斜點各出現一對以太球：${(s.fuseT - S.t).toFixed(1)} 秒內撞掉，兩顆碰在一起就全滅（以太槽 ${s.aether}）`, -1, true);
@@ -138,8 +138,8 @@ function build(S) {
     at(T + 17.2, () => { S.despawn(s[look]); });
   };
   /** 蠻神的全體大招（讀條 3 秒）。 */
-  const burst = (look, name, T, pct) => {
-    at(T - 3, () => { S.cast(NAME[look], name, T - 3, 3.0); S.expect('raid', T); });
+  const burst = (look, name, castName, T, pct) => {
+    at(T - 3, () => { S.cast(NAME[look], castName, T - 3, 3.0); S.expect('raid', T); });
     at(T, () => raid(name, pct, 1));
   };
   const titan = (T) => {
@@ -154,7 +154,7 @@ function build(S) {
       });
       at(T + d, () => { for (const c of S.alive()) if (spots.some((p) => inCircle(c.pos, p, K.WOL_R))) S.kill(c, `被大地之重（半徑 ${K.WOL_R}）擊中：圈出現就要離開`); S.sound('rock'); });
     });
-    burst('titan', '大地之怒', T + 14.2, 35);
+    burst('titan', '大地之怒', 'Earthen Fury（大地之怒）', T + 14.2, 35);
   };
   const ifrit = (T) => {
     const from = [R.dashEW, R.dashNS].map((b) => atBearing(b, 19.8));
@@ -178,13 +178,13 @@ function build(S) {
       S.log(`地火噴發：${far.map((c) => c.key).join('、')} 腳下，全員馬上往西北斜角跑`, -1, true);
     });
     at(T + 7.2, () => { for (const c of S.alive()) if (spots.some((p) => inCircle(c.pos, p, K.ERUPT_R))) S.kill(c, `被地火噴發（半徑 ${K.ERUPT_R}）擊中`); });
-    burst('ifrit', '地獄之火炎', T + 15.2, 40);
+    burst('ifrit', '地獄之火炎', 'Hellfire（地獄之火炎）', T + 15.2, 40);
     at(T + 6.4, () => ult.moveTo(-3.6, -11.2, 2.5));
   };
   const garuda = (T) => {
     S.hazard({ t0: T + 4.2, tRes: T + 7.2, kind: 'circle', label: '邪輪旋風（覺醒）第 1 段', castBy: ['迦樓羅', '邪輪旋風（覺醒）', 3.0], geom: { x: 0, z: 0, r: K.WHEEL_R }, killMsg: `被邪輪旋風第 1 段（迦樓羅腳下半徑 ${K.WHEEL_R}）擊中` });
     S.hazard({ t0: T + 7.2, omen: T + 9.15, assistFrom: T + 7.2, tRes: T + 9.3, kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）', bare: true, geom: { x: 0, z: 0, inner: K.WHEEL_IN2, r: K.WHEEL_OUT2 }, killMsg: '被邪輪旋風第 2 段（環形）擊中：第 1 段結束要馬上往迦樓羅靠近' });
-    burst('garuda', '大氣爆發', T + 14.1, 40);
+    burst('garuda', '大氣爆發', 'Aerial Blast（大氣爆發）', T + 14.1, 40);
     let spots = [];
     at(T + 19.8, () => {
       spots = S.alive().map((c) => ({ x: c.pos.x, z: c.pos.z })); s.rain = spots;
@@ -215,11 +215,7 @@ function build(S) {
     MT: '站究極神兵的西北側（貼著他）：以太波動會把你往外推 10，剛好推到西北那對球旁邊。', OT: '站究極神兵的東北側（貼著他）：以太波動會把你推到東北那對球旁邊。',
     def: (S2, k) => `和同組站在究極神兵的${QUAD(k)}側（貼著他）：以太波動會把你們推到${QUAD(k)}那對球旁邊。離太遠會被推出場外。`,
   }, 'P5-F01', { noSwap: true });
-  /** 自己那對球裡還沒撞掉的一顆；撞完就留在原地。 */
-  const orbSpots = (S2) => S2.chars.map((c) => { const q = S2.s.pairs[PAIR_OF[c.slot]], o = q && !c.auto ? q.orbs.find((x) => !x.popped) : null; return o ? [o.a.pos.x, o.a.pos.z] : [c.pos.x, c.pos.z]; });   // AI 由 orbTick 帶去撞
-  const orbTip = { MT: '西北這對球由你一個人撞：開減傷，一顆一顆撞，爆炸半徑 8 會炸到靠太近的人。', OT: '東北這對球由你一個人撞：開減傷，一顆一顆撞。', def: (S2, k) => `和同組一起撞${QUAD(k)}的球：傷害由範圍內的人分攤，一個人撞會死。` };
-  S.move(8.0, 'orb1', '撞第 1 顆以太球', orbSpots, { tip: tipf(orbTip), frame: 'P5-F03', noSwap: true, jitter: false, preview: false });
-  S.move(9.5, 'orb2', '撞第 2 顆以太球', orbSpots, { tip: tipf(orbTip), frame: 'P5-F03', noSwap: true, jitter: false, preview: false });
+  // 撞以太球：球會移動、會被撞掉，指引與 AI 都由 orbTick 每步決定
   MV(11.4, 'north1', 'MT 把究極神兵拉到北邊', () => fp('P5-F04'), { MT: '把究極神兵往 A 點拉。', def: '球都撞掉後，往 A 點移動。' }, 'P5-F04', { spread: false });
   MV(14.4, 'north2', 'MT 站南邊、其他人站北邊', () => fp('P5-F05'), {
     MT: '穿過究極神兵站到他南邊，讓他面向南。', def: '全員在究極神兵的北邊（背後）集合輸出。',
@@ -260,6 +256,8 @@ function build(S) {
   // 輸出不夠時的處決順序由 tick 處理
 }
 
+const ORB_TIP = { MT: '西北這對球由你一個人撞：開減傷，一顆一顆撞；爆炸半徑 8，不要拖到別人旁邊。', OT: '東北這對球由你一個人撞：開減傷，一顆一顆撞；爆炸半徑 8，不要拖到別人旁邊。',
+  def: (S, k) => `和同組（${PAIRS[PAIR_OF[k]].team.map((j) => ROLES[j].key).join('、')}）一起撞${PAIRS[PAIR_OF[k]].name}的球：傷害由範圍內的人分攤，一個人撞會死；兩顆碰在一起就全滅。` };
 /** 撞掉一顆以太球：範圍內的人分攤。坦克可以一個人撞，其他人至少要 2 個。 */
 function popOrb(S, o, q) {
   const p = { x: o.a.pos.x, z: o.a.pos.z }, hit = S.alive().filter((c) => inCircle(c.pos, p, K.ORB_BLAST)), n = hit.length;
@@ -293,6 +291,13 @@ function orbTick(S) {
       for (const c of S.alive()) S.damage(c, 35, '以太球自爆');
     }
   });
+  if (!s.pairs.length || S.t > 11.3) return;
+  // 教學指引：指著自己那對還沒撞掉的球
+  for (const k of S.humans) {
+    const c = S.chars[k], q = s.pairs[PAIR_OF[k]], n = q.orbs.filter((o) => !o.popped).length, o = q.orbs.find((x) => !x.popped), id = 'orb' + n, g = S.guides[k], p = o ? o.a.pos : c.pos;
+    if (g.cur && g.cur.id === id && (!o || dist(g.cur.spot, p) < 0.5)) continue;
+    g.cur = { id, title: o ? `撞第 ${3 - n} 顆以太球` : '球都撞掉了：等一下往 A 點移動', t: S.t, spot: { x: p.x, z: p.z }, tip: o ? tipf(ORB_TIP)(k, S) : '不要走進別組的球（爆炸半徑 8）。', frame: 'P5-F03' };
+  }
   if (!s.pairs.some((q) => q.orbs.some((o) => !o.popped))) return;
   // AI：走向自己那對球（同組有真人就多等一下；撞完一顆隔 0.8 秒再撞下一顆）；某一組沒人能撞時，已經撞完的人去補（坦克優先，沒有坦克就整組去）
   const open = (i) => s.pairs[i].orbs.find((o) => !o.popped), can = (c) => c.alive && S.t >= c.stunUntil && !c.kb;

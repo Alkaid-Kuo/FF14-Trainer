@@ -5,8 +5,8 @@ const { Sim, C, ROLES, zh, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADO
 const ART = window.UWU_ART;
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
-const PHASE_ORDER = ['p1', 'p2', 'p3', 'p4'];  // 已完成的階段（依戰鬥順序）
-const FULL_CHAIN = ['p1', 'p2', 'p3', 'p4'];   // 完整體驗：連續挑戰的階段
+const PHASE_ORDER = ['p1', 'p2', 'p3', 'p4', 'p5'];  // 已完成的階段（依戰鬥順序）
+const FULL_CHAIN = ['p1', 'p2', 'p3', 'p4', 'p5'];   // 完整體驗：連續挑戰的階段
 
 const S = {
   screen: 'lobby',                             // lobby（準備畫面）／fight（戰鬥）
@@ -257,7 +257,7 @@ function buildWaymarks() {
   wm.custom = !!saved; wm.pid = curPid(); wm.list = saved || wmDefault(wm.pid); wm.ver++;
 }
 
-const HERO = { p1: 'Garuda', p2: 'Ifrit', p3: 'Titan', p4: 'Ultima Weapon', full: 'Phase 1 - 4' };
+const HERO = { p1: 'Garuda', p2: 'Ifrit', p3: 'Titan', p4: 'Ultima Weapon', p5: 'Primal Roulette', full: 'Phase 1 - 5' };
 /** 把目前的狀態反映到所有介面（準備畫面、頂列、選單）。 */
 function syncUi() {
   if (isGuest()) S.screen = !N.mirror || S.phase === 'ready' ? 'lobby' : 'fight';   // 隊員的畫面跟著房主
@@ -294,7 +294,8 @@ function syncUi() {
   $('b-pause').innerHTML = ART.glyph(paused ? 'play' : 'pause');
   for (const id of ['b-back', 'b-pause', 'b-restart']) $(id).disabled = lock;
   $('b-demo').classList.toggle('on', demo); $('b-demo').title = demo ? '目前由 AI 代打，點一下接手（P）' : '由 AI 代打（P）'; $('b-demo').querySelector('span').textContent = demo ? 'AI 代打中' : 'AI 代打';
-  $('charge').style.display = PH().maxCharges ? '' : 'none';   // P4 沒有覺醒充能
+  $('charge').style.display = PH().maxCharges ? '' : 'none';   // P4、P5 沒有覺醒充能，改顯示以太槽
+  $('aether').style.display = PH().aether ? '' : 'none';
   syncMenu();
 }
 
@@ -694,10 +695,10 @@ function advanceChain() {
   S.chainLog.push(phaseRecords(prev));
   S.offset += prev.t;
   S.ci++;
-  // 位置、倒地者、極限技量表、技能冷卻都延續到下一階段
+  // 位置、倒地者、極限技量表、技能冷卻、以太槽都延續到下一階段
   const extra = {
     startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0,
-    dead: prev.chars.filter((c) => !c.alive).map((c) => c.slot), lb: prev.lb,
+    dead: prev.chars.filter((c) => !c.alive).map((c) => c.slot), lb: prev.lb, aether: prev.aether,
     carry: prev.chars.map((c) => { const o = {}; for (const k of Object.keys(c.cd)) if (c.cd[k] > prev.t) o[k] = c.cd[k] - prev.t; return o; }),
   };
   if (S.tape) S.tape.next(extra);
@@ -1217,6 +1218,18 @@ function updateHud() {
     hud.charge = chk;
   }
 
+  // 以太槽：P4 累積撞球數；P5 顯示槽數，究極神兵回到北側後改成充能進度，另外顯示他剩下的血量
+  if (PH().aether) {
+    const g = sim.gauge, u = PH().aether === 'gauge' ? sim.actors.find((a) => a.look === 'ultima') : null, hp = u ? Math.ceil(u.hp * 100) : -1, key = `${sim.aether}|${g === null ? '' : Math.floor(g * 100)}|${hp}`;
+    if (key !== hud.aether) {
+      hud.aether = key;
+      $('ae-n').textContent = g === null ? sim.aether + ' 格' : Math.floor(g * 100) + '%';
+      $('ae-g').style.transform = `scaleX(${g === null ? Math.min(1, sim.aether / 8) : g})`; $('aether').classList.toggle('hot', g !== null);
+      $('ae-boss').hidden = !u;
+      if (u) { $('ae-hp').textContent = hp + '%'; $('ae-h').style.transform = `scaleX(${u.hp})`; }
+    }
+  }
+
   // 全體攻擊閃光：沒有閃光時整層不顯示（全畫面圖層每幀合成很吃效能）
   const sf = sim.screenFx[sim.screenFx.length - 1];
   const fop = sf ? Math.max(0, 0.7 * sf.power * (1 - (sim.t - sf.t) / 0.7)) : 0;
@@ -1425,7 +1438,7 @@ function tick(now) {
   if (S.view !== '2d') r3d.render(sim, o);
   updateHud();
 }
-const LOOK = { p1: 'garuda', p2: 'ifrit', p3: 'titan', p4: 'ultima' };
+const LOOK = { p1: 'garuda', p2: 'ifrit', p3: 'titan', p4: 'ultima', p5: 'trio' };
 function frame(now) { tick(now); requestAnimationFrame(frame); }
 
 // ------------------------------------------------------------------ input

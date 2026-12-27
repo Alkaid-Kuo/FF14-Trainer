@@ -9,13 +9,14 @@ const PI = Math.PI;
 // 預警色與 3D 共用（icons.js），2D 用的是 [r,g,b]
 const TINTS = Object.fromEntries(Object.entries(IC.TINT).map(([k, v]) => [k, [v >> 16, (v >> 8) & 255, v & 255]]));
 const RE = root.UWU_ACTS.RE;
-const TETHER = { plume: '#ffa24a', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#fff0a8' };
+const TETHER = { plume: '#ffa24a', spiny: '#9be05a', meso: '#c47bff', fetters: '#ff3b2a', chain: '#fff0a8', aether: '#b06bff' };
 const THEME = {   // bg0／bg1：場外；floor：地面貼圖（跟 3D 同一張）；fire：場外火牆
   p1: { bg0: '#2b6c86', bg1: '#0d2a3c', floor: 'grass' },
   p2: { bg0: '#4a2412', bg1: '#0a0604', floor: 'dirt', fire: true },
   p3: { bg0: '#4a140a', bg1: '#0c0403', floor: 'amber' },
   p4: { bg0: '#2a2430', bg1: '#080a12', floor: 'hex', fire: true },
 };
+THEME.p5 = THEME.p4;   // 同一個場地
 const MOAT = 'rgba(66,84,12,0.94)';   // 縮圈後的外圍：亮黃綠熔岩
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
@@ -227,7 +228,7 @@ class Renderer2D {
       for (const [a0, b0] of pairs) {
         const a = tp(a0), b = tp(b0);
         ctx.save();
-        const lw = tt.kind === 'meso' ? 3.5 : tt.kind === 'fetters' ? 3 : 1.6;
+        const lw = tt.kind === 'meso' || tt.kind === 'aether' ? 3.5 : tt.kind === 'fetters' ? 3 : 1.6;
         // 光暈：先畫一條寬的半透明線（比 shadowBlur 便宜很多）
         ctx.globalAlpha = 0.25; ctx.strokeStyle = col; ctx.lineWidth = lw * 3;
         ctx.beginPath(); ctx.moveTo(X(a.x), Z(a.z)); ctx.lineTo(X(b.x), Z(b.z)); ctx.stroke();

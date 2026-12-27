@@ -42,7 +42,7 @@ class Replicator {
     for (const a of S.actors) posRef.set(a.pos, 'a' + a.id);
     const ref = (p) => posRef.get(p) || [r2(p.x), r2(p.z)];
     const m = {
-      t: r3(S.t), st: S.status, fail: S.failure, er: S.edgeR, sh: S.shrink, s: [S.charges, S.woken ? 1 : 0],
+      t: r3(S.t), st: S.status, fail: S.failure, er: S.edgeR, sh: S.shrink, s: [S.charges, S.woken ? 1 : 0, S.aether, S.gauge === null ? -1 : r3(S.gauge)],
       ch: S.chars.map((c) => {
         const kb = c.kb && S.t < c.kb.until ? c.kb : null;
         const flags = (c.alive ? 1 : 0) | (c.planned ? 2 : 0) | (c.raise ? 4 : 0) | (c.fell ? 8 : 0) | (c.searing ? 16 : 0) | (c.auto && !c.remote ? 32 : 0);
@@ -83,7 +83,7 @@ class Mirror {
   constructor(pid, variant, mySlot, snap) {
     this.phase = PHASES[pid]; this.pid = pid; this.variant = variant; this.playerSlot = mySlot;
     this.t = snap.t; this.status = 'running'; this.failure = null; this.edgeR = C.EDGE_DEATH; this.shrink = null;
-    this.s = { charges: 0, woken: false }; this.lb = 0; this.keepGoing = false;
+    this.s = { charges: 0, woken: false, aether: 0, gauge: null }; this.lb = 0; this.keepGoing = false;
     this.chars = ROLES.map((r) => ({ slot: r.slot, key: r.key, kind: r.kind, pos: { x: 0, z: 0 }, prev: { x: 0, z: 0 }, rot: PI, prevRot: PI,
       alive: true, hp: 100, kb: null, fell: false, walk: 0, thermal: 0, searing: false, planned: false, raise: null, stunUntil: 0, auto: false,
       cast: null, gcdUntil: 0, cd: {}, queued: null }));
@@ -101,6 +101,8 @@ class Mirror {
   get guide() { return this.guides[this.playerSlot]; }
   get charges() { return this.s.charges; }
   get woken() { return this.s.woken; }
+  get aether() { return this.s.aether; }
+  get gauge() { return this.s.gauge; }
   activeMarks() { return this.marks.filter((m) => this.t >= m.t0 && this.t <= m.t1); }
   activeCasts() { return this.casts.filter((c) => this.t >= c.t0 && this.t <= c.t1); }
   statusesOf(c) {
@@ -115,7 +117,7 @@ class Mirror {
     const me = this.playerSlot;
     this.base = { t: m.t, at: performance.now(), running };
     this.status = m.st; this.failure = m.fail; this.edgeR = m.er; this.shrink = m.sh;
-    this.s.charges = m.s[0]; this.s.woken = !!m.s[1]; this.lb = m.lb; this.keepGoing = !!m.kg;
+    this.s.charges = m.s[0]; this.s.woken = !!m.s[1]; this.s.aether = m.s[2]; this.s.gauge = m.s[3] < 0 ? null : m.s[3]; this.lb = m.lb; this.keepGoing = !!m.kg;
     for (const k of Object.keys(m.sk)) { const c = this.chars[k], d = m.sk[k]; c.gcdUntil = d[0]; c.cd = d[1]; c.queued = d[2] ? { id: d[2] } : null; }
     const frame = { t: m.t, ch: [], ac: new Map() };
     m.ch.forEach((d, i) => {

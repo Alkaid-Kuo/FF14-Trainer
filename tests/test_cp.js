@@ -1,5 +1,5 @@
-const U = require('../src/core.js'); require('../src/frames.js'); require('../src/p1.js'); require('../src/p2.js'); require('../src/p3.js'); require('../src/p4.js');
-for (const ph of (process.argv[2] || 'p1,p2,p3').split(',')) {
+const U = require('../src/core.js'); require('../src/frames.js'); require('../src/p1.js'); require('../src/p2.js'); require('../src/p3.js'); require('../src/p4.js'); require('../src/p5.js');
+for (const ph of (process.argv[2] || 'p1,p2,p3,p5').split(',')) {
   const P = U.PHASES[ph];
   console.log('==', ph);
   for (const cp of P.checkpoints) {
@@ -11,7 +11,7 @@ for (const ph of (process.argv[2] || 'p1,p2,p3').split(',')) {
         if (cp.t > 0) s.fastForward(cp.t);
         if (s.status !== 'running') { hist['FF-fail ' + (s.failure && s.failure.cause)] = 1; continue; }
         s.pc.auto = false; s.pc.goal = null; s.input = { x: 0, z: 0 };
-        while (s.status === 'running' && s.t < P.end + 5) s.step(1 / 60);
+        while (s.status === 'running' && s.t < P.end + 40) s.step(1 / 60);
         const k = s.failure ? `${s.failure.t.toFixed(0)}s ${s.failure.cause.slice(0, 16)}` : 'clear';
         hist[k] = (hist[k] || 0) + 1;
       }

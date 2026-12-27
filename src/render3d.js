@@ -12,7 +12,7 @@ const PI = Math.PI;
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
 
 const TINT = IC.TINT;
-const TETHER = { plume: 0xffa24a, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff3b2a, chain: 0xfff0a8 };
+const TETHER = { plume: 0xffa24a, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff3b2a, chain: 0xfff0a8, aether: 0xb06bff };
 const MARK_TYPES = ['song', 'friction', 'crush', 'gaol', 'erupt', 'pillar'];
 const LEAD = [[/Incinerate|Slipstream|Downburst|寒風之歌（覺醒）|擴散射線/, 0.12]];   // 噴吐類的特效提早這麼多秒開始，判定那一刻剛好噴到底
 const leadOf = (f) => { const e = LEAD.find((x) => x[0].test(f.label || '')); return e ? e[1] : 0; };
@@ -30,6 +30,7 @@ const THEMES = {
   p4: { fog: 0x121826, fogNear: 55, fogFar: 200, hemi: [0xd0dcf0, 0x2a2e3a, 0.5], sun: [0xf0f4ff, 3.4], env: { top: '#26344e', mid: '#5e7290', low: '#2a2c36', k: 0.95, lamps: [[-42, 5, 6, 7, 0xffb050, 6], [38, 5, -20, 7, 0x58d0ff, 6]] }, grade: [1.0, '#f0f4ff', '#fffdf8'], floor: 'hex', rim: 0x8fe8ff, gold: true, pylons: true, below: 'clouds', belowY: -26, belowCol: 0x1c2434, motes: [0x8fd4ff, 1.4, [0.15, 0.35, 0.1], 0.04],
     dome: { top: 0x04060e, mid: 0x18263e, low: 0x0a0e18, cd: 0x080c18, cl: 0x3e5a86, glow: 0x3a6aa0, glowK: 0.35, cov: 0.38, scale: 0.7, dens: 0.8, stars: 1, seed: 33 } },
 };
+THEMES.p5 = THEMES.p4;   // 同一個場地
 
 const canvasTex = (c, repeat) => {
   const t = new T.CanvasTexture(c);
@@ -173,7 +174,8 @@ const CINE_ACT = { garuda: 'blast', ifrit: 'howl', titan: 'slide', ultima: 'ulti
 const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.8 };   // 會擋住自己時淡出的半徑
 const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.6, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
 /** 準備畫面展示用：動作、鏡頭方向、距離、看的高度。 */
-const CINE = { garuda: { anim: 'Garuda', yaw: 0.35, dist: 15, y: 4.6 }, ifrit: { anim: 'Ifrit', yaw: 0.5, dist: 15.5, y: 4.0 }, titan: { anim: 'Titan', yaw: 0.35, dist: 17, y: 4.6 }, ultima: { anim: 'Ultima', yaw: 0.45, dist: 20, y: 5.6 } };
+const CINE = { garuda: { anim: 'Garuda', yaw: 0.35, dist: 15, y: 4.6 }, ifrit: { anim: 'Ifrit', yaw: 0.5, dist: 15.5, y: 4.0 }, titan: { anim: 'Titan', yaw: 0.35, dist: 17, y: 4.6 }, ultima: { anim: 'Ultima', yaw: 0.45, dist: 20, y: 5.6 },
+  trio: { yaw: 0.08, dist: 23, y: 5.2, parts: [['titan', 0.4, -4.2, 0], ['garuda', -6.0, 0.6, 0.3], ['ifrit', 6.2, 1.0, -0.35]] } };   // P5：三神站在一起，輪流做動作
 /** 全體攻擊的特效：伊弗利特火雲、迦樓羅氣浪、泰坦震飛岩片、究極神兵能量波。this＝Renderer3D。 */
 const RAID = {
   hellfire(x, z) { this.play(VF.wave('fire', x, z, 2, 27, 8), 1.0); this.play(VF.wave('fire', x, z, 1, 17, 6), 1.1); this.play(VF.column('fire', x, z, 4.5, 11), 0.9); this.flashUp(0.35); },
@@ -371,6 +373,7 @@ class Renderer3D {
 
   applyTheme(id) {
     const th = THEMES[id];
+    if (this.themeId && THEMES[this.themeId] === th) { this.themeId = id; return; }   // P4 接 P5：場地不變，不用重畫天空
     this.scene.environment = this.envFor(id);
     const pu = this.post.out.uniforms; pu.uExposure.value = this.exposure = th.grade[0]; pu.uShadow.value.set(th.grade[1]); pu.uLight.value.set(th.grade[2]);
     this.themeId = id;
@@ -428,7 +431,7 @@ class Renderer3D {
     const castRing = new T.Mesh(SH(new T.RingGeometry(0.62, 0.7, 48)), new T.MeshBasicMaterial({ color: 0x7fc4ff, side: T.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }));
     castRing.rotation.x = -PI / 2; castRing.visible = false; this.scene.add(castRing);
     const raiseMark = textSprite('✚ 復活', { fg: '#2a1d00', bg: '#ffd866', size: 34 }); raiseMark.visible = false; this.scene.add(raiseMark);
-    return { m, ring, lab, markers, blob, castRing, raiseMark, kbRef: null, kbT0: 0, kbDur: 1, deadT: -1, fallY: 0, spin: 0, walkSm: 0, gcd: 0 };
+    return { m, ring, lab, markers, blob, castRing, raiseMark, kbRef: null, kbT0: 0, kbDur: 1, deadT: -1, fallY: 0, lift: 0, spin: 0, walkSm: 0, gcd: 0 };
   }
 
   makeActor(a) {
@@ -456,7 +459,7 @@ class Renderer3D {
     info.blob.position.y = 0.02; m.group.add(info.blob);
     const labelY = { garuda: 8.6, sister: 6.6, ifrit: 8.0, ifrit_clone: 6.9, titan: 8.6, spiny: 2.6, nail: 4.6, shard: 2.4, ultima: 11.0, lahabrea: 4.6, bit: 2.6 }[a.look];
     const bg = { garuda: 'rgba(8,40,28,0.85)', ifrit: 'rgba(60,12,8,0.85)', ifrit_clone: 'rgba(60,12,8,0.8)', nail: 'rgba(60,20,8,0.85)', titan: 'rgba(56,38,16,0.85)', ultima: 'rgba(36,24,70,0.85)', lahabrea: 'rgba(50,8,8,0.85)' }[a.look];
-    if (labelY) { const l = textSprite(zh(a.name), { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; l.userData.base = l.scale.clone(); m.group.add(l); info.label = l; }
+    if (labelY && a.name) { const l = textSprite(zh(a.name), { fg: '#fff', bg: bg || 'rgba(8,12,20,0.75)', size: 36 }); l.position.y = labelY; l.userData.base = l.scale.clone(); m.group.add(l); info.label = l; }
     const barY = HP_BAR_Y[a.look];
     if (barY) {   // 小怪血條：掉血時才顯示
       const part = (color, order) => { const s = new T.Sprite(new T.SpriteMaterial({ color, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); s.position.y = barY; s.renderOrder = order; s.visible = false; s.layers.set(PP.UI_LAYER); m.group.add(s); return s; };
@@ -576,8 +579,9 @@ class Renderer3D {
   }
   /** 誘導射線：光球從手掌飛向被瞄準的坦克。 */
   beamFx(m, sim) {
-    const f = sim.fx.find((x) => /誘導射線/.test(x.label || '') && sim.t < x.t1), from = new T.Vector3(); if (!f) return;
-    m.palm.L.getWorldPosition(from); const o = VF.ball('beam'), to = new T.Vector3(f.x, 1.2, f.z);
+    const f = sim.fx.find((x) => /誘導射線|魔導炮/.test(x.label || '') && sim.t < x.t1), from = new T.Vector3(); if (!f) return;
+    const end = f.kind === 'rect' ? [f.x + Math.sin(f.rot) * f.len, 2.6, f.z + Math.cos(f.rot) * f.len] : [f.x, 1.2, f.z];   // 魔導炮打被抓到半空的人
+    m.palm.L.getWorldPosition(from); const o = VF.ball('beam'), to = new T.Vector3(...end);
     this.addEffect(o, 0.3, (k) => { o.position.lerpVectors(from, to, k * k); o.scale.setScalar(0.75 + 0.35 * k); });
   }
   makeGuideMarker(alpha) {
@@ -870,29 +874,33 @@ class Renderer3D {
     const now = o.now, dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000)); this.last = now;
     const tsec = now / 1000; VF.TIME.value = tsec % 600;
     if (o.pid !== this.themeId) this.applyTheme(o.pid);
-    if (!this.cine) this.cine = { look: null, info: null, hidden: null };
+    if (!this.cine) this.cine = { look: null, infos: [], hidden: null };
     const ci = this.cine;
+    const S = CINE[o.look], parts = S.parts || [[o.look, 0, 0, 0]];
     if (ci.look !== o.look) {
-      if (ci.info) { this.scene.remove(ci.info.m.group); disposeTree(ci.info.m.group); }
+      for (const f of ci.infos) { this.scene.remove(f.m.group); disposeTree(f.m.group); }
       ci.look = o.look; ci.t0 = tsec;
-      ci.info = this.makeActor({ look: o.look, name: o.look, tint: '#e0b25a', blue: false }); ci.info.label.visible = false;
+      ci.infos = parts.map(([look, x, z, rot]) => { const f = this.makeActor({ look, name: look, tint: '#e0b25a', blue: false }); f.label.visible = false; f.m.group.position.set(x, 0, z); f.m.group.rotation.y = rot; return f; });
     }
-    const g = ci.info.m.group;
+    const gs = ci.infos.map((f) => f.m.group);
     if (!ci.hidden) { this.sparks.clear(); this.glows.clear(); this.feathers.clear(); ci.hidden = []; }
-    for (const ob of this.scene.children) if (ob.visible && ob !== g && !this.envObjs.has(ob)) { ob.visible = false; ci.hidden.push(ob); }
-    g.visible = true; this.wmGroup.visible = false; this.wall.visible = false;
+    for (const ob of this.scene.children) if (ob.visible && !gs.includes(ob) && !this.envObjs.has(ob)) { ob.visible = false; ci.hidden.push(ob); }
+    for (const g of gs) g.visible = true;
+    this.wmGroup.visible = false; this.wall.visible = false;
     if (this.belowMat.map) this.belowMat.map.offset.set(tsec * 0.004, tsec * 0.002);
     this.lava.userData.u.uT.value = tsec; this.motes.userData.u.uT.value = tsec; this.motes.userData.u.uPx.value = this.renderer.domElement.height;
-    // 每 10 秒做一次出招動作
-    const S = CINE[o.look], from = ci.t0 + 5.5 + Math.floor(Math.max(0, tsec - ci.t0 - 5.5) / 10) * 10;
-    AC.update(ci.info.acts, [{ style: CINE_ACT[o.look], t0: from, t1: from + 2.4 }], tsec, dt);
-    const pose = this.poseOf(ci.info, { look: o.look, pos: { x: 0, z: 0 } }, false, dt, dt, tsec);
-    MD['animate' + S.anim](ci.info.m, pose);
-    if (o.look === 'ifrit') {
-      const fc = new T.Color(ci.info.m.flameCol), v = new T.Vector3();
-      for (const e of ci.info.m.emit) if (Math.random() < 0.4) { e.getWorldPosition(v); this.sparks.spawn(v.x + (Math.random() - 0.5) * 0.5, v.y, v.z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6, 2.2 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6, 0.45 + Math.random() * 0.3, fc, -1, 0.8); }
-      this.fireLight.position.set(0, 4, 3); this.fireLight.intensity = 9 + Math.sin(tsec * 11) * 2;
-    } else this.fireLight.intensity = 0;
+    // 每 10 秒做一次出招動作（好幾隻時錯開）
+    this.fireLight.intensity = 0;
+    parts.forEach(([look, x, z], i) => {
+      const info = ci.infos[i], lead = 5.5 + i * 1.6, from = ci.t0 + lead + Math.floor(Math.max(0, tsec - ci.t0 - lead) / 10) * 10;
+      AC.update(info.acts, [{ style: CINE_ACT[look], t0: from, t1: from + 2.4 }], tsec, dt);
+      const pose = this.poseOf(info, { look, pos: { x: 0, z: 0 } }, false, dt, dt, tsec);
+      MD['animate' + CINE[look].anim](info.m, pose);
+      if (look !== 'ifrit') return;
+      const fc = new T.Color(info.m.flameCol), v = new T.Vector3();
+      for (const e of info.m.emit) if (Math.random() < 0.4) { e.getWorldPosition(v); this.sparks.spawn(v.x + (Math.random() - 0.5) * 0.5, v.y, v.z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6, 2.2 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6, 0.45 + Math.random() * 0.3, fc, -1, 0.8); }
+      this.fireLight.position.set(x, 4, z + 3); this.fireLight.intensity = 9 + Math.sin(tsec * 11) * 2;
+    });
     this.sparks.update(dt); this.glows.update(dt); this.feathers.update(dt);
     const yaw = S.yaw + 0.16 * Math.sin(tsec * 0.13), d = S.dist * (45 / this.limits.fov);
     this.camera.position.set(Math.sin(yaw) * d, S.y - 1.2 + 0.25 * Math.sin(tsec * 0.17), Math.cos(yaw) * d);
@@ -906,7 +914,7 @@ class Renderer3D {
   /** 離開準備畫面：把藏起來的東西還原。 */
   endCine() {
     for (const ob of this.cine.hidden) ob.visible = true;
-    this.cine.hidden = null; this.cine.info.m.group.visible = false; this.wmGroup.visible = true; this.wall.visible = true;
+    this.cine.hidden = null; for (const f of this.cine.infos) f.m.group.visible = false; this.wmGroup.visible = true; this.wall.visible = true;
     this.sparks.clear(); this.glows.clear(); this.feathers.clear();
     this.camera.clearViewOffset(); this.lift = 0;
   }
@@ -953,6 +961,7 @@ class Renderer3D {
         y = 4 * (c.alive ? 1.0 : 2.6) * s * (1 - s);
       }
       if (c.fell) { ob.fallY -= dt * 14; y += ob.fallY; }
+      ob.lift += ((c.alive && sim.statusesOf(c).some((s) => s.id === 'lifted') ? 2.4 : 0) - ob.lift) * Math.min(1, dt * (c.alive ? 3 : 7)); y += ob.lift;   // 狂暴處決：被抓到半空
       const ip = IP(c);
       g.position.set(ip.x, y, ip.z);
       ob.blob.visible = !this.Q.shadows && !c.fell;
@@ -1000,6 +1009,7 @@ class Renderer3D {
       if (c.alive && dts > 0) {
         for (const s of sim.statusesOf(c)) {
           if (s.id === 'searing' && Math.random() < 0.7) { const a = Math.random() * PI * 2; this.sparks.spawn(c.pos.x + Math.cos(a) * 0.7, 0.3 + Math.random() * 1.6, c.pos.z + Math.sin(a) * 0.7, 0, 1.8, 0, 0.6, new T.Color(0xff7a2a), -1, 0.8); }
+          else if (s.id === 'lifted') { const a = Math.random() * PI * 2; this.sparks.spawn(c.pos.x + Math.cos(a) * 0.9, 1.6 + Math.random() * 2.6, c.pos.z + Math.sin(a) * 0.9, -Math.cos(a), 0.4, -Math.sin(a), 0.5, new T.Color(0xb06bff), 0, 1); }
           else if (s.id === 'curse' && Math.random() < 0.6) { const a = Math.random() * PI * 2; this.sparks.spawn(c.pos.x + Math.cos(a) * 0.6, 0.2 + Math.random() * 1.8, c.pos.z + Math.sin(a) * 0.6, 0, 1.5, 0, 0.7, new T.Color(0xc05aff), -1, 0.8); }
           else if (s.id === 'sprint' && c.walk > 1 && Math.random() < 0.9) {   // 衝刺：腳下往後飄的風
             const fx = Math.sin(c.rot), fz = Math.cos(c.rot), sd = (Math.random() - 0.5) * 0.8;
@@ -1214,7 +1224,7 @@ class Renderer3D {
         const len = dir.length() || 0.01;
         m.position.set((a.x + b.x) / 2, 1.3, (a.z + b.z) / 2);
         m.quaternion.setFromUnitVectors(up, dir.normalize());
-        const rad = th.kind === 'fetters' ? 0.09 : th.kind === 'meso' ? 0.12 : 0.05;
+        const rad = th.kind === 'fetters' ? 0.09 : th.kind === 'meso' || th.kind === 'aether' ? 0.12 : 0.05;
         m.scale.set(rad, len, rad);
         m.material.color.set(TETHER[th.kind] || 0xffd34d);
         m.material.opacity = th.kind === 'fetters' ? 0.8 + 0.2 * Math.sin(tsec * 10) : 0.9;

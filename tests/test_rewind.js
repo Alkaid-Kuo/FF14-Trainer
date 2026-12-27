@@ -3,12 +3,12 @@
 const path = require('path');
 const src = path.join(__dirname, '..', 'src');
 const U = require(path.join(src, 'core.js'));
-for (const f of ['frames', 'p1', 'p2', 'p3', 'p4', 'tape']) require(path.join(src, f + '.js'));
+for (const f of ['frames', 'p1', 'p2', 'p3', 'p4', 'p5', 'tape']) require(path.join(src, f + '.js'));
 const { Tape, PHASES, LOADOUT } = U;
-const N = parseInt(process.argv[2] || '3', 10), STEP = 1 / 60, CHAIN = ['p1', 'p2', 'p3', 'p4'];
+const N = parseInt(process.argv[2] || '3', 10), STEP = 1 / 60, CHAIN = ['p1', 'p2', 'p3', 'p4', 'p5'];
 let bad = 0, checks = 0, slowest = 0;
 const check = (name, ok, extra) => { checks++; if (!ok) { bad++; console.log('FAIL', name, extra === undefined ? '' : JSON.stringify(extra)); } };
-const sig = (s) => JSON.stringify([s.t, s.status, s.lb, s.charges, s.woken, s.failure, s.chars.map((c) => [c.pos, c.rot, c.hp, c.alive, c.planned, c.raise, c.cd, c.cast, c.queued, c.gcdUntil, c.thermal, c.stunUntil, c.auto, c.stats]),
+const sig = (s) => JSON.stringify([s.t, s.status, s.lb, s.charges, s.woken, s.aether, s.gauge, s.failure, s.chars.map((c) => [c.pos, c.rot, c.hp, c.alive, c.planned, c.raise, c.cd, c.cast, c.queued, c.gcdUntil, c.thermal, c.stunUntil, c.auto, c.stats]),
   s.actors.map((a) => [a.id, a.look, a.pos, a.rot, a.hp, a.visible, a.dead]), s.statuses, s.casts, s.marks.length, s.notes, s.fx.map((f) => [f.id, f.kind, f.x, f.z, f.rot, f.t0, f.t1]), s.zones.length, s.feed.map((f) => f.text)]);
 const rng = (seed) => { let r = seed * 7919 + 13; return () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648; };
 const opts = (chain, seed, role, death) => ({ chain, seedOf: (pid) => (seed * 1000 + CHAIN.indexOf(pid)) >>> 0, role, variant: (pid) => (pid === 'p3' ? 'regular' : null), death });
@@ -57,15 +57,15 @@ for (let seed = 1; seed <= N; seed++) for (const pid of CHAIN) {
 for (let seed = 1; seed <= N; seed++) {
   const run = Tape.begin(opts(CHAIN, seed, 2, 'continue'), 0, 0), marks = {};
   run.sim.setPlayerAuto(true); run.tape.op('auto', true);
-  for (let ci = 0; ci < 4; ci++) {
+  for (let ci = 0; ci < CHAIN.length; ci++) {
     while (run.sim.status === 'running') { run.sim.input = { x: 0, z: 0 }; run.tape.step(run.sim.input); run.sim.step(STEP); if (marks[ci] === undefined && run.sim.t >= 70) marks[ci] = [run.sim.t, sig(run.sim)]; }
     check(`完整體驗 種子 ${seed} 第 ${ci + 1} 階段 AI 通過`, run.sim.status === 'cleared', run.sim.failure);
-    if (ci === 3) break;
+    if (ci === CHAIN.length - 1) break;
     const prev = run.sim;
-    run.tape.next({ startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0, dead: [], lb: prev.lb, carry: prev.chars.map((c) => { const o = {}; for (const k of Object.keys(c.cd)) if (c.cd[k] > prev.t) o[k] = c.cd[k] - prev.t; return o; }) });
+    run.tape.next({ startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0, dead: [], lb: prev.lb, aether: prev.aether, carry: prev.chars.map((c) => { const o = {}; for (const k of Object.keys(c.cd)) if (c.cd[k] > prev.t) o[k] = c.cd[k] - prev.t; return o; }) });
     run.sim = run.tape.play(run.tape.seg, Infinity).sim; run.sim.setPlayerAuto(true); run.tape.op('auto', true);
   }
-  for (const ci of [0, 1, 2, 3]) { const r = run.tape.seek(ci, marks[ci][0]); check(`完整體驗 種子 ${seed} 倒回第 ${ci + 1} 階段`, sig(r.sim) === marks[ci][1] && r.tape.segs.length === ci + 1); }
+  for (const ci of CHAIN.keys()) { const r = run.tape.seek(ci, marks[ci][0]); check(`完整體驗 種子 ${seed} 倒回第 ${ci + 1} 階段`, sig(r.sim) === marks[ci][1] && r.tape.segs.length === ci + 1); }
 }
 console.log(`倒回：${checks} 項檢查，${bad} 項不符；最慢一次重跑 ${slowest.toFixed(0)} ms`);
 process.exit(bad ? 1 : 0);

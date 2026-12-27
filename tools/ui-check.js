@@ -70,18 +70,18 @@ let bad = 0; const ok = (n, v, x) => { if (!v) bad++; if (!v || process.env.V) c
         const hit = (names, tag) => { const L = names.map((n) => [n, box(n)]).filter((x) => x[1]); for (let i = 0; i < L.length; i++) { const a = L[i][1]; if (a.left < -1 || a.top < -1 || a.right > innerWidth + 1 || a.bottom > innerHeight + 1) out.push(tag + ' 超出畫面 ' + L[i][0]); for (let j = i + 1; j < L.length; j++) { const c = L[j][1]; if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) out.push(`${tag} 重疊 ${L[i][0]}×${L[j][0]}`); } } };
         const over = (sel, tag) => document.querySelectorAll(sel).forEach((e) => { if (e.offsetParent && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1) out.push(`${tag} 文字超出 ${e.textContent.slice(0, 16)}`); });
         const fr = () => new Promise((f) => setTimeout(f, 0));
-        for (const pid of ['p1', 'p2', 'p3', 'p4', 'full']) { document.querySelector(`#seg-phase [data-v=${pid}]`).click(); for (let r = 0; r < 8; r++) { document.querySelector(`#roles [data-slot="${r}"]`).click(); hit(['.lh', '.hero', '#seg-phase', '#roles', '#roledesc', '.opts', '.st p', '#cp', '.lf'], `準備 ${pid} ${r}`); } over('#lobby button, #lobby .seg', '準備 ' + pid); }
-        for (const [pid, role] of [['p1', 0], ['p2', 2], ['p3', 1], ['p4', 6]]) for (const v of ['2d', '3d', 'both']) {
+        for (const pid of ['p1', 'p2', 'p3', 'p4', 'p5', 'full']) { document.querySelector(`#seg-phase [data-v=${pid}]`).click(); for (let r = 0; r < 8; r++) { document.querySelector(`#roles [data-slot="${r}"]`).click(); hit(['.lh', '.hero', '#seg-phase', '#roles', '#roledesc', '.opts', '.st p', '#cp', '.lf'], `準備 ${pid} ${r}`); } over('#lobby button, #lobby .seg', '準備 ' + pid); }
+        for (const [pid, role] of [['p1', 0], ['p2', 2], ['p3', 1], ['p4', 6], ['p5', 3]]) for (const v of ['2d', '3d', 'both']) {
           U.S.pid = pid; U.S.cp = 0; U.S.role = role; U.S.death.solo = 'continue'; U.rebuildCp(); U.setView(v); U.restart(7); U.toggleDemo(); await fr(); U.r2d.resize();
           const sim = U.S.sim; let n = 0;
-          while (sim.status === 'running' && n < 400) { sim.fastForward(sim.t + 1.7); U.tick(performance.now() + 2e6 + n * 60); n++; hit(['#bar', '#left', '#feed', '#mid', '#mapring', '#charge', '#wmbar', '#keys', '#slots', '#mycast', '.hb-row', '#mystatus'], `${pid} ${v}`); }
+          while (sim.status === 'running' && n < 400) { sim.fastForward(sim.t + 1.7); U.tick(performance.now() + 2e6 + n * 60); n++; hit(['#bar', '#left', '#feed', '#mid', '#mapring', '#charge', '#aether', '#wmbar', '#keys', '#slots', '#mycast', '.hb-row', '#mystatus'], `${pid} ${v}`); }
           over('.pm .st, .nx span, .cast .nm b, .sn', `${pid} ${v}`);
           if (sim.status !== 'running') U.S.phase = 'running';
         }
         return [...new Set(out)];
       });
       ok(`${w}×${h} 沒有重疊`, r.length === 0, r.slice(0, 14));
-      const m = await p.evaluate(async () => { const U = __uwu, out = []; for (const pid of ['p1', 'p2', 'p3', 'p4', 'full']) { U.S.pid = pid; U.S.cp = 0; U.rebuildCp(); U.restart(7); U.openMenu(); const ls = [...document.querySelectorAll('#m-cps button:not(.bare) span')].map((e) => e.getBoundingClientRect()); for (let i = 1; i < ls.length; i++) if (ls[i].left < ls[i - 1].right + 1) out.push(pid + ' 時間軸標籤重疊 ' + i); if (ls[ls.length - 1].right > innerWidth) out.push(pid + ' 標籤超出'); const s = document.querySelector('.sheet').getBoundingClientRect(); if (s.height > innerHeight * 0.5) out.push('選單太高 ' + Math.round(s.height)); const a = document.getElementById('m-go').getBoundingClientRect(), z = document.getElementById('m-back').getBoundingClientRect(); if (Math.abs(a.top - z.top) > 4 || z.right > innerWidth) out.push('選單按鈕換行'); U.closeMenu(true); } return out; });
+      const m = await p.evaluate(async () => { const U = __uwu, out = []; for (const pid of ['p1', 'p2', 'p3', 'p4', 'p5', 'full']) { U.S.pid = pid; U.S.cp = 0; U.rebuildCp(); U.restart(7); U.openMenu(); const ls = [...document.querySelectorAll('#m-cps button:not(.bare) span')].map((e) => e.getBoundingClientRect()); for (let i = 1; i < ls.length; i++) if (ls[i].left < ls[i - 1].right + 1) out.push(pid + ' 時間軸標籤重疊 ' + i); if (ls[ls.length - 1].right > innerWidth) out.push(pid + ' 標籤超出'); const s = document.querySelector('.sheet').getBoundingClientRect(); if (s.height > innerHeight * 0.5) out.push('選單太高 ' + Math.round(s.height)); const a = document.getElementById('m-go').getBoundingClientRect(), z = document.getElementById('m-back').getBoundingClientRect(); if (Math.abs(a.top - z.top) > 4 || z.right > innerWidth) out.push('選單按鈕換行'); U.closeMenu(true); } return out; });
       ok(`${w}×${h} 選單`, m.length === 0, m.slice(0, 6)); await p.close();
     }
   } else if (part === 'net') {
@@ -103,7 +103,7 @@ let bad = 0; const ok = (n, v, x) => { if (!v) bad++; if (!v || process.env.V) c
     await g.click('#b-back'); await g.click('#l-net'); await g.click('#net-leave'); await sleep(500); ok('離開後回到單機', await g.evaluate(() => __uwu.N.role === 'off' && __uwu.S.tape !== null && __uwu.S.screen === 'lobby')); sv.kill();
   } else if (part === 'themes') {
     const p = await page(H, 720, 405);
-    for (const [ph, ts] of [['p1', [40, 150]], ['p2', [12, 118]], ['p3', [50, 140]], ['p4', [22, 130, 235]]]) for (const t of ts) {
+    for (const [ph, ts] of [['p1', [40, 150]], ['p2', [12, 118]], ['p3', [50, 140]], ['p4', [22, 130, 235]], ['p5', [7.6, 57, 100]]]) for (const t of ts) {
       const c = await p.evaluate(async ([ph, t]) => { const U = __uwu; U.toLobby(); document.querySelector(`#seg-phase [data-v="${ph}"]`).click(); U.setView('both'); U.newRun(11); await new Promise((f) => setTimeout(f, 500)); const cine = U.r3d.cine.look; U.S.sim.setPlayerAuto(true); U.S.sim.fastForward(t); U.startPause(); U.S.sim.setPlayerAuto(true); await new Promise((f) => setTimeout(f, 900)); return { cine, th: U.r3d.themeId, ph: U.S.phase, calls: U.r3d.perfInfo().calls, back: U.r3d.wall.visible && U.r3d.wmGroup.visible && !U.r3d.cine.hidden && !U.r3d.cine.info.m.group.visible }; }, [ph, t]);
       ok(`${ph} ${t}s 畫面`, c.th === ph && c.ph === 'running' && c.back, c);
     }

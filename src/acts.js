@@ -7,7 +7,7 @@ const RE = {
   fire: /Eruption|Plume|Incinerate|Crimson|深紅|十字|Searing|Crush|碎擊|地火|炎柱/,
   wind: /Whirlwind|Song|Wheel|Eye|Downburst|Slipstream|Friction|Gigastorm|邪輪|旋風|龍[捲卷]風|台風眼|寒風之歌|Mesohigh|羽毛爆炸/,
   earth: /Landslide|Buster|Geocrush|Land|Bomb Boulder|Burst|岩石|地裂|大地|石牢|花崗/,
-  beam: /誘導射線|青磷|吸附|激光|擴散射線|光柱/, rain: /Rain|羽毛雨/, tornado: /Whirlwind|大龍[捲卷]風/, cross: /十字/,
+  beam: /誘導射線|青磷|吸附|激光|擴散射線|光柱|魔導炮|薩比克/, rain: /Rain|羽毛雨/, tornado: /Whirlwind|大龍[捲卷]風/, cross: /十字/,
 };
 const element = (f) => { const L = f.label || ''; return RE.fire.test(L) ? 'fire' : RE.wind.test(L) ? 'wind' : RE.earth.test(L) || f.tint === 'earth' ? 'earth' : 'magic'; };
 const WHO = { garuda: '迦樓羅', ifrit: '伊弗利特', titan: '泰坦', ultima: '究極神兵', lahabrea: '拉哈布雷亞' };
@@ -16,7 +16,7 @@ const CASTS = {
   garuda: [[/Eye|台風眼|Rain|飛翎|Meso|中高壓/, null], [/Wheel|邪輪/, 'wheel'], [/Slipstream|Friction|烈風刃/, 'slash'], [/Aerial/, 'blast'], [/Downburst/, 'flap'], [/./, 'song']],
   ifrit: [[/Cyclone|深紅/, 'dash'], [/Incinerate/, 'breath'], [/咆哮/, 'howl'], [/Eruption|地火|Plume/, 'quake'], [/Hellfire/, 'hellfire'], [/./, 'cast']],
   titan: [[/Geocrush/, null], [/Upheaval/, 'upheaval'], [/怒震/, 'stomp'], [/地裂/, 'slide'], [/大地之重/, 'weight'], [/大地之怒/, 'fury'], [/./, 'cast']],
-  ultima: [[/台風眼/, null], [/魔科學激光/, 'laser'], [/誘導射線/, 'beam'], [/吸附|火神爆裂/, 'thrust'], [/^究極$/, 'ultima'], [/幻想|召喚|光輝炎柱|光柱/, 'summon'], [/地裂/, 'slam'], [/./, 'cast']],
+  ultima: [[/台風眼/, null], [/魔科學激光/, 'laser'], [/誘導射線|魔導炮/, 'beam'], [/吸附|火神爆裂/, 'thrust'], [/^究極$|以太波動|薩比克/, 'ultima'], [/幻想|召喚|光輝炎柱|光柱/, 'summon'], [/地裂/, 'slam'], [/./, 'cast']],
   lahabrea: [[/./, 'cast']],
 };
 CASTS.sister = CASTS.garuda; CASTS.ifrit_clone = CASTS.ifrit;
