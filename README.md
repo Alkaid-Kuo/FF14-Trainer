@@ -21,6 +21,8 @@ FF14 絕神兵（P1 迦樓羅、P2 伊弗利特、P3 泰坦、P4 究極神兵）
 | `wrangler.jsonc` | Cloudflare 部署設定 |
 | `Dockerfile`、`deploy/k8s/` | 自架 k8s 的 image 與部署設定 |
 | `tests/` | 模擬回歸測試（`node tests/test_p3.js 300`、`test_p4.js`；完整體驗 `test_chain.js`；繼續打模式的隨機擊殺壓力測試 `test_continue.js`；Boss 朝向 `test_facing.js`；招式動作與音效對照 `test_acts.js`；實戰模式只顯示原版有的預警與讀條 `test_bare.js`；倒回後與原本那一局逐格比對 `test_rewind.js`；自架伺服器 `test_server.js`） |
+| `docs/` | `原版出招紀錄.md`（每招秒數、範圍、來源）、`P5規格.md` |
+| `tools/` | 瀏覽器檢查與截圖工具，用法見 `CLAUDE.md` |
 | `gen/` | 從攻略擷取站位用的腳本（P1～P3 用 frames.json，P4／P5 用攻略的 Markdown：`extract_md.py`＋`merge_md.py`） |
 
 ## 建置

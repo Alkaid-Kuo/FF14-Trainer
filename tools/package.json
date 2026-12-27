@@ -1,0 +1,7 @@
+{
+  "name": "ff14-trainer-tools",
+  "private": true,
+  "description": "瀏覽器檢查工具（遊戲本體不需要）",
+  "scripts": { "setup": "npm install && npx playwright install chromium" },
+  "devDependencies": { "playwright": "^1.50.0" }
+}

@@ -1,0 +1,55 @@
+# 絕神兵練習器：開發須知
+
+單一 HTML 的 FF14 絕神兵（UWU）機制練習器。架構、素材、部署見 `README.md`；P5 規格見 `docs/P5規格.md`；原版每招的秒數與範圍見 `docs/原版出招紀錄.md`。
+
+## 目前進度
+
+- P1～P4 完成並上線。
+- **待做**：P5 三神過場秀＋以太槽（`docs/P5規格.md`）。以太槽要從 P4 撞球開始計。
+- 沒核對過、要看影片才知道的：Boss 轉身快慢、泰坦左右噴火方向、爆破岩石落地與羽毛爆炸有沒有地面預警、`docs/原版出招紀錄.md` 裡標【查不到】與【推測】的項目。
+- P4 後半的時間照攻略剪短，比原版快 2～9 秒（對照表在 `docs/原版出招紀錄.md`）；過場 0:57～1:34 縮成 4 秒。
+
+## 指令
+
+```sh
+python3 build.py [另存路徑]                          # 打包到 server/public/index.html
+(cd server && npm ci)                              # 連線測試要用
+node tools/run-tests.js                            # 全部模擬測試，約 25 秒
+(cd tools && npm run setup)                        # 第一次：裝瀏覽器檢查要用的 Playwright
+HTML=x.html node tools/ui-check.js flow            # 也有 kb、layout 0、layout 2、net、themes、p4
+node tools/views.js x.html 2d,3d,both              # 像真人一樣切畫面
+node tools/live.js x.html p4 262 12                # 真的跑一段：音效、錯誤、繪製時間
+node tools/acts.js x.html out.jpg p4 ultima laser  # 逐招截圖，看動作
+node tools/modes.js x.html 輸出資料夾 laser         # 教學模式和實戰模式並排
+node tools/pose.js …                               # 究極神兵擺姿勢近拍，用法在檔案開頭
+```
+
+`x.html` 用 `build.py` 另存的檔。同時跑太多個 3D 瀏覽器會互相搶資源，最多 3～4 個。
+
+## 規則
+
+- **推到 `main` 就會自動上線**，要先得到同意。平常推到工作分支。
+- `server/public/index.html` 是建置產物：工作分支不提交，上線那次才在 `main` 提交。單一檔案上限 25 MB（26,214,400 bytes），目前約 23.3 MB。
+- **不用遊戲原本的素材**：模型、貼圖、圖示、音效都自己做，只能看圖參考。參考圖、影片截圖不放進 repo。CC0 底模和開放授權字型可以用。
+- 對外請求與 repo 內容不放任何個人資料。
+- Fail Fast：除非特別設計成可以是 null，不加 null 檢查。
+- 職位一律顯示 MT／OT／H1／H2／D1／D2／D3／D4。
+- 風格照實機。預警用紅色系，不改地圖顏色。
+- 不做手機版面；主要解析度 1280×640、1440×810、1920×1080。
+- Boss 的模型外型已定案，沒有被點名就不要動。
+- 美術改動要拍「修改前／修改後」對照圖，新檔名，不覆蓋舊檔。
+
+## 模擬核心
+
+- 沒有亂數和時鐘，固定步長 1/60。同一組隨機＋同樣操作的結果必須完全相同，倒回（`src/tape.js`）和連線都靠這點。隨機只能從該場的種子來。
+- 傷害不致死，只有機制會致死。
+- `addFx`／`hazard` 的 `bare: true`＝原版沒有地面預警；`cast` 第 5 個參數或 `castBare`＝原版沒有讀條。實戰模式不顯示，教學模式照畫。不要為了隱藏而刪掉 fx 或 cast，動作、音效、隊友 AI 都要讀。
+- `S.log(文字, 職位, true)` 只在教學模式顯示：會洩漏站位答案的都要加 `true`。
+- 每個 `cast` 要在 `src/acts.js` 有對應的動作與音效。
+- 點名招 Boss 要看向目標；衝刺、固定方向的招不能追著人轉（`test_facing.js`）。
+- 改房間邏輯時 `server/worker.js` 和 `server/node-server.js` 要一起改。
+
+## 查資料
+
+- 影片用使用者自己瀏覽器正常觀看，記下秒數與現象。不下載影片，不繞過登入或機器人驗證；需要登入時請使用者自己登入。
+- 資料有衝突時：招式資料表＞戰鬥紀錄統計＞影片實測＞攻略文字。攻略的站位與分工以萌神神 v11 為準。
