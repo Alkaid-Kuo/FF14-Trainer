@@ -104,7 +104,7 @@ let bad = 0; const ok = (n, v, x) => { if (!v) bad++; if (!v || process.env.V) c
   } else if (part === 'themes') {
     const p = await page(H, 720, 405);
     for (const [ph, ts] of [['p1', [40, 150]], ['p2', [12, 118]], ['p3', [50, 140]], ['p4', [22, 130, 235]], ['p5', [7.6, 57, 100]]]) for (const t of ts) {
-      const c = await p.evaluate(async ([ph, t]) => { const U = __uwu; U.toLobby(); document.querySelector(`#seg-phase [data-v="${ph}"]`).click(); U.setView('both'); U.newRun(11); await new Promise((f) => setTimeout(f, 500)); const cine = U.r3d.cine.look; U.S.sim.setPlayerAuto(true); U.S.sim.fastForward(t); U.startPause(); U.S.sim.setPlayerAuto(true); await new Promise((f) => setTimeout(f, 900)); return { cine, th: U.r3d.themeId, ph: U.S.phase, calls: U.r3d.perfInfo().calls, back: U.r3d.wall.visible && U.r3d.wmGroup.visible && !U.r3d.cine.hidden && !U.r3d.cine.info.m.group.visible }; }, [ph, t]);
+      const c = await p.evaluate(async ([ph, t]) => { const U = __uwu; U.toLobby(); document.querySelector(`#seg-phase [data-v="${ph}"]`).click(); U.setView('both'); U.newRun(11); await new Promise((f) => setTimeout(f, 500)); const cine = U.r3d.cine.look; U.S.sim.setPlayerAuto(true); U.S.sim.fastForward(t); U.startPause(); U.S.sim.setPlayerAuto(true); await new Promise((f) => setTimeout(f, 900)); return { cine, th: U.r3d.themeId, ph: U.S.phase, calls: U.r3d.perfInfo().calls, back: U.r3d.wall.visible && U.r3d.wmGroup.visible && !U.r3d.cine.hidden && !U.r3d.cine.infos[0].m.group.visible }; }, [ph, t]);
       ok(`${ph} ${t}s 畫面`, c.th === ph && c.ph === 'running' && c.back, c);
     }
   } else if (part === 'p4') {

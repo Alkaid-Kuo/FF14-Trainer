@@ -262,8 +262,7 @@ const ORB_TIP = { MT: '西北這對球由你一個人撞：開減傷，一顆一
 function popOrb(S, o, q) {
   const p = { x: o.a.pos.x, z: o.a.pos.z }, hit = S.alive().filter((c) => inCircle(c.pos, p, K.ORB_BLAST)), n = hit.length;
   o.popped = true; S.despawn(o.a);
-  S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.ORB_BLAST, t0: S.t, t1: S.t + 0.4, label: '以太球爆炸', tint: 'meso', harmless: true });
-  S.sound('boom');
+  S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.ORB_BLAST, t0: S.t, t1: S.t + 0.05, label: '以太球爆炸', tint: 'meso', harmless: true });   // 爆炸聲由範圍判定發出
   const ok = n >= 2 || hit.some((c) => isTank(c.slot));
   for (const c of hit) {
     if (!ok) { S.kill(c, '以太球：傷害要分攤，不能一個人撞（坦克才可以）'); continue; }
@@ -335,7 +334,7 @@ function tick(S, dt) {
   const s = S.s, u = s.ultima;
   if (s.exec) { execTick(S); return; }
   if (s.downT !== null) {   // 打倒：崩壞約 3 秒後結束
-    if (S.t >= s.downT + s.blast * 0.55 && s.blast < 4) { const a = s.blast * 2.1 + 0.6; S.addFx({ kind: 'circle', x: u.pos.x + Math.cos(a) * 2.2, z: u.pos.z + Math.sin(a) * 2.2, r: 3.4, t0: S.t, t1: S.t + 0.25, label: '究極神兵崩壞', tint: 'meso', harmless: true }); S.sound('boom'); s.blast++; }
+    if (S.t >= s.downT + s.blast * 0.55 && s.blast < 4) { const a = s.blast * 2.1 + 0.6; S.addFx({ kind: 'circle', x: u.pos.x + Math.cos(a) * 2.2, z: u.pos.z + Math.sin(a) * 2.2, r: 3.4, t0: S.t, t1: S.t + 0.05, label: '究極神兵崩壞', tint: 'meso', harmless: true }); s.blast++; }
     if (S.t >= s.downT + 2.2 && u.visible) { u.visible = false; S.screenFx.push({ t: S.t, type: 'raidwide', power: 1 }); }
     if (S.t >= s.downT + K.FALL) S.finishWith(true);
     return;
