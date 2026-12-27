@@ -1,10 +1,13 @@
 """把 src/、assets/ 與 vendor/three.min.js 打包成單一 HTML（server/public/index.html）：python3 build.py [另存路徑]"""
-import os, sys, zlib
+import base64, os, re, sys, zlib
 root = os.path.dirname(os.path.abspath(__file__))
 rd = lambda *p: open(os.path.join(root, *p), encoding='utf-8').read()
 html = rd('src', 'index.template.html')
-parts = [('/*__CSS__*/', rd('src', 'style.css')), ('/*__THREE__*/', rd('vendor', 'three.min.js'))]
-scripts = ''.join('<script>\n%s\n</script>\n' % rd('src', f) for f in ['core.js', 'skills.js', 'ai.js', 'frames.js', 'p1.js', 'p2.js', 'p3.js', 'p4.js', 'audio.js', 'icons.js', 'assets.js', 'models.js', 'rigs.js', 'post.js', 'stage.js', 'vfx.js', 'render2d.js', 'render3d.js', 'net.js', 'ui.js'])
+MIME = {'woff2': 'font/woff2', 'webp': 'image/webp'}
+# 樣式裡的 url(ui/檔名) 直接換成內嵌的字型與圖片
+css = re.sub(r'url\((ui/[\w.]+)\)', lambda m: 'url(data:%s;base64,%s)' % (MIME[m[1].rsplit('.', 1)[1]], base64.b64encode(open(os.path.join(root, m[1]), 'rb').read()).decode()), rd('src', 'style.css'))
+parts = [('/*__CSS__*/', css), ('/*__THREE__*/', rd('vendor', 'three.min.js'))]
+scripts = ''.join('<script>\n%s\n</script>\n' % rd('src', f) for f in ['core.js', 'skills.js', 'ai.js', 'frames.js', 'p1.js', 'p2.js', 'p3.js', 'p4.js', 'audio.js', 'icons.js', 'uiart.js', 'assets.js', 'models.js', 'rigs.js', 'post.js', 'stage.js', 'vfx.js', 'render2d.js', 'render3d.js', 'net.js', 'tape.js', 'ui.js'])
 for key, val in parts:
     assert html.count(key) == 1, key
     html = html.replace(key, val)

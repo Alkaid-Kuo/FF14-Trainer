@@ -1,15 +1,19 @@
-/* UI 控制：階段（含完整體驗）、模式、職位、起始點、輸入、HUD、音效、結算。 */
+/* UI 控制。畫面流程：準備畫面（選階段、職位、起始點）→ 戰鬥（全螢幕，Esc 開選單：暫停、倒回、改設定）→ 結算。 */
 (function () {
 'use strict';
-const { Sim, C, ROLES, zh, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget } = window.UWU;
+const { Sim, C, ROLES, zh, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget, Tape } = window.UWU;
+const ART = window.UWU_ART;
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const PHASE_ORDER = ['p1', 'p2', 'p3', 'p4'];  // 已完成的階段（依戰鬥順序）
 const FULL_CHAIN = ['p1', 'p2', 'p3', 'p4'];   // 完整體驗：連續挑戰的階段
 
 const S = {
-  pid: 'p1', mode: 'guide', party: 'multi', role: 0, view: '2d', viewTouched: false, cp: 0, speed: 1,
-  phase: 'ready', seed: 0, sim: null, keys: new Set(), acc: 0, dismissed: false, p3v: 'regular',
+  screen: 'lobby',                             // lobby（準備畫面）／fight（戰鬥）
+  pid: 'p1', mode: 'guide', party: 'multi', role: 0, view: 'both', cp: 0, speed: 1,
+  phase: 'ready', hold: 0,                     // hold > 0：繼續前的倒數（此時 phase 是 paused）
+  seed: 0, sim: null, tape: null,              // tape：這一局的操作紀錄（倒回用，見 tape.js）
+  keys: new Set(), acc: 0, dismissed: false, p3v: 'regular',
   ci: 0, offset: 0, chainLog: [],
   death: { solo: 'stop', net: 'continue' },   // 有人倒地時：單人預設立即重來、連線預設繼續打
   target: null, btarget: null, held: null,    // 隊友目標（復活用：點隊伍列表或角色）、Boss 目標（Tab／點擊；actor id）、按住的技能鍵
@@ -29,82 +33,98 @@ const fmtTime = (t) => {
   const m = Math.floor(t / 60), s = t - m * 60;
   return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
 };
+const mmss = (t) => { const s = Math.max(0, Math.floor(t + 1e-6)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const phaseTag = (pid) => PHASES[pid].name.split(' ')[0];
+// 時間軸：完整體驗把各階段接在一起；at＝整條時間軸上的秒數，(ci, t)＝第幾個階段的第幾秒
+const chainAt = (ci) => chain().slice(0, ci).reduce((sum, pid) => sum + PHASES[pid].end, 0);
+const chainLen = () => chainAt(chain().length);
+function splitAt(at) {
+  let ci = 0;
+  while (ci < chain().length - 1 && at >= chainAt(ci + 1)) ci++;
+  return { ci, t: Math.min(at - chainAt(ci), PHASES[chain()[ci]].end - 1) };
+}
 /** 每個階段用不同但固定的隨機種子（同一組隨機重來時結果一樣）。 */
 const phaseSeed = (pid) => (S.seed + Math.imul(PHASE_ORDER.indexOf(pid), 0x9E3779B1)) >>> 0;
 
-// ------------------------------------------------------------------ setup
-function seg(id, cb) {
-  const el = $(id);
-  el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-    if (b.disabled) return;
-    setSeg(id, b.dataset.v);
-    cb(b.dataset.v);
-  }));
+// ------------------------------------------------------------------ 準備畫面
+/** 同名的分段選擇可能出現在好幾個地方（準備畫面、頂列、選單），點任何一個都一起更新。 */
+const segButtons = (name) => document.querySelectorAll(`[data-seg="${name}"] button`);
+function seg(name, cb) {
+  segButtons(name).forEach((b) => b.addEventListener('click', () => { setSeg(name, b.dataset.v); cb(b.dataset.v); }));
 }
-function setSeg(id, v) { $(id).querySelectorAll('button').forEach((x) => { const on = x.dataset.v === String(v); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
+function setSeg(name, v) { segButtons(name).forEach((x) => { const on = x.dataset.v === String(v); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
 
 /** 起始點清單：完整體驗時把各階段的檢查點串起來。 */
 function cpList() {
   const out = [];
   chain().forEach((pid, ci) => PHASES[pid].checkpoints.forEach((c) => {
-    const time = c.t === 0 ? '0:00' : fmtTime(c.t).replace(/\.\d$/, '');
-    out.push({ ci, t: c.t, label: (fullMode() ? phaseTag(pid) + '　' : '') + time + '　' + c.name });
+    out.push({ ci, t: c.t, at: chainAt(ci) + c.t, name: c.name, label: (fullMode() ? phaseTag(pid) + ' ' : '') + mmss(c.t) + ' ' + c.name });
   }));
   return out;
 }
+/** 起始點：時間軸上的圓點。 */
 function rebuildCp() {
-  const cp = $('cp');
-  cp.innerHTML = '';
+  const cp = $('cp'), len = chainLen();
+  cp.innerHTML = '<i class="on2"></i>';
+  cp.classList.toggle('full', fullMode());
+  for (let ci = 1; ci < chain().length; ci++) { const d = document.createElement('span'); d.style.left = (chainAt(ci) / len * 100) + '%'; cp.appendChild(d); }
   cpList().forEach((c, i) => {
-    const o = document.createElement('option');
-    o.value = i; o.textContent = c.label;
-    cp.appendChild(o);
+    const b = document.createElement('button');
+    b.style.left = (c.at / len * 100) + '%'; b.title = c.label; b.dataset.cp = i; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', c.label);
+    b.addEventListener('click', () => { S.cp = i; newRun(S.seed); });
+    b.addEventListener('pointerenter', () => { $('cp-name').textContent = c.label; });
+    b.addEventListener('pointerleave', () => { $('cp-name').textContent = cpList()[S.cp].label; });
+    cp.appendChild(b);
   });
+  $('tk-cps').innerHTML = (fullMode() ? chain().map((_, ci) => chainAt(ci)) : cpList().map((c) => c.at)).map((at) => `<i style="left:${at / len * 100}%"></i>`).join('');
+  $('tend').textContent = mmss(len);
 }
 
-function buildSide() {
-  const roles = $('roles');
-  ROLES.forEach((r) => {
+function buildLobby() {
+  ART.fill(document);
+  for (const box of [$('roles'), $('m-roles')]) ROLES.forEach((r) => {
     const b = document.createElement('button');
-    b.className = 'role'; b.innerHTML = `${r.key}<small></small>`; b.style.background = r.color; b.style.color = r.ink; b.title = r.name; b.dataset.slot = r.slot;
-    b.addEventListener('click', () => pickRole(r.slot));
-    roles.appendChild(b);
+    b.className = 'role'; b.innerHTML = `${ART.role(r.slot)}${r.key}<small></small>`; b.style.setProperty('--rc', r.color); b.style.setProperty('--ink2', r.ink); b.title = r.name; b.dataset.slot = r.slot;
+    b.addEventListener('click', () => (box.id === 'roles' ? pickRole(r.slot) : menuRole(r.slot)));
+    box.appendChild(b);
   });
+  const pf = loadSetting(PREF_STORE, { pid: 'p1', role: 0, view: 'both', mode: 'guide', party: 'multi' });
+  if (PHASES[pf.pid] || pf.pid === 'full') S.pid = pf.pid;
+  if (ROLES[pf.role]) S.role = pf.role;
+  if (['2d', '3d', 'both'].includes(pf.view)) S.view = pf.view;
+  if (!r3d) S.view = '2d';
+  S.mode = pf.mode === 'sim' ? 'sim' : 'guide'; S.party = pf.party === 'solo' ? 'solo' : 'multi';
   rebuildCp();
-  $('cp').addEventListener('change', () => { if (isGuest()) { $('cp').value = S.cp; return; } S.cp = +$('cp').value; newRun(S.seed); });
 
-  seg('seg-phase', (v) => { S.pid = v; S.cp = 0; rebuildCp(); newRun(S.seed); });
-  // 教學／實戰：連線時只影響自己的畫面，不重開
-  seg('seg-mode', (v) => { S.mode = v; if (!S.viewTouched) setView(v === 'guide' ? '2d' : (r3d ? 'both' : '2d'), true); if (!netOn()) newRun(S.seed); else syncSide(); });
-  seg('seg-party', (v) => { S.party = v; syncSide(); });
-  seg('seg-view', (v) => setView(v));
-  seg('seg-speed', (v) => { S.speed = +v; });
+  seg('phase', (v) => { S.pid = v; S.cp = 0; rebuildCp(); newRun(S.seed); savePrefs(); });
+  seg('mode', (v) => { S.mode = v; syncUi(); savePrefs(); });       // 隨時可切換，不用重開
+  seg('party', (v) => { S.party = v; syncUi(); savePrefs(); });
+  seg('view', (v) => setView(v));
+  seg('speed', (v) => { S.speed = +v; });
   const p3v = loadSetting(P3V_STORE, { v: 'regular' });
   S.p3v = p3v.v === 'suicide' ? 'suicide' : 'regular';
-  seg('seg-p3v', (v) => { S.p3v = v; saveSetting(P3V_STORE, { v }); newRun(S.seed); });
+  seg('p3v', (v) => { S.p3v = v; saveSetting(P3V_STORE, { v }); newRun(S.seed); });
   const dm = loadSetting(DEATH_STORE, S.death);
   S.death = { solo: dm.solo === 'continue' ? 'continue' : 'stop', net: dm.net === 'stop' ? 'stop' : 'continue' };
-  seg('seg-death', (v) => {
-    if (isGuest()) { syncSide(); return; }
+  seg('death', (v) => {
     S.death[netOn() ? 'net' : 'solo'] = v; saveSetting(DEATH_STORE, S.death);
     // 打到一半切換：直接套用到這一局；還沒開始就重新建立
-    if (S.phase === 'running' || S.phase === 'paused') { S.sim.keepGoing = v === 'continue'; S.sim.stopOnDeath = v !== 'continue'; syncSide(); }
-    else newRun(S.seed);
+    if (fighting()) { if (S.tape) S.tape.op('death', v); S.sim.keepGoing = v === 'continue'; S.sim.stopOnDeath = v !== 'continue'; syncUi(); }
+    else if (S.phase === 'ready') newRun(S.seed); else syncUi();
     if (isHost()) sendCfg();
   });
-  $('b-giveup').addEventListener('click', giveUp);
-  $('raise').addEventListener('click', acceptRaise);
-
-  $('b-start').addEventListener('click', startPause);
-  $('b-restart').addEventListener('click', () => { if (hostOk()) newRun(S.seed); });
-  $('b-new').addEventListener('click', () => { if (hostOk()) newRun(randSeed()); });
-  $('b-demo').addEventListener('click', toggleDemo);
-  $('banner').addEventListener('click', (e) => { if (e.target.closest('[data-act="start"]')) startPause(); });
-  $('togglepanel').addEventListener('click', togglePanel);
-  $('keys').innerHTML = '<kbd>WASD</kbd> 移動　<kbd>Space</kbd> 開始/暫停<br><kbd>R</kbd> 重來　<kbd>N</kbd> 換一組　<kbd>V</kbd> 視角　<kbd>P</kbd> AI 代打<br><kbd>Tab</kbd> 選 Boss　點隊伍列表／角色選隊友';
+  const on = (id, fn) => $(id).addEventListener('click', fn);
+  on('b-start', startFight); on('l-demo', () => startFight(true)); on('l-resume', resumeFight);
+  on('b-new', () => { newRun(randSeed()); toast('已換一組隨機'); });
+  on('l-net', () => openDlg('net')); on('l-set', () => openDlg('set')); on('l-help', () => openDlg('help'));
+  on('b-back', toLobby); on('b-pause', startPause); on('b-restart', () => restart(S.seed)); on('b-demo', toggleDemo); on('b-menu', openMenu);
+  on('b-mute', () => { $('mute').checked = !$('mute').checked; $('mute').dispatchEvent(new Event('change')); });
+  $('track').addEventListener('click', (e) => { const r = $('track').getBoundingClientRect(); openMenu(); if (menu.open && !netOn()) menuGo((e.clientX - r.left) / r.width * chainLen()); });
+  on('b-giveup', giveUp); on('raise', acceptRaise);
 }
+function savePrefs() { saveSetting(PREF_STORE, { pid: S.pid, role: S.role, view: S.view, mode: S.mode, party: S.party }); }
 
+const PREF_STORE = 'uwu-trainer-prefs';
 const P3V_STORE = 'uwu-trainer-p3v';
 const DEATH_STORE = 'uwu-trainer-death';
 // 3D 鏡頭限制：預設為 FF14 近似值，可調整並存在瀏覽器
@@ -139,8 +159,8 @@ const QUALITY_STORE = 'uwu-trainer-quality';
 function buildQualitySetting() {
   if (!r3d) { $('qualsec').style.display = 'none'; return; }
   const cur = loadSetting(QUALITY_STORE, { q: 'normal' });
-  const apply = (q) => { cur.q = q; setSeg('seg-quality', q); r3d.setQuality(q); saveSetting(QUALITY_STORE, cur); };
-  seg('seg-quality', apply);
+  const apply = (q) => { cur.q = q; setSeg('quality', q); r3d.setQuality(q); saveSetting(QUALITY_STORE, cur); };
+  seg('quality', apply);
   $('perf-copy').addEventListener('click', (e) => {
     const text = perfText();
     navigator.clipboard.writeText(text).then(() => toast('效能資訊已複製，貼給隊友或開發者即可'), () => toast('無法存取剪貼簿：請直接截圖設定裡的效能資訊'));
@@ -156,6 +176,8 @@ function buildAudioSettings() {
     cur.vol = +$('vol').value; cur.muted = $('mute').checked;
     $('o-vol').textContent = cur.muted ? '靜音' : cur.vol + '%';
     sfx.setVolume(cur.vol / 100, cur.muted);
+    const quiet = cur.muted || cur.vol === 0;
+    $('b-mute').innerHTML = ART.glyph(quiet ? 'mute' : 'snd'); $('b-mute').classList.toggle('on', quiet); $('b-mute').title = quiet ? '取消靜音' : '靜音';
     saveSetting(AUDIO_STORE, cur);
   };
   $('vol').value = cur.vol; $('mute').checked = cur.muted;
@@ -198,9 +220,9 @@ function syncPhaseWaymarks() {
 }
 function setWmTool(t) {
   wm.tool = t;
-  document.querySelectorAll('#wmbar button').forEach((b) => b.classList.toggle('on', b.dataset.wm === t));
+  document.querySelectorAll('.wmrow button').forEach((b) => b.classList.toggle('on', b.dataset.wm === t));
   stage.classList.toggle('placing', !!t);
-  $('wmhint').textContent = !t ? '' : t === 'del' ? '點地圖上的標點移除・Esc 或右鍵結束' : `點地圖放置 ${t}・Esc 或右鍵取消`;
+  $('wmhint').textContent = !t ? '' : t === 'del' ? '點場上的標點移除，Esc 或右鍵結束' : `點場地放置 ${t}，Esc 或右鍵取消`;
 }
 /** 在場地座標 p 放置目前選的標點（或移除最近的標點）。點到場外不處理。 */
 function useWmTool(p) {
@@ -217,6 +239,7 @@ function useWmTool(p) {
   setWaymarks(wm.list.filter((w) => w.k !== k).concat([{ k, x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100 }]), true);
   setWmTool(null);
 }
+function openWaymarks(on) { $('wmbar').classList.toggle('open', on); $('wm-open').classList.toggle('on', on); $('wm-open').setAttribute('aria-expanded', on); if (!on) setWmTool(null); }
 function buildWaymarks() {
   const row = $('wmbar').querySelector('.wmrow');
   for (const k of WM_KEYS.concat(['del'])) {
@@ -227,75 +250,76 @@ function buildWaymarks() {
     b.addEventListener('click', () => { setWmTool(wm.tool === k ? null : k); });
     row.appendChild(b);
   }
+  $('wm-open').addEventListener('click', () => openWaymarks(!$('wmbar').classList.contains('open')));
   $('wm-reset').addEventListener('click', () => { setWmTool(null); setWaymarks(wmDefault(curPid()), false); });
   $('wm-clear').addEventListener('click', () => { setWmTool(null); setWaymarks([], true); });
   const saved = loadWaymarks();
   wm.custom = !!saved; wm.pid = curPid(); wm.list = saved || wmDefault(wm.pid); wm.ver++;
 }
 
-function syncSide() {
-  setSeg('seg-phase', S.pid);
-  setSeg('seg-mode', S.mode);
-  const keep = deathMode() === 'continue';
-  $('phasenote').textContent = fullMode()
-    ? `從 P1 開場一路打到 ${phaseTag(FULL_CHAIN[FULL_CHAIN.length - 1])} 結束，階段之間無縫銜接（跟遊戲一樣沒有倒數）；${keep ? '倒地的人延續到下一階段，等人復活。' : '任何人死亡即失敗（自殺流的計畫倒地除外）。'}`
-    : `「完整體驗」可從 P1 連續挑戰到 ${phaseTag(FULL_CHAIN[FULL_CHAIN.length - 1])}。`;
-  $('charge').style.display = PH().maxCharges ? '' : 'none';   // P4 沒有覺醒充能
-  setSeg('seg-death', deathMode());
-  $('deathnote').textContent = keep
-    ? '倒地的人可以被補師／D4 復活（AI 補師也會救人），真人玩家全部倒地或按「放棄」才結束；沒覺醒也打到最後（結算標 ✗）。'
-    : '任何人死亡就失敗，馬上看結算重來（自殺流的計畫倒地除外）。';
-  $('app').classList.toggle('can-giveup', keep && !isGuest() && (S.phase === 'running' || S.phase === 'paused'));
-  const p3on = S.pid === 'p3' || fullMode();
-  $('p3vsec').classList.toggle('show', p3on);
-  setSeg('seg-p3v', S.p3v);
-  $('p3vnote').textContent = S.p3v === 'suicide'
-    ? '自殺流：OT／D1／D2／D3 在第二波大地之重倒地，H1→OT、H2→D1、D4→D2（即刻）與 D3（10 秒）；石牢固定 泰坦—D4—H1—H2；三顆石牢形成後起身（F）。'
-    : '正規：照萌神神攻略，花崗石牢隨機點 3 人，照順序站 泰坦位／1 號位／爆破岩石位。';
-  $('modenote').textContent = S.mode === 'guide'
-    ? '會顯示建議站位（取自攻略圖）、提前預告與下一步提示，可放慢速度。'
-    : '只顯示遊戲內看得到的資訊（詠唱條、預警圈、頭標），不提示站位。';
-  $('partynote').textContent = S.party === 'multi'
-    ? '隊友由 AI 依攻略完美執行，可觀察整體編排。'
-    : '其他隊友隱藏，但他們的機制視為正確處理，只判定你的職責。';
-  $('speedsec').style.display = S.mode === 'guide' ? '' : 'none';
-  stage.dataset.assist = S.mode === 'guide' ? '1' : '0';
-  stage.dataset.phase = S.phase;
-  $('modetag').textContent = (S.mode === 'guide' ? '教學指引' : '實戰模擬');
-  $('ttl').textContent = '絕神兵 ' + (fullMode() ? '完整體驗：' + PH().name : PH().name.replace(' ', '・'));
-  document.title = '絕神兵練習器・' + (fullMode() ? '完整體驗' : PH().name);
+const HERO = { p1: 'Garuda', p2: 'Ifrit', p3: 'Titan', p4: 'Ultima Weapon', full: 'Phase 1 - 4' };
+/** 把目前的狀態反映到所有介面（準備畫面、頂列、選單）。 */
+function syncUi() {
+  if (isGuest()) S.screen = !N.mirror || S.phase === 'ready' ? 'lobby' : 'fight';   // 隊員的畫面跟著房主
+  const was = stage.dataset.screen, name = PH().name.split(' ');
+  stage.dataset.screen = S.screen; stage.dataset.view = S.view; stage.dataset.phase = S.phase; stage.dataset.assist = S.mode === 'guide' ? '1' : '0';
+  stage.classList.toggle('can-giveup', S.sim !== null && S.sim.keepGoing && !isGuest() && fighting());
+  if (was !== S.screen) { if (S.screen === 'lobby') closeMenu(true); requestAnimationFrame(resizeAll); }
+  setSeg('phase', S.pid); setSeg('mode', S.mode); setSeg('party', S.party); setSeg('view', S.view); setSeg('speed', S.speed); setSeg('death', deathMode()); setSeg('p3v', S.p3v);
   document.querySelectorAll('.role').forEach((b) => { const on = +b.dataset.slot === S.role; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  const rd = PH().roleDescFor ? PH().roleDescFor(S.p3v) : PH().roleDesc;
-  $('roledesc').textContent = ROLES[S.role].name + (fullMode() ? `（${PH().name}）` : '') + '：' + rd[S.role];
-  $('cp').value = S.cp;
-  $('seedline').textContent = '隨機種子：' + S.seed + (S.cp > 0 ? '（含檢查點）' : '');
-  $('b-start').textContent = S.phase === 'running' ? '暫停' : S.phase === 'paused' ? '繼續' : S.phase === 'ended' ? '再來' : '開始';
-  const demo = S.sim && S.sim.pc.auto;
-  $('b-demo').textContent = demo ? 'AI 代打中' : 'AI 代打';
-  $('b-demo').title = demo ? '目前由 AI 代打，點一下接手（P）' : 'AI 代打（P）';
-  $('b-demo').classList.toggle('on', !!demo);
-  setSeg('seg-view', S.view);
-  setSeg('seg-party', S.party);
-  // 連線：隊員不能控制；連線時固定 1 倍速
-  const lock = isGuest();
-  for (const id of ['b-start', 'b-restart', 'b-new', 'cp']) $(id).disabled = lock;
-  document.querySelectorAll('#seg-phase button, #seg-p3v button, #seg-death button').forEach((b) => { b.disabled = lock; });
-  if (netOn()) {
-    $('speedsec').style.display = 'none';
-    $('partynote').textContent = S.party === 'multi' ? '連線中：其他職位由隊友操作，沒人的職位由 AI 操作。' : '只顯示你自己（隊友照樣在打）。';
-  }
+  document.title = '絕神兵練習器・' + (fullMode() ? '完整體驗' : PH().name);
+
+  // 準備畫面
+  $('lobby').classList.toggle('p3', S.pid === 'p3' || fullMode());
+  $('hero-no').textContent = fullMode() ? '' : name[0]; $('hero-nm').textContent = fullMode() ? '完整體驗' : name[1]; $('hero-en').textContent = HERO[S.pid];
+  const pid0 = fullMode() ? chain()[cpList()[S.cp].ci] : S.pid, rd = PHASES[pid0].roleDescFor ? PHASES[pid0].roleDescFor(S.p3v) : PHASES[pid0].roleDesc;
+  $('roledesc').textContent = (fullMode() ? phaseTag(pid0) + '：' : '') + rd[S.role];
+  const cps = cpList();
+  document.querySelectorAll('#cp button').forEach((b) => { const on = +b.dataset.cp === S.cp; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  $('cp').querySelector('.on2').style.width = `calc(${cps[S.cp].at / chainLen() * 100}% + 10px)`;
+  $('cp-name').textContent = cps[S.cp].label;
+  $('seedline').textContent = '隨機組 ' + S.seed;
+  const lock = isGuest(), wait = lock || N.role === 'pending';
+  $('b-start').disabled = wait;
+  $('b-start').innerHTML = wait ? `<b>${N.role === 'pending' ? '連線中…' : N.spectate ? '觀戰中，等待房主開始' : '等待房主開始'}</b>` : '<b>開始</b><small>Space</small>';
+  $('l-demo').style.display = netOn() ? 'none' : ''; $('b-new').disabled = lock;
+  $('l-resume').classList.toggle('show', S.screen === 'lobby' && fighting() && !lock);
+  if (fighting()) $('l-resume').querySelector('span').textContent = `繼續剛才的 ${mmss(S.offset + S.sim.t)}`;
+  document.querySelectorAll('[data-seg="phase"] button, [data-seg="p3v"] button, [data-seg="death"] button, #cp button').forEach((b) => { b.disabled = lock; });
+  $('l-net').querySelector('span').textContent = N.role === 'host' || N.role === 'guest' ? `房號 ${N.room}（${N.members.length} 人）` : '和朋友連線';
+
+  // 頂列
+  $('ttl').textContent = PH().name;
+  const paused = S.phase !== 'running', demo = S.sim !== null && S.sim.pc.auto;
+  $('b-pause').innerHTML = ART.glyph(paused ? 'play' : 'pause');
+  for (const id of ['b-back', 'b-pause', 'b-restart']) $(id).disabled = lock;
+  $('b-demo').classList.toggle('on', demo); $('b-demo').title = demo ? '目前由 AI 代打，點一下接手（P）' : '由 AI 代打（P）'; $('b-demo').querySelector('span').textContent = demo ? 'AI 代打中' : 'AI 代打';
+  $('charge').style.display = PH().maxCharges ? '' : 'none';   // P4 沒有覺醒充能
+  syncMenu();
 }
 
-function setView(v, auto) {
-  if (v !== '2d' && !r3d) v = '2d';
-  S.view = v;
-  if (!auto) S.viewTouched = true;
-  stage.dataset.view = v;
-  syncSide();
+function setView(v) {
+  S.view = r3d ? v : '2d';
+  syncUi(); savePrefs();
   requestAnimationFrame(resizeAll);
 }
-function resizeAll() { if (r2d) r2d.resize(); if (r3d) r3d.resize(); }
-function togglePanel() { $('app').classList.toggle('nopanel'); requestAnimationFrame(resizeAll); }
+function resizeAll() { if (r2d) r2d.resize(); if (r3d) r3d.resize(); if (menu.open) menu.sheet = $('menu').querySelector('.sheet').offsetHeight; }
+
+// ------------------------------------------------------------------ 視窗（連線、設定、說明）
+const DLG = { net: '連線', set: '設定', help: '操作與規則', src: '資料來源與限制' };
+function openDlg(tab) {
+  $('dlg').classList.add('show'); $('dlg-t').textContent = DLG[tab];
+  document.querySelectorAll('#dlg [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('#dlg [data-pane]').forEach((x) => x.classList.toggle('on', x.dataset.pane === tab));
+  $('dlg').querySelector('.body').scrollTop = 0;
+}
+const dlgOpen = () => $('dlg').classList.contains('show');
+function closeDlg() { $('dlg').classList.remove('show'); if (document.activeElement) document.activeElement.blur(); }
+function buildDlg() {
+  document.querySelectorAll('#dlg [data-tab]').forEach((b) => b.addEventListener('click', () => openDlg(b.dataset.tab)));
+  $('dlg-x').addEventListener('click', closeDlg);
+  $('dlg').addEventListener('pointerdown', (e) => { if (e.target === $('dlg')) closeDlg(); });
+}
 
 // ------------------------------------------------------------------ 連線（房間、房主／隊員）
 const NET = window.UWU_NET;
@@ -338,14 +362,12 @@ function netConnect(room) {
   syncNet();
 }
 function netLeave(silent) {
-  const wasGuest = isGuest();
   if (N.link) N.link.close();
   Object.assign(N, { role: 'off', link: null, me: null, host: null, members: [], roles: {}, room: '', cfg: null, rep: null, mirror: null, lastSim: null, spectate: false, hostAway: false });
   $('hostaway').classList.remove('show');
-  if (wasGuest) { S.phase = 'ready'; newRun(S.seed); }   // 回到單機：重新建立自己的模擬
-  else if (S.sim) newRun(S.seed);
+  if (S.sim) { S.screen = 'lobby'; newRun(S.seed); }   // 回到單機：重新建立自己的模擬
   if (!silent) syncNet();
-  buildParty(); syncSide(); syncNet();
+  buildParty(); syncUi(); syncNet();
 }
 function onNetClose(e) {
   const why = e.code === 4001 ? '房間已滿（最多 10 人）' : N.role === 'pending' ? '連不上伺服器（網址或網路有問題）' : '連線中斷';
@@ -367,7 +389,7 @@ function onRoster(m) {
   else if (m.host !== N.me && !isGuest()) becomeGuest();
   else if (isHost()) hostRosterChanged();
   if (prevHost && prevHost !== m.host) { toast(`房主改為 ${memberName(m.host)}`); N.hostAway = false; $('hostaway').classList.remove('show'); }
-  buildParty(); syncNet(); syncSide();
+  buildParty(); syncNet(); syncUi();
 }
 
 // ---------------- 房主
@@ -388,9 +410,9 @@ function becomeHost() {
   N.roles[N.me] = S.role;
   for (const id of Object.keys(N.roles)) if (!N.members.some((x) => x.id === id)) delete N.roles[id];
   assignNewMembers();
-  S.phase = 'ready';
+  S.screen = 'lobby';
   newRun(S.seed);
-  toast(fromGuest ? '你現在是房主：從最近的檢查點重新開始' : '房間已建立：把房號給隊友');
+  toast(fromGuest ? '你現在是房主：按開始，從最近的起始點重新打' : '房間已建立：把房號給隊友');
 }
 function becomeGuest() {
   const fresh = N.role === 'pending';
@@ -429,13 +451,13 @@ function hostRosterChanged() {
 const cfgMsg = () => ({ t: 'cfg', pid: S.pid, ci: S.ci, cp: S.cp, seed: S.seed, p3v: S.p3v, death: deathMode(), roles: N.roles, wm: wm.list });
 function sendCfg() { N.link.send(cfgMsg()); }
 function sendFull(to) {
-  const m = { t: 'full', ep: N.ep, ph: S.phase, off: S.offset, pid: curPid(), ci: S.ci, variant: S.sim.variant, cfg: cfgMsg(), snap: N.rep.snapshot(S.sim, true) };
+  const m = { t: 'full', ep: N.ep, ph: S.phase, hold: Math.ceil(S.hold), off: S.offset, pid: curPid(), ci: S.ci, variant: S.sim.variant, cfg: cfgMsg(), snap: N.rep.snapshot(S.sim, true) };
   if (to) m.to = to;
   N.link.send(m);
 }
 function sendTick() {
   if (!N.rep || !S.sim || N.lastSim !== S.sim) return;
-  N.link.send({ t: 'tk', ep: N.ep, ph: S.phase, off: S.offset, snap: N.rep.snapshot(S.sim, false) });
+  N.link.send({ t: 'tk', ep: N.ep, ph: S.phase, hold: Math.ceil(S.hold), off: S.offset, snap: N.rep.snapshot(S.sim, false) });
   N.lastSend = performance.now();
 }
 function netHostTick(now) {
@@ -497,14 +519,14 @@ function pickRole(slot) {
     return;
   }
   if (isHost()) { const err = assignRole(N.me, slot, false); if (err) toast(err); return; }
-  S.role = slot; newRun(S.seed);
+  S.role = slot; savePrefs(); newRun(S.seed);
 }
 
 // ---------------- 隊員
 function guestMessage(m) {
   if (m.t === 'cfg') applyCfg(m);
   else if (m.t === 'full') { applyCfg(m.cfg); loadMirror(m); }
-  else if (m.t === 'tk') { if (N.mirror && m.ep === N.ep) { N.mirror.apply(m.snap, m.ph === 'running'); S.offset = m.off; if (m.ph !== S.phase && !(S.phase === 'ended' && m.ph !== 'ready' && m.ph !== 'running')) { S.phase = m.ph; syncSide(); } } }
+  else if (m.t === 'tk') { if (N.mirror && m.ep === N.ep) { N.mirror.apply(m.snap, m.ph === 'running'); S.offset = m.off; S.hold = m.hold; if (m.ph !== S.phase && !(S.phase === 'ended' && m.ph !== 'ready' && m.ph !== 'running')) { S.phase = m.ph; syncUi(); } } }
   else if (m.t === 'end') { if (m.ep === N.ep) guestResult(m); }
   else if (m.t === 'deny') toast(m.msg);
   else if (m.t === 'away') { N.hostAway = !!m.on; $('hostaway').classList.toggle('show', N.hostAway); }
@@ -518,7 +540,7 @@ function applyCfg(c) {
   if (JSON.stringify(c.wm) !== JSON.stringify(wm.list)) applyWaymarks(c.wm);
   rebuildCp();
   if (roleChanged) buildParty();
-  syncSide(); syncNet(); buildParty();
+  syncUi(); syncNet(); buildParty();
 }
 function loadMirror(m) {
   N.ep = m.ep;
@@ -526,11 +548,11 @@ function loadMirror(m) {
   N.spectate = mine === undefined;
   N.mirror = new NET.Mirror(m.pid, m.variant, N.spectate ? 0 : mine, m.snap);
   N.mirror.spectator = N.spectate;
-  S.sim = N.mirror; S.offset = m.off; S.ci = m.ci; S.phase = m.ph; S.dismissed = false; S.btarget = null;
+  S.sim = N.mirror; S.offset = m.off; S.ci = m.ci; S.phase = m.ph; S.hold = m.hold; S.dismissed = false; S.btarget = null;
   N.acc = 0; N.kb = null; N.kbSeq = 0; N.drift = 0; N.sentMe = '';
   snapMe();
   $('overlay').classList.remove('show');
-  audioReset(); buildParty(); syncSide();
+  audioReset(); buildParty(); syncUi();
 }
 /** 自己的角色直接放到房主那邊的位置（新的一局、復活、位置差太多時）。 */
 function snapMe() {
@@ -575,14 +597,11 @@ function guestTick(now, dt) {
   }
 }
 function guestResult(m) {
-  S.phase = 'ended'; S.dismissed = false; syncSide();
+  S.phase = 'ended'; S.dismissed = false; syncUi();
   sfx.play(m.ok ? 'clear' : 'fail');
   const slot = N.roles[N.me];
-  let h = slot === undefined ? `<h2 class="${m.ok ? 'ok' : 'bad'}">${m.ok ? '通過' : '失敗'}</h2>` : resultHtml(Object.assign({}, m, { recs: m.recs[slot] || [] }), slot);
-  h += '<p class="note">等待房主開始下一局。</p><div class="btns"><button class="btn" id="r-close">看場景</button></div>';
-  $('card').innerHTML = h;
-  $('overlay').classList.add('show');
-  $('r-close').onclick = () => { S.dismissed = true; $('overlay').classList.remove('show'); };
+  let h = slot === undefined ? `<div class="hdr ${m.ok ? 'ok' : 'bad'}"><h2>${m.ok ? '通過' : '失敗'}</h2></div>` : resultHtml(Object.assign({}, m, { recs: m.recs[slot] || [] }), slot);
+  showCard(h, '<button class="btn big" id="r-close">看場景</button><span class="note">等待房主開始下一局</span>');
 }
 
 // ---------------- 連線面板
@@ -591,7 +610,7 @@ function buildNet() {
   $('net-name').value = st.name; $('net-srv').value = st.server;
   $('net-srv-row').style.display = served() ? 'none' : '';
   const q = new URLSearchParams(location.search).get('room');
-  if (q) $('net-room').value = q.toUpperCase().slice(0, 4);
+  if (q) { $('net-room').value = q.toUpperCase().slice(0, 4); openDlg('net'); }
   $('net-create').addEventListener('click', (e) => {
     let c = ''; for (let i = 0; i < 4; i++) c += ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)];
     netConnect(c);
@@ -610,9 +629,7 @@ function buildNet() {
   syncNet();
 }
 function syncNet() {
-  const on = netOn(), top = on || new URLSearchParams(location.search).has('room');
-  $('netsec').classList.toggle('top', top);
-  if (top) $('netsec').open = true;
+  const on = netOn();
   $('net-off').style.display = on ? 'none' : '';
   $('net-on').style.display = on ? '' : 'none';
   if (!on) { syncRoleButtons(); return; }
@@ -625,13 +642,13 @@ function syncNet() {
     return `<div class="nm-row">${role}<span class="nn">${escapeHtml(m.name)}</span>${tags}${xfer}</div>`;
   }).join('');
   $('net-note').textContent = N.role === 'pending' ? '連線中…'
-    : isHost() ? '你是房主：開始、暫停、階段、起始點、打法由你控制。點上方職位可以換職位，有人用就跟他互換（會重開這一局；戰鬥中不能換）。'
-      : '房主控制開始與設定。點上方職位可以換職位，有人用就跟他互換（戰鬥中不能換）；教學／實戰、視角、單人顯示只影響你自己的畫面。';
+    : isHost() ? '你是房主：開始、暫停、階段、起始點、打法由你控制。關掉視窗後在準備畫面點職位可以換，有人用就跟他互換（戰鬥中不能換）。'
+      : '房主控制開始與階段。關掉視窗後在準備畫面點職位可以換，有人用就跟他互換（戰鬥中不能換）；教學／實戰、視角、只顯示自己只影響你的畫面。';
   syncRoleButtons();
 }
 /** 職位按鈕：連線時標出誰在用（點別人的職位＝跟他互換）。 */
 function syncRoleButtons() {
-  document.querySelectorAll('.role').forEach((b) => {
+  document.querySelectorAll('#roles .role').forEach((b) => {
     const slot = +b.dataset.slot, owner = netOn() ? slotOwner(slot) : undefined, other = owner !== undefined && owner !== N.me;
     b.classList.toggle('taken', other);
     b.querySelector('small').textContent = owner === undefined ? '' : owner === N.me ? '你' : memberName(owner);
@@ -644,20 +661,22 @@ function makeSim(pid, extra) {
   return new Sim(Object.assign({ phase: pid, seed: phaseSeed(pid), playerSlot: S.role, stopOnDeath: true, onDeath: deathMode(), variant: pid === 'p3' ? S.p3v : null,
     remote: isHost() ? remoteSlots() : [] }, extra || {}));
 }
+/** 這一局的設定（倒回時照著重建模擬）。 */
+const tapeOpts = () => { const seeds = S.seed, p3v = S.p3v; return { chain: chain(), role: S.role, death: deathMode(), seedOf: (pid) => (seeds + Math.imul(PHASE_ORDER.indexOf(pid), 0x9E3779B1)) >>> 0, variant: (pid) => (pid === 'p3' ? p3v : null) }; };
+/** 建立新的一局，停在起始點還沒開始。 */
 function newRun(seed) {
   if (isGuest()) return;
   S.seed = seed >>> 0;
   const cp = cpList()[S.cp];
-  S.ci = cp.ci; S.chainLog = []; S.offset = 0;
-  for (let i = 0; i < cp.ci; i++) S.offset += PHASES[chain()[i]].end;
-  S.sim = makeSim(curPid());
+  S.ci = cp.ci; S.chainLog = []; S.offset = chainAt(cp.ci);
+  if (netOn()) { S.tape = null; S.sim = makeSim(curPid()); if (cp.t > 0) S.sim.fastForward(cp.t); }
+  else { const r = Tape.begin(tapeOpts(), cp.ci, cp.t); S.tape = r.tape; S.sim = r.sim; }
   S.btarget = null;
-  if (cp.t > 0) S.sim.fastForward(cp.t);
-  S.phase = 'ready'; S.acc = 0; S.dismissed = false;
+  S.phase = 'ready'; S.hold = 0; S.acc = 0; S.dismissed = false;
   buildParty();
   $('overlay').classList.remove('show');
   audioReset();
-  syncSide();
+  syncUi();
 }
 function phaseRecord(sim, slot) {
   return {
@@ -676,39 +695,207 @@ function advanceChain() {
   S.offset += prev.t;
   S.ci++;
   // 位置、倒地者、極限技量表、技能冷卻都延續到下一階段
-  S.sim = makeSim(curPid(), {
+  const extra = {
     startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0,
     dead: prev.chars.filter((c) => !c.alive).map((c) => c.slot), lb: prev.lb,
     carry: prev.chars.map((c) => { const o = {}; for (const k of Object.keys(c.cd)) if (c.cd[k] > prev.t) o[k] = c.cd[k] - prev.t; return o; }),
-  });
-  if (prev.pc.auto) S.sim.setPlayerAuto(true);
+  };
+  if (S.tape) S.tape.next(extra);
+  S.sim = S.tape ? S.tape.make(S.tape.seg) : makeSim(curPid(), extra);
+  if (prev.pc.auto) { S.sim.setPlayerAuto(true); if (S.tape) S.tape.op('auto', true); }
   for (const slot of remoteSlots()) if (prev.chars[slot].auto) S.sim.setRemoteAuto(slot, true);   // 開著 AI 代打的隊員維持 AI
   audioReset();
   sfx.play('phase');
-  syncSide();
+  syncUi();
 }
+/** 開始這一局。從中途的起始點開始時先倒數 3 秒（從頭開始的階段自己有倒數）。 */
+function begin() {
+  S.screen = 'fight'; S.dismissed = false;
+  if (S.sim.t > 0) countIn(); else S.phase = 'running';
+  syncUi();
+  if (isHost()) sendTick();
+}
+const HOLD = 3;
+function countIn() { S.phase = 'paused'; S.hold = HOLD; S.acc = 0; }
+/** 準備畫面按「開始」；demo：看 AI 示範。 */
+function startFight(demo) {
+  sfx.unlock();
+  if (!hostOk() || N.role === 'pending') return;
+  if (S.phase !== 'ready') newRun(S.seed);
+  if (demo === true) toggleDemo();
+  begin();
+}
+/** 回到準備畫面。單人打到一半會先暫停，可以再回來接著打。 */
+function toLobby() {
+  if (!hostOk()) return;
+  closeMenu(true);
+  S.screen = 'lobby';
+  if (fighting() && !netOn()) { S.phase = 'paused'; S.hold = 0; syncUi(); } else newRun(S.seed);
+}
+function resumeFight() { sfx.unlock(); S.screen = 'fight'; countIn(); syncUi(); }
+/** 從起始點重新打（同一組隨機或換一組），直接開始。 */
+function restart(seed) {
+  if (!hostOk()) return;
+  sfx.unlock(); closeMenu(true); newRun(seed); begin();
+}
+/** 暫停／繼續（Space）。還沒開始就開始。 */
 function startPause() {
   sfx.unlock();
   if (!hostOk()) return;
-  if (S.phase === 'ready') S.phase = 'running';
+  if (S.phase === 'ready') { S.screen = 'fight'; S.phase = 'running'; }
   else if (S.phase === 'running') S.phase = 'paused';
+  else if (S.hold > 0) S.hold = 0;            // 倒數中再按一次＝先停住
   else if (S.phase === 'paused') S.phase = 'running';
-  else if (S.phase === 'ended') newRun(randSeed());   // 打完再開始：換一組新的隨機（要重練同一組用「重來」）
-  syncSide();
+  syncUi();
   if (isHost()) sendTick();
 }
+
+// ------------------------------------------------------------------ 戰鬥選單（Esc）與倒回
+/** base：打開選單時的那一局；now：當時的時間；cur：目前預覽的那一刻（沒移動就是 null）；want：等待下一幀處理的時間。 */
+const menu = { open: false, base: null, now: 0, at: 0, cur: null, want: null, cp: null, sheet: 0, casts: new Map() };
+const runNow = () => chainAt(S.ci) + Math.max(0, S.sim.t);
+function openMenu() {
+  if (S.screen !== 'fight' || menu.open || S.sim === null) return;
+  if (!isGuest() && S.phase === 'running') S.phase = 'paused';
+  if (!isGuest()) S.hold = 0;
+  S.keys.clear(); S.held = null; setWmTool(null);
+  menu.open = true; menu.casts.clear();
+  setMenuBase({ sim: S.sim, tape: S.tape, ci: S.ci, offset: S.offset, chainLog: S.chainLog });
+  buildMenuTrack();
+  stage.dataset.menu = '1';
+  syncUi(); resizeAll();
+  if (isHost()) sendTick();
+  if (S.phase === 'ended' && !netOn()) menuGo(menu.now - 10);   // 打完才開：直接停在 10 秒前
+}
+function setMenuBase(run) { menu.base = run; menu.cur = null; menu.want = null; menu.cp = null; menu.now = menu.at = Math.min(chainLen() - 1, chainAt(run.ci) + Math.max(0, run.sim.t)); }
+/** 關閉選單。discard：不繼續（回準備畫面、重來）；否則從目前選的那一刻接著打。 */
+function closeMenu(discard) {
+  if (!menu.open) return;
+  const { cur, cp, base } = menu;
+  menu.open = false; menu.want = null; delete stage.dataset.menu;
+  if (document.activeElement) document.activeElement.blur();
+  if (discard || isGuest()) { if (cur) Object.assign(S, base); return; }
+  if (cp !== null) { S.cp = cp; restart(S.seed); return; }        // 房主：回到固定的起始點
+  if (cur) { S.dismissed = false; $('overlay').classList.remove('show'); audioReset(); if (S.sim.t < 0) S.phase = 'running'; else countIn(); }
+  else if (S.phase === 'paused') S.phase = 'running';
+  else if (S.phase === 'ended') { S.dismissed = false; $('overlay').classList.add('show'); }
+  S.acc = 0;
+  syncUi();
+  if (isHost()) sendTick();
+}
+const resumeMenu = () => { closeMenu(false); syncUi(); };
+/** 把時間軸移到 at 秒（實際重跑在下一幀做，拖曳時不會每個事件都算）。 */
+function menuGo(at) {
+  const x = Math.max(0, Math.min(chainLen() - 1, at));
+  if (netOn()) {     // 連線：只能選固定的起始點，不預覽
+    let best = 0;
+    cpList().forEach((c, i) => { if (Math.abs(c.at - x) < Math.abs(cpList()[best].at - x)) best = i; });
+    menu.cp = x === menu.now ? null : best; menu.at = menu.cp === null ? menu.now : cpList()[best].at;
+    syncMenu(); return;
+  }
+  menu.at = x; menu.want = x;
+  syncMenu();
+}
+/** 顯示 menu.want 那一刻的場上狀況：打過的照紀錄重跑，沒打到的由 AI 代打。 */
+function previewMenu() {
+  const at = menu.want; menu.want = null;
+  if (Math.abs(at - menu.now) < 0.05) { menu.cur = null; Object.assign(S, menu.base); }
+  else {
+    const { ci, t } = splitAt(at), r = ci === 0 && t < 0.05 ? Object.assign(Tape.begin(menu.base.tape.o, 0, 0), { mine: true }) : menu.base.tape.seek(ci, t);
+    // 倒回到以前 AI 代打的那一段時，由誰操作照打開選單時的狀態（剛才是自己打，倒回後就還是自己打）
+    const auto = menu.base.sim.pc.auto;
+    if (r.sim.pc.auto !== auto) { r.sim.setPlayerAuto(auto); r.tape.op('auto', auto); }
+    menu.cur = r;
+    Object.assign(S, { sim: r.sim, tape: r.tape, ci, offset: chainAt(ci), chainLog: menu.base.chainLog.slice(0, r.tape.segs.length - 1) });
+  }
+  S.acc = 0;
+  if (S.btarget !== null && !bossList(S.sim).some((a) => a.id === S.btarget)) S.btarget = null;
+  audioReset(); syncMenu();
+}
+/** 在選單換職位：同一刻換人接著打，前面改由 AI 打（自己剛才那一局就放掉）。 */
+function menuRole(slot) {
+  if (slot === S.role || netOn()) return;
+  const { ci, t } = splitAt(menu.at), r = menu.base.tape.as(slot, ci, Math.max(0, t));
+  S.role = slot; savePrefs();
+  setMenuBase({ sim: r.sim, tape: r.tape, ci, offset: chainAt(ci), chainLog: [] });
+  Object.assign(S, menu.base); if (S.phase === 'ended') S.phase = 'paused';
+  menu.cur = r; menu.casts.clear();
+  buildParty(); audioReset(); syncUi();
+  toast(`換成 ${ROLES[slot].key}：前面由 AI 代打，從 ${mmss(menu.at)} 接手`);
+}
+/** 這個階段的詠唱時間表（用 AI 跑一次取得；同一組隨機結果固定）。 */
+function castsOf(ci) {
+  if (menu.casts.has(ci)) return menu.casts.get(ci);
+  const seen = new Set(), out = [], sim = Tape.begin(menu.base.tape.o, ci, 0).sim;
+  sim.setPlayerAuto(true);
+  while (sim.status === 'running') { sim.step(STEP); for (const c of sim.casts) if (!seen.has(c)) { seen.add(c); out.push({ at: chainAt(ci) + c.t0, name: castName(c.name)[0] }); } }
+  out.sort((a, b) => a.at - b.at);
+  const list = out.filter((c, i) => i === 0 || c.at - out[i - 1].at > 0.5);
+  menu.casts.set(ci, list);
+  return list;
+}
+const LEAD = 1;   // 跳到「某一招」時停在它開始讀條前 1 秒
+function menuJump(j) {
+  if (j !== 'prev' && j !== 'next') { menuGo(menu.at + +j); return; }
+  if (netOn()) { const c = cpList(), i = c.findIndex((x) => x.at >= menu.at - 0.05); menuGo(c[Math.max(0, Math.min(c.length - 1, j === 'prev' ? (i < 0 ? c.length : i) - 1 : (c[i] && c[i].at > menu.at + 0.05 ? i : i + 1)))].at); return; }
+  const { ci } = splitAt(menu.at), list = castsOf(ci).map((c) => Math.max(chainAt(ci), c.at - LEAD));
+  if (j === 'prev') { const x = list.filter((v) => v < menu.at - 0.05); menuGo(x.length ? x[x.length - 1] : chainAt(ci) - (ci > 0 ? LEAD : 0)); }
+  else { const x = list.find((v) => v > menu.at + 0.05); menuGo(x !== undefined ? x : chainAt(ci + 1)); }
+}
+function buildMenuTrack() {
+  const len = chainLen(), marks = fullMode() ? chain().map((pid, ci) => ({ at: chainAt(ci), name: PHASES[pid].name })) : cpList().map((c) => ({ at: c.at, name: c.name.split(/[：／＋]/)[0].replace(/^覺醒後$/, c.name) }));
+  $('m-range').max = len - 1;
+  const w = $('m-cps').clientWidth || Math.min(1156, stage.clientWidth - 80);
+  let right = -1;
+  $('m-cps').innerHTML = marks.map((c, i) => {
+    const x = c.at / (len - 1) * w, half = c.name.length * 6 + 5, a = i === 0 ? 0 : x - half, b = i === 0 ? half * 2 : x + half, room = a > right && b < w + 12;   // 標籤放得下才顯示
+    if (room) right = b;
+    return `<button class="${i === 0 ? 'first' : ''}${room ? '' : ' bare'}" data-at="${c.at}" tabindex="-1" style="left:${x / w * 100}%"><span>${c.name}</span></button>`;
+  }).join('');
+  $('m-cps').querySelectorAll('span').forEach((el) => el.addEventListener('click', () => menuGo(+el.parentNode.dataset.at)));
+}
+function syncMenu() {
+  if (!menu.open) return;
+  const guest = isGuest(), len = chainLen() - 1, moved = Math.abs(menu.at - menu.now) > 0.05 || menu.cp !== null, ended = S.phase === 'ended', el = $('menu');
+  el.classList.toggle('guest', guest); el.classList.toggle('net', netOn()); el.classList.toggle('sim', S.mode !== 'guide');
+  $('m-title').textContent = guest ? '選單' : '已暫停';
+  $('m-sub').textContent = PH().name + (guest ? '・戰鬥照常進行' : isHost() ? '・全房暫停中' : '');
+  $('m-back').querySelector('span').textContent = guest ? '離開房間' : '回準備畫面';
+  if (guest) { $('m-go').querySelector('span').textContent = '回到戰鬥'; $('m-go').disabled = false; return; }
+  const pct = (x) => (x / len * 100).toFixed(2) + '%', c = cpList().filter((x) => x.at <= menu.at + 0.05).pop(), { ci } = splitAt(menu.at);
+  $('m-range').value = menu.at; $('m-range').setAttribute('aria-valuetext', mmss(menu.at));
+  $('m-t').textContent = mmss(menu.at - (fullMode() ? 0 : chainAt(ci)));
+  $('m-cp').textContent = (fullMode() ? phaseTag(chain()[ci]) + ' ' : '') + c.name;
+  $('m-se').style.width = pct(menu.at); $('m-pl').style.width = pct(menu.now);
+  $('m-nw').style.left = pct(menu.now); $('m-nw').classList.toggle('r', menu.now / len > 0.93); $('m-nw').style.display = moved ? '' : 'none'; $('m-nw').firstChild.textContent = '剛才打到 ' + mmss(menu.now);
+  $('m-hint').textContent = netOn() ? '連線時只能回到固定的起始點' : !moved ? '拖曳時間軸，場上會顯示那一刻' : menu.cur && !menu.cur.mine ? '這一段還沒打過，由 AI 代打到這裡' : '回到你剛才打的那一局';
+  document.querySelectorAll('#m-cps button').forEach((b) => b.classList.toggle('on', fullMode() ? +b.dataset.at === chainAt(ci) : +b.dataset.at === c.at));
+  $('m-go').querySelector('span').textContent = moved ? `從 ${mmss(menu.at)} 繼續` : ended ? '看結算' : '繼續';
+}
+function buildMenu() {
+  $('m-range').addEventListener('input', () => menuGo(+$('m-range').value));
+  document.querySelectorAll('.jp button').forEach((b) => b.addEventListener('click', () => menuJump(b.dataset.j)));
+  $('m-go').addEventListener('click', resumeMenu); $('m-nw').firstChild.addEventListener('click', () => menuGo(menu.now));
+  $('m-restart').addEventListener('click', () => restart(S.seed)); $('m-new').addEventListener('click', () => restart(randSeed()));
+  $('m-set').addEventListener('click', () => openDlg('set')); $('m-back').addEventListener('click', () => { if (isGuest()) { closeMenu(true); netLeave(); } else toLobby(); });
+}
+/** 倒回 sec 秒接著打（結算畫面用）。 */
+function rewind(sec) { openMenu(); menuGo(runNow() - sec); previewMenu(); resumeMenu(); }
+
 /** 接受復活（倒地且收到復活時）。 */
 function acceptRaise() {
   const sim = S.sim;
   if (S.phase !== 'running' || sim.pc.alive || !sim.pc.raise) return;
   if (isGuest()) { N.link.send({ t: 'act', a: 'raise' }); return; }
+  if (S.tape) S.tape.op('raise');
   sim.acceptRaise(sim.pc.slot);
 }
 /** 放棄這一局（房主／單人）：直接看結算。 */
 function giveUp() {
-  if (!hostOk() || !S.sim || !(S.phase === 'running' || S.phase === 'paused')) return;
+  if (!hostOk() || S.screen !== 'fight' || !fighting()) return;
+  closeMenu(true);
   S.sim.giveUp();
-  S.phase = 'ended'; syncSide(); showResult();
+  S.phase = 'ended'; S.hold = 0; syncUi(); showResult();
 }
 // ---------------- 技能
 const hot = { slots: [], castKey: '', lbKey: '', sendT: {} };
@@ -718,7 +905,7 @@ function buildHotbar() {
     const sk = SKILLS[id];
     const b = document.createElement('button');
     b.className = 'sk' + (sk.gcd ? ' gcd' : '') + (sk.lb ? ' lbk' : '');
-    b.innerHTML = `<span class="kb">${i + 1}</span><span class="sn">${sk.short}</span><i class="cd"></i><span class="ct"></span>`;
+    b.innerHTML = `<span class="ic">${ART.skill(id)}<i class="cd"></i><span class="ct"></span></span><span class="kb">${i + 1}</span><span class="sn">${sk.short}</span>`;
     b.title = `${sk.name}（${i + 1}）：${sk.tip}`;
     b.addEventListener('click', () => { trySkill(id, true); });
     box.appendChild(b);
@@ -747,7 +934,7 @@ function trySkill(id, fresh) {
     return;
   }
   const r = sim.useSkill(sim.playerSlot, id, S.target, S.btarget);
-  if (r.why === undefined) { if (!r.queued) skillFlash(id); } else if (fresh && r.why) toast(r.why);
+  if (r.why === undefined) { if (S.tape) S.tape.op('skill', id, S.target, S.btarget); if (!r.queued) skillFlash(id); } else if (fresh && r.why) toast(r.why);
 }
 function skillFlash(id) {
   const s = hot.slots.find((x) => x.id === id);
@@ -772,7 +959,7 @@ function cycleBoss(dir) {
 /** 點擊畫面選目標：Boss → Boss 目標；隊友 → 隊友目標（自己不算）。 */
 function pickAt(clientX, clientY, canvasId) {
   const sim = S.sim;
-  if (!sim) return;
+  if (S.screen !== 'fight' || menu.open) return;
   let hit = null;
   if (canvasId === 'c3d') hit = r3d.pick(clientX, clientY, sim);
   else {
@@ -785,20 +972,21 @@ function pickAt(clientX, clientY, canvasId) {
       if (d <= Math.max(1.1, 12 / scale) && d < bd) { bd = d; hit = { slot: c.slot }; }
     }
   }
-  if (!hit) return;
+  if (!hit) { setBossTarget(null); if (S.target !== null) setTarget(S.target); return; }   // 點空地：取消選取
   if (hit.actor) { if (bossList(sim).includes(hit.actor)) setBossTarget(hit.actor.id); return; }
   if (hit.slot !== sim.playerSlot && S.target !== hit.slot) setTarget(hit.slot);
 }
 function setTarget(slot) {
   S.target = S.target === slot ? null : slot;
   if (S.target !== null) sfx.play('target');
-  partyRows.forEach((row, i) => { if (row) row.el.classList.toggle('tg', i === S.target); });
+  partyRows.forEach((row, i) => row.el.classList.toggle('tg', i === S.target));
 }
 function toggleDemo() {
   if (!S.sim || S.phase === 'ended') return;
   if (isGuest()) { if (!N.spectate) N.link.send({ t: 'act', a: 'auto', on: !S.sim.pc.auto }); return; }
-  S.sim.setPlayerAuto(!S.sim.pc.auto);
-  syncSide();
+  const on = !S.sim.pc.auto;
+  S.sim.setPlayerAuto(on); if (S.tape) S.tape.op('auto', on);
+  syncUi();
 }
 
 function readInput() {
@@ -871,27 +1059,23 @@ function castName(name) {
   return m ? [zh(name), m[1]] : [zh(name), ''];
 }
 let partyRows = [];
-/** 左上「你」面板＋隊友列表（不含自己，自己在上方面板）。 */
+/** 隊伍列表（含自己，自己有白框）：血量、狀態與倒數、讀條；點隊友選為復活目標。 */
 function buildParty() {
-  const box = $('party'); box.innerHTML = ''; partyRows = [];
-  ROLES.forEach((r) => {
-    if (r.slot === S.role) { partyRows.push(null); return; }
-    const d = document.createElement('div'); d.className = 'pm';
+  const box = $('party'); box.innerHTML = '';
+  partyRows = ROLES.map((r) => {
+    const d = document.createElement('div'), mine = r.slot === S.role;
+    d.className = 'pm' + (mine ? ' me' : ''); d.style.setProperty('--rc', r.color); d.style.setProperty('--ink2', r.ink);
     const owner = netOn() ? slotOwner(r.slot) : null;
-    d.innerHTML = `<span class="k" style="background:${r.color};color:${r.ink}">${r.key}</span><span class="hp"><i></i></span><span class="st"></span>` + (netOn() ? `<span class="who${owner ? '' : ' ai'}">${owner ? escapeHtml(memberName(owner)) : 'AI'}</span>` : '')
-      + '<span class="cb"><i></i></span>';
-    d.title = '點一下選為目標（復活用），再點一次取消';
-    d.addEventListener('click', () => setTarget(r.slot));
-    if (S.target === r.slot) d.classList.add('tg');
+    d.innerHTML = `<span class="k">${ART.role(r.slot)}${r.key}</span><span class="hp"><i></i></span><span class="st"></span>` + (netOn() ? `<span class="who${owner ? '' : ' ai'}">${mine ? '你' : owner ? escapeHtml(memberName(owner)) : 'AI'}</span>` : '') + '<span class="cb"><i></i></span>';
+    if (mine) d.title = '你';
+    else { d.title = '點一下選為目標（復活用），再點一次取消'; d.addEventListener('click', () => setTarget(r.slot)); }
+    if (S.target === r.slot && !mine) d.classList.add('tg');
     box.appendChild(d);
-    partyRows.push({ el: d, hp: d.querySelector('.hp i'), st: d.querySelector('.st'), cb: d.querySelector('.cb'), cbi: d.querySelector('.cb i'), cbKey: '', html: null, dead: null, hw: '', hc: null });
+    return { el: d, hp: d.querySelector('.hp i'), st: d.querySelector('.st'), cb: d.querySelector('.cb'), cbi: d.querySelector('.cb i'), cbKey: '', html: null, dead: null, hw: '', hc: '' };
   });
   if (S.target === S.role) S.target = null;
   buildHotbar();
-  const me = ROLES[S.role];
-  $('me-key').textContent = me.key; $('me-key').style.background = me.color; $('me-key').style.color = me.ink;
-  $('me-name').textContent = me.name;
-  hud.me = null; hud.meHw = ''; hud.meHc = null; hud.solo = null; lastMyHtml = null;
+  hud.solo = null; lastMyHtml = null;
 }
 const remText = (s, t) => {
   if (s.t1 === null) return '';
@@ -914,9 +1098,9 @@ function myStatusHtml(list, t) {
 
 /** 隊伍列表裡倒地者的狀態：陣亡／誰正在救／已收到復活。 */
 function deadHtml(sim, c) {
-  if (c.raise) return `<span class="rz">已收到復活（${ROLES[c.raise.by].key}）</span>`;
+  if (c.raise) return `<span class="rz">收到復活（${ROLES[c.raise.by].key}）</span>`;
   const r = raiserOf(sim, c);
-  if (r) return `<span class="rz">${r.key} 復活中 ${raisePct(sim, r)}%</span>`;
+  if (r) return `<span class="rz">${r.key} 復活 ${raisePct(sim, r)}%</span>`;
   return `<span class="dead-x">${c.planned ? '倒地' : '陣亡'}</span>`;
 }
 const raiserOf = (sim, c) => sim.chars.find((x) => x.cast && x.cast.id === 'raise' && x.cast.tg === c.slot);
@@ -972,25 +1156,59 @@ function updateHotbar(sim) {
   if (lk !== hot.lbKey) {
     $('lbbar').querySelectorAll('i').forEach((el, i) => {
       const f = Math.max(0, Math.min(1, sim.lb - i));
-      el.firstChild.style.width = (f * 100).toFixed(0) + '%'; el.classList.toggle('full', f >= 1);
+      el.firstChild.style.transform = `scaleX(${f.toFixed(2)})`; el.classList.toggle('full', f >= 1);
     });
     hot.lbKey = lk;
   }
 }
 
-let lastCastHtml = '', lastFeedHtml = '', lastNextHtml = '', lastMyHtml = '', lastBanner = '', lastFlash = null;
-const hud = { timer: '', charge: '', solo: null, me: null, meHw: '', meHc: null, raise: null, raiseHint: null };
+let lastCastHtml = '', lastFeedHtml = '', lastMyHtml = '', lastBanner = '', lastFlash = null;
+const hud = { timer: '', charge: '', solo: null, raise: null, raiseHint: null, track: '', passed: -1, next: ['', '', ''], guide: '' };
+/** 接下來 14 秒：下一個站位與會發生的事，照時間排，最多 3 則。 */
+const AHEAD = 14;
+function upcoming(sim) {
+  const t = sim.t, nx = sim.guide.next, out = [];
+  if (nx && nx.t > t) out.push({ t: nx.t, text: zh(nx.title), spot: true });
+  for (const c of (sim.phase.cuesFor ? sim.phase.cuesFor(sim.variant) : sim.phase.cues)) if (c[0] > t - 0.3 && c[0] < t + AHEAD) out.push({ t: c[0], text: zh(c[1]), spot: false });
+  return out.sort((a, b) => a.t - b.t).slice(0, 3);
+}
+/** 中上（2D 在右側）的指引：現在要做什麼。回傳 [標題, 說明, 攻略圖編號]。 */
+function guideText(sim) {
+  const pc = sim.pc, cur = sim.guide.cur;
+  if (!pc.alive && !pc.planned) {   // 繼續打：倒地等復活
+    if (!sim.keepGoing) return ['陣亡', '', ''];
+    return ['倒地：等待復活', pc.raise ? `${ROLES[pc.raise.by].key} 已經復活你：按 F（或畫面上的按鈕）起身，起身後 5 秒無敵，先回到自己的位置。` : '等補師／D4 復活你（AI 補師會自動救人）。可以看看隊友的處理。', ''];
+  }
+  if (!pc.alive) return ['倒地（照自殺流）：等待復活', pc.raise   // 自殺流倒地中
+    ? `${ROLES[pc.raise.by].key} 已經復活你。${pc.slot === 6 ? '收到就按 F 起身，回到人群。' : '三顆石牢形成後（0:50）～開始踩地板前（0:55）按 F 起身，起身後先普通移動到泰坦旁集合。'}`
+    : '照分配等隊友復活（H1→OT、H2→D1、D4→D2、D4 10 秒詠唱→D3）；收到後先別起身。', ''];
+  return cur ? [zh(cur.title), zh(cur.tip || ''), cur.frame || ''] : ['準備', '黃色虛線圈是建議站位；1～7 使用技能。', ''];
+}
+const pill = (title, rest) => `<div class="pill"><b>${title}</b>${rest}</div>`;
+function bannerHtml(sim) {
+  if (menu.open) return '';
+  if (S.phase === 'paused' && S.hold > 0) return `<div class="big">${Math.ceil(S.hold)}</div>`;
+  if (S.phase === 'running' && sim.t < 0) return `<div class="big">${Math.ceil(-sim.t)}</div>`;
+  if (S.phase === 'paused') return isGuest() ? pill('房主暫停中', '') : pill('已暫停', '<kbd>Space</kbd>繼續<kbd>Esc</kbd>選單、倒回');
+  if (S.phase !== 'ended' || !S.dismissed) return '';
+  return isGuest() ? pill('等待房主開始下一局', '') : pill(sim.status === 'cleared' ? '通過' : '失敗', '<kbd>R</kbd>再打一次<kbd>N</kbd>換一組<kbd>Esc</kbd>倒回');
+}
 function updateHud() {
   const sim = S.sim;
   // 只有數值改變時才寫入 DOM（每幀改 DOM 會觸發版面重算，造成掉幀）
-  const tm = fmtTime(S.offset + sim.t);
-  if (tm !== hud.timer) { $('timer').textContent = tm; hud.timer = tm; }
+  const at = S.offset + Math.max(0, sim.t), tm = mmss(at);
+  if (tm !== hud.timer) {
+    $('timer').textContent = tm; hud.timer = tm;
+    const len = chainLen(), p = Math.min(1, at / len), marks = [...$('tk-cps').children], passed = marks.filter((el) => parseFloat(el.style.left) <= p * 100 + 0.01).length;
+    $('tk-on').style.transform = `scaleX(${p.toFixed(4)})`; $('tk-now').style.left = (p * 100).toFixed(2) + '%';
+    marks.forEach((el, i) => el.classList.toggle('p', i < passed));
+  }
   const chk = sim.charges + (sim.woken ? 'w' : '');
   if (chk !== hud.charge) {
     const ch = $('charge');
     ch.querySelectorAll('i').forEach((el, i) => el.classList.toggle('on', i < sim.charges));
     ch.classList.toggle('woken', sim.woken);
-    ch.querySelector('span').textContent = sim.woken ? '覺醒' : '充能';
+    ch.querySelector('span').textContent = sim.woken ? '已覺醒' : '覺醒充能';
     hud.charge = chk;
   }
 
@@ -1005,15 +1223,8 @@ function updateHud() {
     lastFlash = fs;
   }
 
-  const solo = S.party === 'solo';
+  const solo = S.party === 'solo', pc = sim.pc;
   if (solo !== hud.solo) { $('party').classList.toggle('hide', solo); hud.solo = solo; }
-  // 你自己（左上）
-  const pc = sim.pc;
-  const mw = (pc.alive ? Math.round(pc.hp) : 0) + '%', mc = pc.hp > 50 ? '' : pc.hp > 25 ? '#e6c84a' : '#e5584d';
-  if (mw !== hud.meHw) { $('me-hp').style.width = mw; hud.meHw = mw; }
-  if (mc !== hud.meHc) { $('me-hp').style.background = mc; hud.meHc = mc; }
-  const meSt = pc.alive ? 'a' : pc.planned ? 'p' : 'd';
-  if (meSt !== hud.me) { $('me').classList.toggle('dead', !pc.alive); $('me-name').textContent = ROLES[pc.slot].name + (pc.alive ? '' : pc.planned || sim.keepGoing ? '（倒地・等復活）' : '（陣亡）'); hud.me = meSt; }
   // 接受復活按鈕（自殺流的計畫倒地另外提示起身時機）
   const canRaise = S.phase === 'running' && !pc.alive && !!pc.raise;
   const rh = !canRaise ? '' : !pc.planned ? `${ROLES[pc.raise.by].key} 復活了你：起身後 5 秒無敵`
@@ -1023,14 +1234,13 @@ function updateHud() {
   updateHotbar(sim);
   const my = pc.alive ? myStatusHtml(sim.statusesOf(pc), sim.t) : '';
   if (my !== lastMyHtml) { $('mystatus').innerHTML = my; lastMyHtml = my; }
-  // 隊友
-  if (!solo) sim.chars.forEach((c, i) => {
+  sim.chars.forEach((c, i) => {
+    if (solo && i !== pc.slot) return;
     const row = partyRows[i];
-    if (!row) return;
     if (c.alive !== row.dead) { row.el.classList.toggle('dead', !c.alive); row.dead = c.alive; }
-    const hw = (c.alive ? Math.round(c.hp) : 0) + '%', hc = c.hp > 50 ? '' : c.hp > 25 ? '#e6c84a' : '#e5584d';
+    const hw = (c.alive ? Math.round(c.hp) : 0) + '%', hc = c.hp > 50 ? '' : c.hp > 25 ? 'mid' : 'low';
     if (hw !== row.hw) { row.hp.style.width = hw; row.hw = hw; }
-    if (hc !== row.hc) { row.hp.style.background = hc; row.hc = hc; }
+    if (hc !== row.hc) { row.hp.className = hc; row.hc = hc; }
     const html = c.alive ? statusIcons(sim.statusesOf(c), sim.t) : deadHtml(sim, c);
     if (html !== row.html) { row.st.innerHTML = html; row.html = html; }
     const k = c.cast, ck = k ? `${k.id}|${Math.min(1, (sim.t - k.t0) / (k.t1 - k.t0)).toFixed(2)}` : '';
@@ -1041,59 +1251,40 @@ function updateHud() {
     }
   });
 
-  let ch_html = '';
+  let castHtml = '';
   for (const c of sim.activeCasts().slice(-3)) {
     const p = Math.max(0, Math.min(1, (sim.t - c.t0) / (c.t1 - c.t0)));
     const [big, en] = castName(c.name);
-    ch_html += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="nm"><b>${big}</b><small>${zh(c.who)}${en ? '・' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`;
+    castHtml += `<div class="cast${p >= 1 ? ' done' : ''}"><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div><div class="nm"><b>${big}</b><small>${zh(c.who)}${en ? '　' + en : ''}</small><em>${Math.max(0, c.t1 - sim.t).toFixed(1)}</em></div></div>`;
   }
-  if (S.phase === 'ready') ch_html = '';
-  if (ch_html !== lastCastHtml) { $('casts').innerHTML = ch_html; lastCastHtml = ch_html; }
+  if (castHtml !== lastCastHtml) { $('casts').innerHTML = castHtml; lastCastHtml = castHtml; }
 
   const assist = S.mode === 'guide';
   const lines = sim.feed.filter((f) => sim.t - f.t < 7 && sim.t >= f.t && (assist || !f.hint) && (!solo || f.slot === -1 || f.slot === sim.playerSlot)).slice(-3);
   const fh = lines.map((f) => `<div class="${f.slot === sim.playerSlot ? 'me' : ''}${/死亡/.test(f.text) ? ' bad' : ''}">${zh(f.text)}</div>`).join('');
   if (fh !== lastFeedHtml) { $('feed').innerHTML = fh; lastFeedHtml = fh; }
 
-  if (assist || !pc.alive) {
-    const cur = sim.guide.cur, pc = sim.pc;
-    let frame = '';
-    if (!pc.alive && !pc.planned) {   // 繼續打：倒地等復活
-      $('g-title').textContent = sim.keepGoing ? '倒地：等待復活' : '陣亡';
-      $('g-tip').textContent = !sim.keepGoing ? '' : pc.raise ? `${ROLES[pc.raise.by].key} 已經復活你：按 F（或畫面上的按鈕）起身，起身後 5 秒無敵，先回到自己的位置。`
-        : '等補師／D4 復活你（AI 補師會自動救人）。可以看看隊友的處理。';
-    } else if (!pc.alive && pc.planned) {   // 自殺流倒地中
-      $('g-title').textContent = '倒地（照自殺流）：等待復活';
-      $('g-tip').textContent = pc.raise
-        ? `${ROLES[pc.raise.by].key} 已經復活你。${pc.slot === 6 ? '收到就按 F 起身，回到人群。' : '三顆石牢形成後（0:50）～開始踩地板前（0:55）按 F 起身，起身後先普通移動到泰坦旁集合。'}`
-        : '照分配等隊友復活（H1→OT、H2→D1、D4→D2、D4 10 秒詠唱→D3）；收到後先別起身。';
-    } else {
-      $('g-title').textContent = cur ? zh(cur.title) : '準備';
-      frame = cur ? cur.frame || '' : '';
-      $('g-tip').textContent = cur ? zh(cur.tip || '') : '按 Space 開始。黃色虛線圈是建議站位；1～7 使用技能。';
-    }
-    $('g-frame').textContent = frame;
-    let nh = '';
-    const nx = sim.guide.next;
-    if (nx && nx.t > sim.t) nh += `<div><b>${(nx.t - sim.t).toFixed(1)}s</b><span>下一個站位：${zh(nx.title)}</span></div>`;
-    const cues = (sim.phase.cuesFor ? sim.phase.cuesFor(sim.variant) : sim.phase.cues).filter((c) => c[0] > sim.t - 0.3 && c[0] < sim.t + 14).slice(0, 3);
-    for (const c of cues) nh += `<div><b>${Math.max(0, c[0] - sim.t).toFixed(1)}s</b><span class="cue">${zh(c[1])}</span></div>`;
-    if (nh !== lastNextHtml) { $('g-next').innerHTML = nh; lastNextHtml = nh; }
+  const gt = assist || !pc.alive ? guideText(sim) : null, gk = gt ? gt.join('|') : '';
+  if (gk !== hud.guide) {
+    $('guide').classList.toggle('show', gt !== null);
+    if (gt) { $('g-title').textContent = gt[0]; $('g-tip').textContent = gt[1]; $('g-frame').textContent = gt[2]; }
+    hud.guide = gk;
+  }
+  if (assist) {
+    const list = upcoming(sim);
+    [...$('g-next').children].forEach((el, i) => {
+      const c = list[i], left = c ? Math.max(0, c.t - sim.t) : 0, key = c ? `${left < 10 ? left.toFixed(1) : Math.ceil(left)}|${c.text}|${c.spot}` : '';
+      if (key === hud.next[i]) return;
+      hud.next[i] = key; el.hidden = !c;
+      if (!c) return;
+      el.classList.toggle('spot', c.spot);
+      el.children[0].textContent = left < 10 ? left.toFixed(1) : Math.ceil(left);
+      if (el.children[1].textContent !== c.text) el.children[1].textContent = c.text;
+      el.children[2].style.transform = `scaleX(${Math.min(1, left / AHEAD).toFixed(3)})`;
+    });
   }
 
-  let bh = '';
-  if (isGuest()) {
-    if (!N.mirror) bh = '<div class="mid">等待房主…</div>';
-    else if (S.phase === 'ready') bh = `<div class="mid">${N.spectate ? '觀戰中' : ROLES[S.role].name}</div><div class="sm">等待房主 ${escapeHtml(memberName(N.host))} 開始</div>`;
-    else if (S.phase === 'paused') bh = '<div class="mid">房主暫停中</div>';
-    else if (S.phase === 'running' && sim.t < 0) bh = `<div class="big">${Math.ceil(-sim.t)}</div>`;
-    else if (S.phase === 'ended' && S.dismissed) bh = '<div class="mid">等待房主開始下一局</div>';
-  } else if (S.phase === 'ready') {
-    const where = fullMode() ? `完整體驗（${FULL_CHAIN.map(phaseTag).join('→')}）・起點：${cpList()[S.cp].label}` : `${PH().name}・起點：${PH().checkpoints[S.cp].name}`;
-    bh = `<div class="mid">${ROLES[S.role].name}</div><div class="sm">${where}</div><button class="btn primary bn-start" data-act="start">開始${sim.t < 0 ? '（' + (-sim.t) + ' 秒倒數）' : ''}</button><div class="sm">或按 Space</div>`;
-  } else if (S.phase === 'paused') bh = '<div class="mid">已暫停</div><div class="sm">按 Space 繼續</div>';
-  else if (S.phase === 'running' && sim.t < 0) bh = `<div class="big">${Math.ceil(-sim.t)}</div>`;
-  else if (S.phase === 'ended' && S.dismissed) bh = `<div class="mid">${sim.status === 'cleared' ? '成功' : '失敗'}</div><div class="sm">按 R 同組重來・N 換一組</div>`;
+  const bh = bannerHtml(sim);
   if (bh !== lastBanner) { $('banner').innerHTML = bh; lastBanner = bh; }
 }
 
@@ -1124,41 +1315,43 @@ function recordHtml(rec, rl, heading) {
 /** 結算卡片（單機、房主、隊員共用）。r：{ ok, full, total, phaseName, pid, fail, recs }；slot：看誰的檢查。 */
 function resultHtml(r, slot) {
   const rl = ROLES[slot];
-  let h;
+  let h = '';
   const deaths = r.recs.reduce((n, x) => n + (x.skills ? x.skills.deaths : 0), 0);
   const dn = r.ok && deaths ? `（你倒地 ${deaths} 次）` : '';
-  if (r.full) h = `<h2 class="${r.ok ? 'ok' : 'bad'}">${r.ok ? `完整體驗通過${dn}（${FULL_CHAIN.map(phaseTag).join('→')}）` : `失敗：${r.phaseName}`}</h2><p class="note">總時間 ${fmtTime(r.total)}</p>`;
-  else h = `<h2 class="${r.ok ? 'ok' : 'bad'}">${r.ok ? `成功：${r.phaseName} 通過${dn}` : '失敗'}</h2>`;
+  h = `<div class="hdr ${r.ok ? 'ok' : 'bad'}"><h2>${r.ok ? (r.full ? `完整體驗通過${dn}` : `${r.phaseName} 通過${dn}`) : `失敗${r.full ? `：${r.phaseName}` : ''}`}</h2>`;
   if (!r.ok && r.fail) {
     const f = r.fail, who = f.slot < 0 ? '隊伍' : (f.slot === slot ? '你（' + rl.key + '）' : '隊友 ' + ROLES[f.slot].key + (netOn() && slotOwner(f.slot) ? `（${escapeHtml(memberName(slotOwner(f.slot)))}）` : ''));
-    h += `<p class="why">${r.full ? phaseTag(r.pid) + ' ' : ''}${fmtTime(Math.max(0, f.t))}・${who}：${zh(f.cause)}</p>`;
+    h += `<p class="why">${r.full ? phaseTag(r.pid) + ' ' : ''}${fmtTime(Math.max(0, f.t))}　${who}：${zh(f.cause)}</p>`;
   }
+  if (r.full) h += `<p class="note">總時間 ${fmtTime(r.total)}</p>`;
+  h += '</div><div class="scroll">';
   for (const rec of r.recs) h += recordHtml(rec, rl, r.full ? `${rec.name}：${rl.name} 的檢查` : `${rl.name} 的檢查`);
-  return h;
+  return h + '</div>';
+}
+let endedAt = 0;
+function showCard(html, btns) {
+  $('card').innerHTML = html + `<div class="btns">${btns}</div>`;
+  $('overlay').classList.add('show'); $('card').focus(); endedAt = performance.now();
+  $('r-close').onclick = () => { S.dismissed = true; $('overlay').classList.remove('show'); };
 }
 function showResult() {
   const sim = S.sim, ok = sim.status === 'cleared', full = fullMode();
   sfx.play(ok ? 'clear' : 'fail');
   const r = { ok, full, total: S.offset + sim.t, phaseName: sim.phase.name, pid: curPid(), fail: sim.failure, recs: S.chainLog.map((x) => x[S.role]).concat([phaseRecord(sim, S.role)]) };
   if (isHost()) sendEnd(r);
-  let h = resultHtml(r, S.role);
-  let retry = -1;   // 失敗時：最近的檢查點（和這次的起點不同才有意義）→ 當主按鈕，少跑一段路
+  let retry = -1;   // 失敗時：最近的起始點（和這次的起點不同才有意義）
   if (!ok && sim.failure) cpList().forEach((c, i) => { if (c.ci === S.ci && c.t <= sim.failure.t - 1) retry = i; });
   if (retry === S.cp) retry = -1;
-  h += '<div class="btns">' + (retry >= 0 ? '<button class="btn primary" id="r-cp">從失敗前的檢查點重試</button>' : '')
-    + `<button class="btn${retry >= 0 ? '' : ' primary'}" id="r-new">換一組再來</button><button class="btn" id="r-again">同組重來</button>`;
-  const nextId = PHASE_ORDER[PHASE_ORDER.indexOf(S.pid) + 1];
-  if (ok && !full && nextId) h += `<button class="btn" id="r-next">下一階段：${PHASES[nextId].name}</button>`;
-  h += '<button class="btn" id="r-close">看場景</button></div>';
-  $('card').innerHTML = h;
-  $('overlay').classList.add('show'); $('card').focus();
-  $('r-again').onclick = () => newRun(S.seed);
-  $('r-new').onclick = () => newRun(randSeed());
-  $('r-close').onclick = () => { S.dismissed = true; $('overlay').classList.remove('show'); };
-  const rn = $('r-next');
-  if (rn) rn.onclick = () => { S.pid = nextId; S.cp = 0; rebuildCp(); newRun(randSeed()); };
-  const rc = $('r-cp');
-  if (rc) rc.onclick = () => { S.cp = retry; newRun(S.seed); };
+  const nextId = ok && !full ? PHASE_ORDER[PHASE_ORDER.indexOf(S.pid) + 1] : undefined;
+  // 主按鈕只有一個：失敗＝倒回 10 秒（連線不能倒回，改成最近的起始點），通過＝下一階段
+  const list = [];
+  if (!ok && !netOn()) list.push(['r-rw', '倒回 10 秒再試', () => rewind(10)]);
+  if (retry >= 0) list.push(['r-cp', `從 ${mmss(cpList()[retry].t)} ${cpList()[retry].name} 重打`, () => { S.cp = retry; restart(S.seed); }]);
+  if (nextId) list.push(['r-next', `下一階段：${PHASES[nextId].name}`, () => { S.pid = nextId; S.cp = 0; rebuildCp(); savePrefs(); restart(randSeed()); }]);
+  list.push(['r-again', '同一組再打一次', () => restart(S.seed)], ['r-new', '換一組隨機', () => restart(randSeed())]);
+  showCard(resultHtml(r, S.role), list.map(([id, text], i) => `<button class="btn big${i === 0 ? ' primary' : ''}" id="${id}">${text}</button>`).join('') + '<button class="btn big" id="r-close">看場景</button><button class="btn big" id="r-lobby">回準備畫面</button>');
+  for (const [id, , fn] of list) $(id).onclick = fn;
+  $('r-lobby').onclick = toLobby;
 }
 
 // ------------------------------------------------------------------ main loop
@@ -1197,6 +1390,8 @@ function tick(now) {
   meterFps(now, now - last);
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (S.held) trySkill(S.held, false);   // 按住 GCD 鍵：冷卻快好時自動排隊
+  if (menu.open && menu.want !== null) previewMenu();
+  if (S.hold > 0 && !isGuest() && !document.hidden) { S.hold = Math.max(0, S.hold - dt); if (S.hold === 0) { S.phase = 'running'; syncUi(); if (isHost()) sendTick(); } }
   if (isGuest()) { guestTick(now, dt); audioTick(); }
   else if (S.phase === 'running' && !document.hidden) {
     S.acc = Math.min(0.25, S.acc + dt * (S.mode === 'guide' && !netOn() ? S.speed : 1));   // 連線時固定 1 倍速
@@ -1204,23 +1399,28 @@ function tick(now) {
     while (S.acc >= STEP && n < 15) {
       const sim = S.sim;
       sim.input = readInput();
+      if (S.tape) S.tape.step(sim.input);
       sim.step(STEP);
       S.acc -= STEP; n++;
       if (sim.status === 'cleared' && fullMode() && S.ci < FULL_CHAIN.length - 1) { audioTick(); advanceChain(); continue; }
       if (sim.status !== 'running') break;
     }
     audioTick();
-    if (S.sim.status !== 'running') { S.phase = 'ended'; syncSide(); showResult(); }
+    if (S.sim.status !== 'running') { S.phase = 'ended'; syncUi(); showResult(); }
   }
   syncPhaseWaymarks();
   if (isHost()) netHostTick(now);
   const sim = S.sim;
   const alpha = isGuest() ? Math.min(1, N.acc / STEP) : S.phase === 'running' && sim.status === 'running' ? Math.min(1, S.acc / STEP) : 1;
-  const o = { assist: S.mode === 'guide', solo: S.party === 'solo', mini: S.view === 'both', pid: curPid(), now, alpha, wm, btarget: S.btarget, atarget: S.target };
-  if (S.view !== '3d' && r2d) r2d.draw(sim, o);
-  if (S.view !== '2d' && r3d) r3d.render(sim, o);
+  if (S.screen === 'lobby') { if (r3d) { const pid = fullMode() ? chain()[cpList()[S.cp].ci] : S.pid; r3d.renderCine({ pid, look: LOOK[pid], now }); } return; }
+  const sheet = menu.open ? menu.sheet : 0, side = stage.clientWidth < 1000 ? 0 : 296;
+  const o = { assist: S.mode === 'guide', solo: S.party === 'solo', mini: S.view === 'both', pid: curPid(), now, alpha, wm, btarget: S.btarget, atarget: S.target, lift: sheet,
+    pad: menu.open ? { l: 0, r: 0, t: 14, b: sheet + 10 } : { l: side, r: side, t: 52, b: 118 } };   // 2D 場地：避開左右欄、頂列與技能列
+  if (S.view !== '3d') r2d.draw(sim, o);
+  if (S.view !== '2d') r3d.render(sim, o);
   updateHud();
 }
+const LOOK = { p1: 'garuda', p2: 'ifrit', p3: 'titan', p4: 'ultima' };
 function frame(now) { tick(now); requestAnimationFrame(frame); }
 
 // ------------------------------------------------------------------ input
@@ -1234,20 +1434,45 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   viaPointer = false;
   const el = e.target, k = e.key.toLowerCase();
-  if (el.matches('select, input:not([type=range]):not([type=checkbox])')) return;
+  if (el.matches('select, input:not([type=range]):not([type=checkbox])')) { if (k === 'escape') closeDlg(); return; }
   if (el.type === 'range' && k.startsWith('arrow')) return;
   sfx.unlock();
-  if (k === ' ' && el.matches('button, summary, input')) return;
-  if (k === 'escape' && wm.tool) { setWmTool(null); return; }
-  if (k === 'tab') { if (el.closest('#side, #overlay')) return; e.preventDefault(); if (!e.repeat) cycleBoss(e.shiftKey ? -1 : 1); return; }
-  if (k === 'escape') { if (S.btarget !== null) setBossTarget(null); else if (S.target !== null) setTarget(S.target); return; }
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { S.keys.add(k); e.preventDefault(); return; }
-  if (k === ' ') { e.preventDefault(); if (!e.repeat) startPause(); }
-  else if (k === 'r') { if (hostOk()) newRun(S.seed); }
-  else if (k === 'n') { if (hostOk()) newRun(randSeed()); }
-  else if (k === 'v') { const order = ['2d', '3d', 'both']; setView(order[(order.indexOf(S.view) + 1) % 3]); }
+  if ((k === ' ' || k === 'enter') && el.matches('button, input')) return;
+  // Esc：取消放標點 → 關視窗 → 開關戰鬥選單
+  if (k === 'escape') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (wm.tool) setWmTool(null); else if (dlgOpen()) closeDlg(); else if (menu.open) resumeMenu(); else openMenu();
+    return;
+  }
+  if (dlgOpen()) return;
+  if (k === 'v') { if (!r3d) return; const order = ['2d', '3d', 'both']; setView(order[(order.indexOf(S.view) + 1) % 3]); toast({ '2d': '2D 地圖', '3d': '3D', both: '3D＋小地圖' }[S.view]); return; }
+  if (S.screen === 'lobby') {
+    if (k === ' ') { e.preventDefault(); if (!e.repeat && hostOk()) startFight(); }
+    else if (k === 'n' && hostOk()) { newRun(randSeed()); toast('已換一組隨機'); }
+    return;
+  }
+  if (menu.open) {
+    if (k === ' ') { e.preventDefault(); if (!e.repeat) resumeMenu(); }
+    else if (isGuest()) return;
+    else if (k === 'arrowleft' || k === 'arrowright') { e.preventDefault(); if (netOn()) menuJump(k === 'arrowleft' ? 'prev' : 'next'); else menuGo(menu.at + (k === 'arrowleft' ? -5 : 5)); }
+    else if (k === 'r') restart(S.seed);
+    else if (k === 'n') restart(randSeed());
+    else if (k === 'g') giveUp();
+    return;
+  }
+  const card = $('overlay').classList.contains('show');
+  if (k === 'tab') { if (card) return; e.preventDefault(); if (!e.repeat) cycleBoss(e.shiftKey ? -1 : 1); return; }
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { if (!card) { S.keys.add(k); e.preventDefault(); } return; }
+  if (k === ' ') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (!card) startPause(); else if (performance.now() - endedAt > 600) { const b = $('card').querySelector('.btn.primary'); if (b) b.click(); }   // 結算剛跳出來時不要誤按
+  }
+  else if (k === 'r') restart(S.seed);
+  else if (k === 'n') restart(randSeed());
   else if (k === 'p') toggleDemo();
-  else if (k === 'h') togglePanel();
+  else if (k === 'h') { if (stage.classList.toggle('nohud')) toast('介面已隱藏，再按 H 顯示'); }
   else if (k === 'f') acceptRaise();
   else if (k === 'g') giveUp();
   else if (/^[1-9]$/.test(k) && +k <= LOADOUT[S.role].length) {   // 技能列
@@ -1281,7 +1506,7 @@ stage.addEventListener('pointerdown', (e) => {
 let drag = null;
 stage.addEventListener('pointerdown', (e) => {
   // 只有在 3D 畫面本身按下才轉鏡頭：按在隊伍列表、技能列等介面上不能搶走（pointer capture 會讓 click 送不到介面）
-  if (S.view === '2d' || e.target.id !== 'c3d') return;
+  if (S.screen !== 'fight' || S.view === '2d' || e.target.id !== 'c3d') return;
   drag = { x: e.clientX, y: e.clientY };
   stage.classList.add('dragging');
   try { stage.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
@@ -1307,7 +1532,7 @@ stage.addEventListener('pointerup', (e) => {
 stage.addEventListener('pointercancel', endDrag);
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
 stage.addEventListener('wheel', (e) => {
-  if (S.view === '2d' || !r3d) return;
+  if (S.screen !== 'fight' || S.view === '2d' || (e.target.id !== 'c3d' && e.target.id !== 'c2d')) return;
   e.preventDefault();
   r3d.zoom(Math.sign(e.deltaY));
 }, { passive: false });
@@ -1316,11 +1541,14 @@ stage.addEventListener('wheel', (e) => {
 r2d = new window.Renderer2D($('c2d'));
 try { r3d = new window.Renderer3D($('c3d')); } catch (err) {
   console.error(err); r3d = null;
-  document.querySelectorAll('#seg-view button').forEach((b) => { if (b.dataset.v !== '2d') { b.disabled = true; b.title = '此瀏覽器無法使用 WebGL'; } });
+  segButtons('view').forEach((b) => { if (b.dataset.v !== '2d') { b.disabled = true; b.title = '此瀏覽器無法使用 WebGL'; } });
 }
 // 模型貼圖解碼、上傳顯示卡之前先蓋一層「載入中」（之後第一次出現的 Boss 才不會卡頓或沒有貼圖）
 if (r3d) window.UWU_ASSETS.ready().then(() => { r3d.upload(); $('loading').remove(); }); else $('loading').remove();
-buildSide();
+$('g-next').innerHTML = '<div class="nx" hidden><b></b><span></span><i></i></div>'.repeat(3);
+buildLobby();
+buildMenu();
+buildDlg();
 buildWaymarks();
 buildCamSettings();
 buildQualitySetting();
@@ -1329,9 +1557,9 @@ buildNet();
 new ResizeObserver(resizeAll).observe(stage);
 S.seed = randSeed();
 newRun(S.seed);
-syncSide();
+syncUi();
 resizeAll();
 requestAnimationFrame(frame);
 
-window.__uwu = { S, N, netConnect, netLeave, wm, setWmTool, useWmTool, acceptRaise, trySkill, setTarget, giveUp, tick, newRun, setView, startPause, toggleDemo, rebuildCp, advanceChain, sfx, get sim() { return S.sim; }, get r3d() { return r3d; }, get r2d() { return r2d; }, readInput };
+window.__uwu = { S, N, netConnect, netLeave, wm, setWmTool, useWmTool, acceptRaise, trySkill, setTarget, giveUp, tick, newRun, restart, startFight, toLobby, openMenu, closeMenu, menuGo, menuJump, menuRole, rewind, menu, openDlg, closeDlg, setView, startPause, toggleDemo, rebuildCp, advanceChain, sfx, get sim() { return S.sim; }, get r3d() { return r3d; }, get r2d() { return r2d; }, readInput };
 })();

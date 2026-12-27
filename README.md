@@ -11,15 +11,16 @@ FF14 絕神兵（P1 迦樓羅、P2 伊弗利特、P3 泰坦、P4 究極神兵）
 
 | 路徑 | 內容 |
 | --- | --- |
-| `src/` | 原始碼：`core.js` 模擬核心、`skills.js` 技能（GCD、復活、極限技、AI 用技能）、`ai.js` 隊友閃避、`p1.js`～`p4.js` 各階段、`render2d.js`／`render3d.js` 畫面（`assets.js` 讀取模型、`rigs.js` 模型動作、`stage.js` 場地與天空、`vfx.js` 判定特效、`post.js` 泛光與調色）、`net.js` 連線同步、`ui.js` 介面 |
+| `src/` | 原始碼：`core.js` 模擬核心、`skills.js` 技能（GCD、復活、極限技、AI 用技能）、`ai.js` 隊友閃避、`p1.js`～`p4.js` 各階段、`render2d.js`／`render3d.js` 畫面（`assets.js` 讀取模型、`rigs.js` 模型動作、`stage.js` 場地與天空、`vfx.js` 判定特效、`post.js` 泛光與調色）、`net.js` 連線同步、`tape.js` 操作紀錄與倒回、`uiart.js` 介面圖示、`ui.js` 介面 |
 | `art/` | 用 Blender（Python 套件 `bpy`）產生模型與地面貼圖的腳本，見下方「美術素材」 |
 | `assets/` | `art/` 產生的成品：模型 `.glb`、地面貼圖 `.webp`，打包時內嵌進 HTML |
+| `ui/` | 介面用的字型子集與階段卡片圖（`art/ui.py` 產生），樣式裡寫 `url(ui/檔名)`，打包時內嵌 |
 | `vendor/three.min.js` | three.js r160 |
 | `build.py` | 打包成單一 HTML，輸出到 `server/public/index.html` |
 | `server/` | 連線伺服器：Cloudflare Worker＋Durable Object（`worker.js`）、自架用的 Node 版（`node-server.js`）；`public/` 是網頁本體 |
 | `wrangler.jsonc` | Cloudflare 部署設定 |
 | `Dockerfile`、`deploy/k8s/` | 自架 k8s 的 image 與部署設定 |
-| `tests/` | 模擬回歸測試（`node tests/test_p3.js 300`、`test_p4.js`；完整體驗 `test_chain.js`；繼續打模式的隨機擊殺壓力測試 `test_continue.js`；自架伺服器 `test_server.js`） |
+| `tests/` | 模擬回歸測試（`node tests/test_p3.js 300`、`test_p4.js`；完整體驗 `test_chain.js`；繼續打模式的隨機擊殺壓力測試 `test_continue.js`；Boss 朝向 `test_facing.js`；倒回後與原本那一局逐格比對 `test_rewind.js`；自架伺服器 `test_server.js`） |
 | `gen/` | 從攻略擷取站位用的腳本（P1～P3 用 frames.json，P4／P5 用攻略的 Markdown：`extract_md.py`＋`merge_md.py`） |
 
 ## 建置
@@ -58,6 +59,7 @@ cd .. && python3 build.py
 | `head.py`、`vrm.py` | 臉與髮型：每個職位用哪個樣本、怎麼換色；讀取 VRM 檔 |
 | `body.py`、`tailor.py`、`assemble.py` | 身體底子、布料與板甲的製作工具、合併成一個 GLB |
 | `chara.py` | 角色共用的骨架與各職位顏色 |
+| `ui.py` | 介面：`fonts` 下載開放授權字型（Noto Serif TC、Cinzel、Barlow Condensed，皆為 SIL OFL 1.1）並只留用到的字，`cards` 裁切階段卡片圖。標題要用新的字時，加進 `TITLE` 再重跑一次 `fonts` |
 | `props.py` | 火楔、爆破岩石、石牢、羽毛、浮游炮、松樹、岩柱、塔柱 |
 | `sculpt.py`、`bake.py` | 共用：雕刻、減面、展 UV、烘焙、寫 GLB |
 
@@ -101,6 +103,14 @@ kubectl -n ff14-trainer set image deploy/ff14-trainer ff14-trainer=<registry>/ff
 
 `app.yaml` 的 image 標籤不會跟著 `set image` 更新，重新套用前要先改成目前的版本，不然會退回舊版。
 
+## 操作
+
+- 準備畫面：選階段、職位、起始點與打法，按 `Space` 開始；也可以看 AI 示範。
+- 戰鬥中按 `Esc` 開選單：遊戲會暫停，可以拖時間軸倒回到任意時間（場上會即時顯示那一刻）、換職位、改設定。按繼續後倒數 3 秒接著打。
+- 倒回的是自己打的那一局：模擬沒有亂數與時鐘，同一組隨機加上同樣的操作重跑，結果完全相同，所以只要記錄操作（`src/tape.js`）。還沒打到的時間由 AI 代打。
+- 失敗時主按鈕是「倒回 10 秒再試」。
+- 其他按鍵：`R` 同一組重打、`N` 換一組隨機、`V` 切換視角、`P` AI 代打、`H` 隱藏介面。完整說明在「操作說明」。
+
 ## 連線玩法
 
 - **房主**：建房的人。房主的瀏覽器負責跑模擬，控制開始／暫停／階段／起始點／打法。
@@ -108,10 +118,11 @@ kubectl -n ff14-trainer set image deploy/ff14-trainer ff14-trainer=<registry>/ff
   - 房主斷線時，自動交給最早進房的人，從最近的檢查點重新開始。
 - **隊員**：自己的角色由自己操作（本機即時移動），其他人與機制跟著房主的畫面。
   - 進房時會帶著自己畫面上選的職位，有空就給你；有人用就先分到空位。
-  - 點上方職位換職位：有人用就跟他互換（職位按鈕上會標出誰在用）。戰鬥中不能換，結束、放棄或重來後再換。
+  - 在準備畫面點職位換職位：有人用就跟他互換（職位按鈕上會標出誰在用）。戰鬥中不能換，結束、放棄或重來後再換。
   - 也可以開 AI 代打。
 - 2–8 人，沒人的職位由 AI 補。第 9、10 人進房會變成觀戰。
-- 有人倒地時（側邊欄「有人倒地時」，房主設定）：
+- 戰鬥選單（`Esc`）：房主開選單會全房暫停，只能倒回到固定的起始點；隊員開選單不會暫停，只能改自己的畫面。
+- 有人倒地時（房主設定）：
   - 繼續打（連線預設）：倒地的人可以被補師／D4 復活，AI 補師也會救人；真人玩家全部倒地或房主按「放棄」才結束。沒覺醒也打到最後，結算標 ✗。
   - 立即重來（單人預設）：任何人死亡就失敗（自殺流的計畫倒地除外）。
 - 連線時固定 1 倍速；標點全隊共用。沒自訂過標點時，每個階段用攻略的預設標點（P2 與 P4 的 2 號位置不同）。
@@ -127,12 +138,12 @@ kubectl -n ff14-trainer set image deploy/ff14-trainer ff14-trainer=<registry>/ff
   - 遠程 D3：攻擊、團隊減傷、親疏自行、衝刺、極限技
   - 法系 D4：詠唱攻擊、復活（10 秒）、即刻詠唱、昏亂、沉穩詠唱、衝刺、極限技
 - 讀條中移動會中斷（最後 0.5 秒可以滑步）；近戰攻擊要站在 Boss 身邊。
-- 目標：`Tab` 依距離輪流選 Boss（`Shift`+`Tab` 反向）或直接點 Boss，`Esc` 取消；Boss 腳下的紅色目標圈有前方箭頭、兩側標記、背後缺口（對身位用），攻擊打選中的 Boss，沒選就打最近的。
+- 目標：`Tab` 依距離輪流選 Boss（`Shift`+`Tab` 反向）或直接點 Boss，點空地取消；Boss 腳下的紅色目標圈有前方箭頭、兩側標記、背後缺口（對身位用），攻擊打選中的 Boss，沒選就打最近的。
 - 預警顏色：紅＝不能站、黃＝分攤、綠＝擋線、紫＝中高壓連線、藍＝羽毛雨；場地外圈的紫色電網碰到會死。
 - 復活：點左邊隊伍列表或場上的角色選目標（綠框＋腳下綠圈；沒選就救最近的倒地者），技能列上方會顯示目標、誰在救、進度；先開即刻詠唱可以瞬發。被救的人按 `F` 起身，5 秒無敵。
 - 衝刺會加速、防擊退會擋掉擊退；減傷／無敵／團隊減傷只檢查時機（傷害不致死），結算會列出死刑與大範圍攻擊有沒有覆蓋、GCD 使用率、讀條被打斷次數。
 - 極限技量表全隊共用，每 50 秒一格：坦克＝全隊減傷，補師 LB3＝全員復活，DPS＝大量傷害（演出）。
-- 卡頓回報：側邊欄「設定」的畫質下方有效能資訊（FPS、3D 繪圖呼叫、實際解析度、顯示卡），按「複製效能資訊」貼給開發者。
+- 卡頓回報：「設定」的畫質下方有效能資訊（FPS、3D 繪圖呼叫、實際解析度、顯示卡），按「複製效能資訊」貼給開發者。
 
 ## 本機測試伺服器
 

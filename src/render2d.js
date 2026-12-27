@@ -55,7 +55,7 @@ class Renderer2D {
 
   /** 場地底圖（依大小與主題快取）。 */
   background(pid, mini, scale, cx, cz) {
-    const key = [this.W, this.H, pid, mini].join('|');
+    const key = [this.W, this.H, pid, mini, scale.toFixed(2), cx, cz].join('|');
     if (key === this.bgKey) return this.bg;
     const th = THEME[pid];
     const c = document.createElement('canvas');
@@ -121,11 +121,10 @@ class Renderer2D {
     this.ip = (e) => ipos(e, o.alpha);   // 畫面內插（高更新率螢幕不會一頓一頓）
     this.alpha = o.alpha;
     const ctx = this.ctx, W = this.W, H = this.H, t = sim.t, me = sim.pc, mini = o.mini;
-    // 畫面夠寬時，場地放在左欄（約 300px）右邊，避免被 HUD 擋住（門檻 860 與 style.css 的 --cx 一致）
-    const inset = mini || W < 860 ? 0 : 300;
-    const foot = mini ? 0 : 86;   // 下方留給技能列，場地南側（C 點）才不會被蓋住
-    const scale = Math.min(W - inset, H - foot) / (2 * (C.ARENA_R + 2.2));
-    const cx = inset + (W - inset) / 2, cz = (H - foot) / 2;
+    // 場地放在介面留出來的空間正中央（小地圖用滿整張畫布）
+    const pad = mini ? { l: 0, r: 0, t: 0, b: 0 } : o.pad;
+    const scale = Math.min(W - pad.l - pad.r, H - pad.t - pad.b) / (2 * (C.ARENA_R + (mini ? 2.2 : 1.2)));
+    const cx = pad.l + (W - pad.l - pad.r) / 2, cz = pad.t + (H - pad.t - pad.b) / 2;
 
     // 判定 → 粒子／震動
     for (const f of sim.fx) if (t >= f.t1 && !this.bursted.has(f.id) && t - f.t1 < 0.35) { this.bursted.add(f.id); this.burst(f, me); }

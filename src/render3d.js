@@ -171,6 +171,8 @@ const HP_BAR_Y = { plume: 2.6, nail: 4.1, bit: 3.2, lahabrea: 4.0 };
 const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
 const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.8 };   // 會擋住自己時淡出的半徑
 const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.6, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
+/** 準備畫面展示用：動作、鏡頭方向、距離、看的高度。 */
+const CINE = { garuda: { anim: 'Garuda', yaw: 0.35, dist: 15, y: 4.6 }, ifrit: { anim: 'Ifrit', yaw: 0.5, dist: 15.5, y: 4.0 }, titan: { anim: 'Titan', yaw: 0.35, dist: 17, y: 4.6 }, ultima: { anim: 'Ultima', yaw: 0.45, dist: 20, y: 5.6 } };
 const SH = (g) => { g.userData.shared = true; return g; };
 
 class Renderer3D {
@@ -182,7 +184,7 @@ class Renderer3D {
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(45, 1, 0.1, 600);
     this.cam = { yaw: 0, pitch: 0.74, dist: 20 };
-    /** 鏡頭限制（預設為 FF14 近似值，可由側邊欄調整）：最大縮放距離 yalm、垂直視野角°、最大俯視角°。 */
+    /** 鏡頭限制（預設為 FF14 近似值，可在設定調整）：最大縮放距離 yalm、垂直視野角°、最大俯視角°。 */
     this.limits = { maxDist: 20, fov: 45, maxPitchDeg: 80 };
     this.shake = 0;
     this.last = performance.now();
@@ -208,6 +210,7 @@ class Renderer3D {
     this.arena = new T.Group(); this.scene.add(this.arena);
     this.themeId = null;
     this.buildStatic();
+    this.envObjs = new Set(this.scene.children);   // 環境（準備畫面只留這些）
 
     this.charObjs = ROLES.map((role) => this.makeChar(role));
     this.actorObjs = new Map(); this.zoneObjs = new Map(); this.fxMap = new Map();
@@ -798,8 +801,60 @@ class Renderer3D {
     }
   }
 
+  // ---------------------------------------------------------------- 準備畫面
+  /** 準備畫面的背景：場景裡只留環境與一隻 Boss（待機、偶爾蓄力出招），鏡頭緩慢擺動。o：{ pid, look, now }。 */
+  renderCine(o) {
+    const now = o.now, dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000)); this.last = now;
+    const tsec = now / 1000; VF.TIME.value = tsec % 600;
+    if (o.pid !== this.themeId) this.applyTheme(o.pid);
+    if (!this.cine) this.cine = { look: null, info: null, hidden: null };
+    const ci = this.cine;
+    if (ci.look !== o.look) {
+      if (ci.info) { this.scene.remove(ci.info.m.group); disposeTree(ci.info.m.group); }
+      ci.look = o.look; ci.t0 = tsec;
+      ci.info = this.makeActor({ look: o.look, name: o.look, tint: '#e0b25a', blue: false }); ci.info.label.visible = false;
+    }
+    const g = ci.info.m.group;
+    if (!ci.hidden) { this.sparks.clear(); this.glows.clear(); this.feathers.clear(); ci.hidden = []; }
+    for (const ob of this.scene.children) if (ob.visible && ob !== g && !this.envObjs.has(ob)) { ob.visible = false; ci.hidden.push(ob); }
+    g.visible = true; this.wmGroup.visible = false; this.wall.visible = false;
+    if (this.belowMat.map) this.belowMat.map.offset.set(tsec * 0.004, tsec * 0.002);
+    this.lava.userData.u.uT.value = tsec; this.motes.userData.u.uT.value = tsec; this.motes.userData.u.uPx.value = this.renderer.domElement.height;
+    // 每 9 秒蓄力 1.6 秒再出招一次
+    const S = CINE[o.look], cyc = (tsec - ci.t0) % 9, pose = this.poseOf(ci.info, { look: o.look, pos: { x: 0, z: 0 } }, cyc > 6 && cyc < 7.6, dt, dt, tsec);
+    MD['animate' + S.anim](ci.info.m, pose);
+    if (o.look === 'ifrit') {
+      const fc = new T.Color(ci.info.m.flameCol), v = new T.Vector3();
+      for (const e of ci.info.m.emit) if (Math.random() < 0.4) { e.getWorldPosition(v); this.sparks.spawn(v.x + (Math.random() - 0.5) * 0.5, v.y, v.z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6, 2.2 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6, 0.45 + Math.random() * 0.3, fc, -1, 0.8); }
+      this.fireLight.position.set(0, 4, 3); this.fireLight.intensity = 9 + Math.sin(tsec * 11) * 2;
+    } else this.fireLight.intensity = 0;
+    this.sparks.update(dt); this.glows.update(dt); this.feathers.update(dt);
+    const yaw = S.yaw + 0.16 * Math.sin(tsec * 0.13), d = S.dist * (45 / this.limits.fov);
+    this.camera.position.set(Math.sin(yaw) * d, S.y - 1.2 + 0.25 * Math.sin(tsec * 0.17), Math.cos(yaw) * d);
+    this.camera.lookAt(0, S.y, 0);
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    this.camera.setViewOffset(w, h, -0.19 * w, 0.17 * h, w, h);   // Boss 放在右上，左邊與下半留給文字和選項
+    this.sky.position.copy(this.camera.position);
+    this.camera.updateMatrixWorld();
+    this.post.render(this.scene, this.camera);
+  }
+  /** 離開準備畫面：把藏起來的東西還原。 */
+  endCine() {
+    for (const ob of this.cine.hidden) ob.visible = true;
+    this.cine.hidden = null; this.cine.info.m.group.visible = false; this.wmGroup.visible = true; this.wall.visible = true;
+    this.sparks.clear(); this.glows.clear(); this.feathers.clear();
+    this.camera.clearViewOffset(); this.lift = 0;
+  }
+
   // ---------------------------------------------------------------- 每幀
+  /** o.lift：下方被選單蓋住的高度（像素），畫面往上移，角色才會在露出來的範圍正中央。 */
   render(sim, o) {
+    if (this.cine && this.cine.hidden) this.endCine();
+    if (o.lift !== this.lift) {
+      this.lift = o.lift;
+      const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+      if (o.lift > 0) this.camera.setViewOffset(w, h, 0, o.lift / 2, w, h); else this.camera.clearViewOffset();
+    }
     const now = o.now;
     const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000)); this.last = now;
     const tsec = now / 1000; VF.TIME.value = tsec % 600;
