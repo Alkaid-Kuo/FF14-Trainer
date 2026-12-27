@@ -53,4 +53,20 @@ for (const pid of ['p1', 'p2', 'p3', 'p4']) {
   const l = s.fx.filter((f) => f.label === 'Landslide（地裂）');
   check('地裂：5 條線只有正前方那條沒有預警', l.length === 5 && l.filter((f) => f.bare).length === 1 && Math.abs(l.find((f) => f.bare).rot - s.s.titan.rot) < 1e-6);
 }
+// 連線：房主送出的資料要帶著標記，房客的實戰模式才會一樣不顯示
+{
+  require('../src/net.js');
+  const { Replicator, Mirror } = globalThis.UWU_NET;
+  const s = new U.Sim({ phase: 'p2', seed: 2, playerSlot: 4, autoPlayer: true, stopOnDeath: false }), rep = new Replicator();
+  let mir = null, fx = 0, cast = 0, diff = 0;
+  while (s.status === 'running' && s.t < 60) {
+    s.step(1 / 60);
+    const m = JSON.parse(JSON.stringify(rep.snapshot(s, !mir)));
+    if (!mir) mir = new Mirror('p2', undefined, 5, m);
+    mir.apply(m, true);
+    for (const f of mir.fx) { const o = s.fx.find((x) => x.id === f.id); if (o) { if (o.bare) fx++; if (!!o.bare !== !!f.bare) diff++; } }
+    for (const c of mir.casts) { const o = s.casts.find((x) => x.name === c.name && x.t0 === c.t0); if (o) { if (o.bare) cast++; if (o.bare !== c.bare) diff++; } }
+  }
+  check('連線後房客看到的標記和房主相同', fx > 0 && cast > 0 && diff === 0, { fx, cast, diff });
+}
 console.log('bad', bad); process.exitCode = bad ? 1 : 0;
