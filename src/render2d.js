@@ -25,6 +25,7 @@ function fxState(f, t, assist) {
   if (f.hidden) return null;
   const start = assist && f.assistFrom !== undefined ? f.assistFrom : f.t0;
   if (t < start || (f.bare && !assist && t <= f.t1)) return null;
+  if (t > f.t1 && root.UWU_ACTS.isCue(f)) return null;
   if (t <= f.t1) {
     const early = f.t0 > t;
     const p = Math.max(0, Math.min(1, (t - f.t0) / Math.max(0.05, f.t1 - f.t0)));
@@ -88,9 +89,10 @@ class Renderer2D {
     return [f.x + fx * l + fz * s, f.z + fz * l - fx * s];
   }
   burst(f, me) {
+    if (root.UWU_ACTS.isCue(f)) return;
     const L = f.label || '';
     const fire = RE.fire.test(L), wind = !fire && RE.wind.test(L);
-    const col = fire ? [255, 140, 50] : wind ? [210, 248, 255] : (TINTS[f.tint] || TINTS.danger);
+    const col = fire ? [255, 140, 50] : wind ? [210, 248, 255] : /激光/.test(L) ? [255, 200, 60] : (TINTS[f.tint] || TINTS.danger);
     const area = f.kind === 'circle' ? PI * f.r * f.r : f.kind === 'ring' ? PI * (f.r * f.r - f.inner * f.inner) : f.kind === 'cone' ? f.half * f.len * f.len : f.len * f.w;
     const n = Math.min(120, 10 + area * 0.25);
     for (let i = 0; i < n; i++) {
@@ -307,9 +309,31 @@ class Renderer2D {
     return { x: (clientX - r.left - this.view.cx) / this.view.scale, z: (clientY - r.top - this.view.cz) / this.view.scale };
   }
 
+  /** 不是判定範圍的提示：岩石落下的黑環、激光爆炸前的裂紋。p：0～1。 */
+  drawCue(ctx, f, p, scale, x0, z0, tsec) {
+    ctx.save(); ctx.translate(x0, z0);
+    if (f.tint === 'drop') {
+      const r = f.r * 0.62 * scale * (1 - Math.pow(1 - Math.min(1, p / 0.55), 3));
+      ctx.fillStyle = `rgba(255,255,255,${Math.max(0, 0.9 - p * 2)})`; ctx.beginPath(); ctx.arc(0, 0, f.r * 0.4 * scale, 0, PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,242,220,0.6)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, r, 0, PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(10,6,8,0.95)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r, 0, PI * 2); ctx.stroke();
+      ctx.restore(); return;
+    }
+    ctx.rotate(PI / 2 - f.rot);
+    const L = f.len * scale, open = Math.max(0, Math.min(1, (p - 0.22) / 0.53)) * f.w * scale * 0.2, n = 40;
+    const jag = (i, k) => Math.sin(i * 12.9898 + k * 4.1) * 0.5 + Math.sin(i * 5.3 + k * 2.7) * 0.5;      // 固定的鋸齒
+    if (open > 0) {
+      ctx.beginPath(); for (let i = 0; i <= n; i++) ctx.lineTo(L * i / n, -open * (0.75 + 0.45 * jag(i, 1))); for (let i = n; i >= 0; i--) ctx.lineTo(L * i / n, open * (0.75 + 0.45 * jag(i, 2))); ctx.closePath();
+      ctx.fillStyle = 'rgba(20,12,6,0.7)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,190,70,0.85)'; ctx.lineWidth = 1.5; ctx.stroke();
+      const k = Math.floor(tsec * 14); ctx.beginPath(); for (let i = 0; i <= n; i++) ctx.lineTo(L * i / n, open * 0.7 * jag(i, k)); ctx.strokeStyle = 'rgba(255,214,90,0.95)'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,248,220,0.95)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L * Math.min(1, p / 0.14), 0); ctx.stroke();
+    ctx.restore();
+  }
   drawFx(ctx, f, t, assist, scale, X, Z, tsec) {
     const st = fxState(f, t, assist);
     if (!st) return;
+    if (root.UWU_ACTS.isCue(f)) { this.drawCue(ctx, f, (t - f.t0) / (f.t1 - f.t0), scale, X(f.x), Z(f.z), tsec); return; }
     const col = /Searing/.test(f.label) ? TINTS.fire : (TINTS[f.tint] || TINTS.danger);
     const p = st.early ? 0 : Math.max(0, Math.min(1, (t - f.t0) / Math.max(0.05, f.t1 - f.t0)));
     const x0 = X(f.x), z0 = Z(f.z);

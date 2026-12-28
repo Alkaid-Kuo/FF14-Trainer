@@ -1579,5 +1579,5 @@ syncUi();
 resizeAll();
 requestAnimationFrame(frame);
 
-window.__uwu = { S, N, netConnect, netLeave, wm, setWmTool, useWmTool, acceptRaise, trySkill, setTarget, giveUp, tick, newRun, restart, startFight, toLobby, openMenu, closeMenu, menuGo, menuJump, menuRole, rewind, menu, openDlg, closeDlg, setView, startPause, toggleDemo, rebuildCp, advanceChain, sfx, get sim() { return S.sim; }, get r3d() { return r3d; }, get r2d() { return r2d; }, readInput };
+window.__uwu = { S, N, netConnect, netLeave, wm, setWmTool, useWmTool, acceptRaise, trySkill, setTarget, giveUp, tick, newRun, restart, startFight, toLobby, openMenu, closeMenu, menuGo, menuJump, menuRole, rewind, menu, openDlg, closeDlg, setView, startPause, toggleDemo, rebuildCp, advanceChain, sfx, get sim() { return S.sim; }, get r3d() { return r3d; }, get r2d() { return r2d; }, get r2d() { return r2d; }, readInput };
 })();

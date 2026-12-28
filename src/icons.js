@@ -297,7 +297,7 @@ function goldRing() {
 
 // ------------------------------------------------------------------ 預警色（2D／3D 共用；四個階段的地面都要看得清楚）
 //   紅色系＝不能站（danger 一般、fire 灼熱、earth 岩石；偏緋紅，才不會跟 P3 的橘色地面混在一起），黃＝分攤、綠＝擋線、紫＝中高壓連線、藍＝羽毛雨
-const TINT = { danger: 0xf40046, fire: 0xff1670, earth: 0xe0004e, share: 0xffd92e, line: 0x3fe8a0, meso: 0xc47bff, rain: 0x8fd0ff, good: 0x5ab4ff };
+const TINT = { danger: 0xf40046, fire: 0xff1670, earth: 0xe0004e, share: 0xffd92e, line: 0x3fe8a0, meso: 0xc47bff, rain: 0x8fd0ff, good: 0x5ab4ff, drop: 0x0a0608, crack: 0xffe9a8 };
 
 root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, zoneDisc, waymark, targetRing, RING_R, ground, barrier, fireWall, goldRing, TINT };
 })(window);

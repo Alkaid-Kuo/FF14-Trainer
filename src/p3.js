@@ -17,7 +17,7 @@ const FR = U.FRAMES;
 const K = {
   END: 166, CHARGES: 4, EDGE: 14, GEO_KILL: 16, SHRINK1: 16.5, SHRINK2: 12.5,
   WOTL_R: 6, BUSTER_LEN: 14, BUSTER_HALF: PI / 3,
-  IMPACT_R: 4.3, BOMB_R: 6.3, KB: 24, KB_DUR: 0.8,   // 大怒震：從泰坦中心往外放射擊退
+  IMPACT_R: 4.3, DROP_T: 0.6, BOMB_R: 6.3, KB: 24, KB_DUR: 0.8,   // 大怒震：從泰坦中心往外放射擊退
   LS_W: 6, LS_LEN: 40, GAOL_TOL: 3, GAOL_BLAST_R: 6, SLUDGE_R: 6, SLUDGE_DWELL: 0.4,   // 污泥：攻略圖直徑 0.60 → 半徑 6，三攤相連
   LINK: 12.5, TITAN_REACH: 10, LOCK: 50.2,   // 石牢連鎖：相鄰石牢間距上限；靠王的污泥要在泰坦中心 10 以內（泰坦體型＋污泥）；被關住的時間
   CHAIN_START: 6.5,                          // 引爆炸彈的爆炸碰得到的石牢距離（攻略：爆破岩石依序引爆石牢直到泰坦腳下）
@@ -157,7 +157,7 @@ function build(S) {
   const W1 = [0, PI / 4, -PI / 4, 3 * PI / 4, -3 * PI / 4], W2 = [PI / 8, -PI / 8, PI / 2, -PI / 2, PI];
   const landslide = (i, tCast, tRes, tRes2) => {
     let l1 = [], l2 = [];
-    S.aim(() => titan, tCast, (tRes2 || tRes) + 0.3, 'hold');   // 讀條開始時轉向目標，之後不再跟著轉
+    S.aim(() => titan, tCast, (tRes2 || tRes) + 0.3, 'hold', U.C.TURN_REST);   // 讀條開始時轉向目標，之後不再跟著轉
     at(tCast, () => {
       const alive = S.alive();
       if (!alive.length) return;
@@ -167,7 +167,7 @@ function build(S) {
       S.log(`地裂目標：${tg.key}（從泰坦往 ${tg.key} 方向放 5 條直線，間隔 45°）`, -1, true);
       titan.turnTo(tg.pos);
       const r0 = titan.rot, o = { x: titan.pos.x, z: titan.pos.z };
-      l1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: 'Landslide（地裂）', tint: 'earth', bare: k === 0 }));   // 正前方那條原版沒有預警
+      l1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: 'Landslide（地裂）', tint: 'earth' }));
       if (tRes2) l2 = W2.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tRes2 - 0.02, assistFrom: tRes, t1: tRes2, label: 'Landslide（地裂・覺醒追加）', tint: 'earth', bare: true }));
     });
     const hit = (lines, wave) => {
@@ -179,7 +179,8 @@ function build(S) {
   /** 爆破岩石：落地衝擊（小）→ 讀條爆炸（大）。 */
   const bomb = (p, tImpact, tCast, tExp) => {
     let a = null;
-    S.hazard({ t0: tImpact - 1.0, tRes: tImpact, kind: 'circle', geom: { x: p[0], z: p[1], r: K.IMPACT_R }, label: 'Bomb Boulder（落地衝擊）', tint: 'earth', killMsg: `被爆破岩石落地衝擊（半徑 ${K.IMPACT_R}）擊中` });
+    S.hazard({ t0: tImpact - 1.0, tRes: tImpact, kind: 'circle', geom: { x: p[0], z: p[1], r: K.IMPACT_R }, label: 'Bomb Boulder（落地衝擊）', tint: 'earth', bare: true, killMsg: `被爆破岩石落地衝擊（半徑 ${K.IMPACT_R}）擊中` });
+    at(tImpact - K.DROP_T, () => S.addFx({ kind: 'circle', x: p[0], z: p[1], r: K.IMPACT_R, t0: tImpact - K.DROP_T, t1: tImpact, label: '岩石落下', tint: 'drop', harmless: true }));
     at(tImpact, () => { a = S.actor('bomb', '爆破岩石', p[0], p[1], 0); a.hp = 0; S.sound('rock'); });
     at(tCast, () => { if (a) a.hp = 1; });
     S.hazard({ t0: tCast, tRes: tExp, kind: 'circle', geom: { x: p[0], z: p[1], r: K.BOMB_R }, label: 'Burst（爆破岩石爆炸）', tint: 'danger', killMsg: `被爆破岩石爆炸（半徑 ${K.BOMB_R}）擊中` });

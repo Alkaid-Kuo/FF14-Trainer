@@ -135,7 +135,7 @@ function build(S) {
       fx.follow = (f) => { const tg = S.chars[targetSlot]; f.x = src.pos.x; f.z = src.pos.z; f.rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z); };
     });
     at(tShow, () => S.cast(src.look === 'garuda' ? '迦樓羅' : src.name, 'Mistral Song', tShow, tRes - tShow, true));
-    S.aim(() => src, tShow, tRes + 0.3, () => S.chars[targetSlot].pos);   // 對著被點名的人
+    S.aim(() => src, tShow, tRes + 0.3, () => S.chars[targetSlot].pos, C.TURN_REST);   // 對著被點名的人
     at(tRes, () => {
       const tg = S.chars[targetSlot];
       const rot = Math.atan2(tg.pos.x - src.pos.x, tg.pos.z - src.pos.z);
@@ -211,7 +211,7 @@ function build(S) {
       fx.follow = (f) => { f.x = target.pos.x; f.z = target.pos.z; };
       S.cast('迦樓羅', 'Friction（烈風刃）', tCast, 1.7);
     });
-    S.aim(() => g, tCast, tRes, () => target.pos);
+    S.aim(() => g, tCast, tRes, () => target.pos, C.TURN_REST);
     at(tRes, () => {
       for (const c of S.alive()) if (inCircle(c.pos, target.pos, K.FRIC_R)) { S.damage(c, 15, 'Friction'); addThermal(c); }
     });

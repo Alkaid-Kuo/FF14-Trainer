@@ -120,7 +120,7 @@ function build(S) {
     let who = slotFn();
     const cur = () => who, pick = () => { who = S.pickAlive(who, [H1, H2, D1, D2, D3, D4]); };   // 預定的補師倒地 → 點下一個活著的人
     at(tCast, () => { pick(); S.cast('伊弗利特', 'Inferno Howl（灼熱咆哮）', tCast, 1.7); });
-    S.aim(() => ifrit, tCast, tOn + 0.3, () => S.chars[who].pos);   // 對著被點名的補師咆哮
+    S.aim(() => ifrit, tCast, tOn + 0.3, () => S.chars[who].pos, U.C.TURN_REST);   // 對著被點名的補師咆哮
     at(tOn, () => {
       pick();
       const h = S.chars[who]; h.searing = true; S.addStatus(h.slot, 'searing', dur); S.log(`${h.key} 被點名灼熱咆哮：遠離人群`, h.slot);

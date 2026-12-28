@@ -63,8 +63,8 @@ function animateIfrit(m, p) {
   // 俯衝（一幀移動一大段）時不管有沒有在讀條，都前半身壓低、四肢著地撲過去，停下來再回到原本的動作
   const { t, walk, phase } = p, { x, z } = m.group.position, dt = t - m.was[0]; m.rush = dt > 0 && dt < 0.2 && Math.hypot(x - m.was[1], z - m.was[2]) > dt * 30 ? 1 : max(0, m.rush - max(0, dt) * 3); m.was = [t, x, z];
   const D = act(p.acts, 'dash'), B = act(p.acts, 'breath'), H = act(p.acts, 'howl'), Q = act(p.acts, 'quake'), F = act(p.acts, 'hellfire'), fly = max(m.rush, D.w * 0.85), ready = D.w * (1 - m.rush);
-  // 烈焰焚燒：吸氣 → 正面直噴；灼熱咆哮：吸氣 → 往前吼；地火噴發：舉起一隻手 → 砸地；地獄之火炎：騰空張開雙手 → 落下
-  const inh = B.w * bump(B.rel, -0.4, -0.2, -0.14, 0), blow = B.w * bump(B.rel, -0.15, 0, 0.4, 0.68), gasp = H.w * ss(H.a, 0.33, 0.8) * (1 - ss(H.rel, -0.45, -0.25)), roar = H.w * bump(H.rel, -0.45, -0.25, 0.4, 0.7);
+  // 烈焰焚燒：吸氣時頭擺到自己的右邊 → 0.6 秒掃到左邊；灼熱咆哮：吸氣 → 往前吼；地火噴發：舉起一隻手 → 砸地；地獄之火炎：騰空張開雙手 → 落下
+  const inh = B.w * bump(B.rel, -0.75, -0.5, -0.4, -0.25), blow = B.w * bump(B.rel, -0.35, -0.22, 0.65, 0.95), sweep = B.w * ss(B.rel, -0.75, -0.35) * (1 - ss(B.rel, 0.7, 1.05)) * (2 * ss(B.rel, -0.3, 0.3) - 1), gasp = H.w * ss(H.a, 0.33, 0.8) * (1 - ss(H.rel, -0.45, -0.25)), roar = H.w * bump(H.rel, -0.45, -0.25, 0.4, 0.7);
   const lift = Q.w * ss(Q.a, 0.1, 0.8) * (1 - ss(Q.rel, -0.2, -0.05)), slam = Q.w * bump(Q.rel, -0.2, -0.04, 0.35, 0.8), soar = F.w * ss(F.a, 0.1, 1.2) * (1 - ss(F.rel, -0.12, 0.06)), drop = F.w * bump(F.rel, -0.12, 0.06, 0.4, 0.8);
   const raise = Math.min(1, p.raise + soar) * (1 - fly), strike = max(p.strike, fly, drop), b = m.b, br = sin(t * 1.6), go = Math.min(1, walk * 2), busy = Math.min(1, inh + blow + gasp + roar + lift + slam), calm = (1 - raise) * (1 - busy), h0 = (1 - go) * calm * max(0, 1 - strike * 1.6), hang = h0 * h0 * (3 - 2 * h0);
   const sink = ready * Math.pow(max(0, sin(D.a * PI / 0.8)), 3) * 0.08;   // 蓄力時每 0.8 秒往後沉一下
@@ -72,10 +72,10 @@ function animateIfrit(m, p) {
   // 待機時一手撐地、另一手懸在胸前（hang）；讀條時前半身撐起、雙手離地張開、仰頭咆哮；出招時整個前半身砸回地上
   b.hips.position.set(sin(t * 0.55) * 0.05 * calm, m.rest.hips.y - 0.12 + br * 0.025 - go * 0.14 + Math.abs(sin(phase)) * walk * 0.1 + raise * 0.05 - strike * 0.45 - sink, m.rest.hips.z - ready * 0.4 - gasp * 0.15 + (blow + roar) * 0.12);
   b.hips.rotation.x = -0.02 - raise * 0.05; b.spine.rotation.set(-raise * 0.22 + strike * 0.1 - lift * 0.1 + slam * 0.1, hang * 0.05, 0);
-  b.chest.rotation.set(0.01 - raise * 0.32 + strike * 0.16 + br * 0.014 - inh * 0.12 + blow * 0.15 - gasp * 0.3 + roar * 0.1 - lift * 0.16 + slam * 0.2, hang * 0.08 - sin(phase) * walk * 0.06 + (lift - slam) * 0.12, sin(t * 0.55) * 0.02 * calm - hang * 0.05);
+  b.chest.rotation.set(0.01 - raise * 0.32 + strike * 0.16 + br * 0.014 - inh * 0.12 + blow * 0.15 - gasp * 0.3 + roar * 0.1 - lift * 0.16 + slam * 0.2, hang * 0.08 - sin(phase) * walk * 0.06 + (lift - slam) * 0.12 + sweep * 0.16, sin(t * 0.55) * 0.02 * calm - hang * 0.05);
   const shake = roar * sin(t * 75) * 0.03;
-  b.neck.rotation.set(-0.02 + raise * 0.16 + strike * 0.02 - br * 0.02 - inh * 0.3 + blow * 0.2 - gasp * 0.2 + roar * 0.2, calm * sin(t * 0.5) * 0.1 - hang * 0.08, 0);
-  b.head.rotation.set(0.1 - raise * 0.12 + strike * 0.06 + ready * 0.25 + calm * sin(t * 0.9) * 0.05 + blow * 0.1 - gasp * 0.25 + roar * 0.05 + shake, calm * sin(t * 0.5 - 0.4) * 0.14 - hang * 0.05 + blow * sin(t * 40) * 0.03 + shake, 0);
+  b.neck.rotation.set(-0.02 + raise * 0.16 + strike * 0.02 - br * 0.02 - inh * 0.3 + blow * 0.2 - gasp * 0.2 + roar * 0.2, calm * sin(t * 0.5) * 0.1 - hang * 0.08 + sweep * 0.3, 0);
+  b.head.rotation.set(0.1 - raise * 0.12 + strike * 0.06 + ready * 0.25 + calm * sin(t * 0.9) * 0.05 + blow * 0.1 - gasp * 0.25 + roar * 0.05 + shake, calm * sin(t * 0.5 - 0.4) * 0.14 - hang * 0.05 + blow * sin(t * 40) * 0.03 + shake + sweep * 0.42, 0);
   b.jaw.rotation.x = 0.06 + raise * 0.42 + strike * 0.3 - ready * 0.2 + max(0, br) * 0.04 + inh * 0.1 + blow * 0.6 + gasp * 0.1 + roar * 0.65;
   // 站姿左右錯開：右手撐在前面、左手懸著，後腿右後左前
   for (const [s, sx, k, hx, hz, fz] of [['R', 1, 0, 0.1, 0.45, -1.1], ['L', -1, PI, 0.05, 0.1, 0.75]]) {

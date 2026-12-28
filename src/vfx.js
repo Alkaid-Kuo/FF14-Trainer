@@ -17,6 +17,7 @@ const EL = {
   gale: { id: 1, deep: [0.03, 0.42, 0.2], hot: [0.9, 2.5, 1.5] },      // 迦樓羅的翠綠氣流
   spirit: { id: 0, deep: [0.05, 0.22, 0.7], hot: [0.7, 1.7, 2.8] },    // 覺醒後的藍白火
   beam: { id: 3, deep: [0.03, 0.3, 0.45], hot: [0.6, 2.2, 2.8] },      // 究極神兵的青光
+  white: { id: 3, deep: [0.5, 0.5, 0.56], hot: [2.6, 2.6, 2.7] },
   gold: { id: 3, deep: [0.5, 0.3, 0.08], hot: [2.6, 2.1, 1.1] },
 };
 const NOISE = FUSE + `
@@ -174,22 +175,25 @@ function funnel(x, z, r, h) {
   return { group, set a(v) { for (const m of mats) m.uniforms.uA.value = v; } };
 }
 
-/** 從嘴巴（或身前）噴出的扇形：貼地一層，再加幾層從嘴巴高度斜到地面的火幕。f：判定範圍；y、fwd：嘴巴的高度與離中心的距離；dur：全長（秒）。0.15 秒噴到底、最後 0.3 秒散掉。 */
-function breath(f, el, y, fwd, dur) {
+/** 從嘴巴（或身前）噴出的扇形：貼地一層，再加幾層從嘴巴高度斜到地面的火幕。f：判定範圍；y、fwd：嘴巴的高度與離中心的距離；dur：全長（秒）。0.15 秒噴到底、最後 0.3 秒散掉。
+    sweep：火柱從放招者的右邊掃到左邊要幾秒（0＝整片一起噴）。 */
+function breath(f, el, y, fwd, dur, sweep) {
   const E = EL[el], g = new T.Group(), mats = [], wind = E.id === 1;
   const mk = (len, half, a, near) => {
-    const mt = new T.ShaderMaterial({ uniforms: { uK: { value: 0 }, uT: TIME, uLen: { value: len }, uHalf: { value: half }, uA: { value: a }, uDur: { value: dur }, uNear: { value: near }, uWind: { value: wind ? 1 : 0 }, uSeed: { value: Math.random() * 30 }, uDeep: col(E.deep), uHot: col(E.hot) },
+    const mt = new T.ShaderMaterial({ uniforms: { uK: { value: 0 }, uT: TIME, uLen: { value: len }, uHalf: { value: half }, uA: { value: a }, uDur: { value: dur }, uSweep: { value: sweep || 0 }, uNear: { value: near }, uWind: { value: wind ? 1 : 0 }, uSeed: { value: Math.random() * 30 }, uDeep: col(E.deep), uHot: col(E.hot) },
       vertexShader: SHAPE_VERT,
-      fragmentShader: NOISE + `varying vec2 vP; uniform float uK, uT, uLen, uHalf, uA, uDur, uNear, uWind, uSeed; uniform vec3 uDeep, uHot;
+      fragmentShader: NOISE + `varying vec2 vP; uniform float uK, uT, uLen, uHalf, uA, uDur, uSweep, uNear, uWind, uSeed; uniform vec3 uDeep, uHot;
       void main() {
         float l = length( vP ), a = atan( vP.y, vP.x ), s = l / uLen, sec = uK * uDur;
         float side = ( uHalf - abs( a ) ) * max( l, 1.0 ); if ( side < 0.0 || s > 1.0 ) discard;
         float n = uWind > 0.5 ? vf( vec3( l * 1.1 - uT * 9.0 - abs( a ) * 1.5, a * 5.0 + l * 0.12, uSeed + uT * 0.6 ) ) : 0.62 * vf( vec3( l * 0.42 - uT * 6.0, a * 4.5, uSeed + uT * 1.3 ) ) + 0.38 * vf( vec3( l * 1.1 - uT * 11.0, a * 13.0, uSeed + 7.0 ) );
-        float front = 1.0 - smoothstep( 0.0, 0.14, s - sec / 0.15 * 1.14 + 0.14 ), gone = smoothstep( uDur - 0.3, uDur, sec );
+        float turn = uSweep * ( a / uHalf * 0.5 + 0.5 ), lit = max( 0.0, sec - turn );      // 這個方向的火從什麼時候開始噴
+        float jet = uSweep > 0.0 ? 1.0 + 0.9 * exp( -lit * 5.0 ) - 0.35 * smoothstep( 0.25, 0.7, lit ) : 1.0;      // 火柱正掃過的地方最亮
+        float front = 1.0 - smoothstep( 0.0, 0.14, s - lit / 0.15 * 1.14 + 0.14 ), gone = smoothstep( uDur - 0.3, uDur, sec );
         float al = smoothstep( uWind > 0.5 ? 0.34 : 0.38, 0.7, n + 0.17 * ( 1.0 - s ) - gone * 0.8 ) * smoothstep( 0.0, 1.1, side + n * 0.8 - 0.4 ) * ( 1.0 - smoothstep( 0.86, 1.0, s + n * 0.1 ) ) * smoothstep( uNear, uNear + 0.05, s );
         float heat = clamp( n * 2.6 - 0.92 - s * 0.45, 0.0, 1.0 );
         vec3 c = mix( uDeep, uHot, heat ) + uHot * pow( heat, 4.0 ) * ( uWind > 0.5 ? vec3( 0.0 ) : vec3( 0.5, 1.2, 6.0 ) ) + uHot * vec3( 1.0, 1.4, 6.0 ) * ( uWind > 0.5 ? 0.0 : 0.16 ) * pow( max( 0.0, 1.0 - s * 2.6 ), 2.0 );
-        gl_FragColor = fuse( c * al * front * ( 1.0 - gone ) * uA );
+        gl_FragColor = fuse( c * al * front * ( 1.0 - gone ) * uA * jet );
       }`, side: T.DoubleSide, ...GLOW });
     mats.push(mt); return mt;
   };
@@ -199,6 +203,38 @@ function breath(f, el, y, fwd, dur) {
   for (const [end, a] of wind ? [[0.2, 0.5], [y * 0.55, 0.45]] : [[0.0, 0.5], [y * 0.4, 0.42], [y * 0.85, 0.3]]) sheet(Math.hypot(L, y - end), spread, a, fwd, y, Math.atan2(y - end, L), 0);
   g.position.set(f.x, 0, f.z); g.rotation.y = f.rot - PI / 2; g.renderOrder = 4;
   return { obj: g, update: (k) => { for (const mt of mats) mt.uniforms.uK.value = k; } };
+}
+/** 爆破岩石落下前：半空閃一下白光，接著一圈黑環往外張開（影片核對 6.4）。t：0～1。 */
+function dropCue(f) {
+  const g = new T.Group(), H = 5.5, R = f.r * 0.62;
+  const flash = ball('white'); flash.position.y = H;
+  const ring = new T.Mesh(new T.TorusGeometry(1, 0.09, 10, 56), new T.MeshBasicMaterial({ color: 0x0a0608, transparent: true, opacity: 0, depthWrite: false })); ring.rotation.x = PI / 2; ring.position.y = H;
+  const rim = new T.Mesh(new T.TorusGeometry(1.1, 0.03, 8, 56), new T.MeshBasicMaterial({ color: 0xfff2dc, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false })); rim.rotation.x = PI / 2; rim.position.y = H;
+  g.add(flash, ring, rim); g.renderOrder = 4;
+  return { obj: g, set: (t) => {
+    const up = 1 - Math.pow(1 - Math.min(1, t / 0.55), 3), a = Math.min(1, t * 8), s = Math.max(0.01, R * up);
+    flash.scale.setScalar(Math.max(0.01, 1.7 * Math.min(1, t * 6) * (1 - Math.max(0, t - 0.2) / 0.3))); flash.visible = t < 0.5;
+    ring.scale.set(s, s, 1 + s); rim.scale.set(s, s, 1); ring.material.opacity = 0.92 * a; rim.material.opacity = 0.55 * a * (1 - t * 0.6);
+  } };
+}
+/** 魔科學激光爆炸前：先是一條很細的白金色直線，再往兩側裂開、中間竄金黃電光（影片核對 6.7）。t：0～1。 */
+function crackCue(f) {
+  const geo = new T.PlaneGeometry(f.len, f.w); geo.translate(f.len / 2, 0, 0);
+  const mt = new T.ShaderMaterial({ uniforms: { uP: { value: 0 }, uT: TIME, uW: { value: f.w }, uLen: { value: f.len }, uSeed: { value: (f.id % 13) * 5.1 } },
+    vertexShader: SHAPE_VERT,
+    fragmentShader: NOISE + `varying vec2 vP; uniform float uP, uT, uW, uLen, uSeed;
+    void main() {
+      float open = smoothstep( 0.22, 0.75, uP ), y = abs( vP.y ), n = vf( vec3( vP * 0.55, uSeed ) ), m = vn( vec3( vP * 1.7, uSeed + 4.0 ) );
+      float edge = open * uW * ( 0.10 + 0.26 * n ), inside = 1.0 - smoothstep( edge - 0.1, edge + 0.1, y );      // 裂縫的寬度：參差不齊
+      float line = exp( -y * mix( 26.0, 9.0, open ) ) * smoothstep( 0.0, 0.1, uP ) * step( vP.x, uLen * smoothstep( 0.0, 0.14, uP ) );
+      float vein = pow( 1.0 - abs( 2.0 * vf( vec3( vP * vec2( 0.8, 1.4 ), uSeed + floor( uT * 14.0 ) * 1.7 ) ) - 1.0 ), 14.0 ) * inside * open;      // 電光：每 0.07 秒換一次
+      float lip = exp( -abs( y - edge ) * 7.0 ) * open * ( 0.35 + 0.65 * m );
+      vec3 c = vec3( 2.2, 1.9, 1.3 ) * line + vec3( 2.5, 1.7, 0.45 ) * vein + vec3( 1.5, 0.95, 0.25 ) * lip;
+      float dark = inside * open * 0.72;
+      gl_FragColor = vec4( c + vec3( 0.05, 0.03, 0.015 ) * dark, clamp( max( dark, max( c.r, c.g ) * 0.7 ), 0.0, 1.0 ) );
+    }`, side: T.DoubleSide, ...GLOW });
+  const g = new T.Group(), m = new T.Mesh(geo, mt); m.rotation.x = -PI / 2; m.position.y = 0.09; g.add(m); g.renderOrder = 2;
+  return { obj: g, set: (t) => { mt.uniforms.uP.value = t; } };
 }
 /** 俯衝時罩在頭前面的火焰彈頭：半個拉長的球殼，開口朝後。 */
 const SHELL = (() => { const g = new T.SphereGeometry(1, 40, 20, 0, PI * 2, 0, PI * 0.56); g.rotateX(PI / 2); g.scale(2.5, 2.4, 5.2); g.userData.shared = true; return g; })();
@@ -249,5 +285,5 @@ function moat(r0, r1, warn) {
   const m = new T.Mesh(new T.RingGeometry(r0, r1, 128, 1), mt); m.rotation.x = -PI / 2; return m;
 }
 
-root.UWU_VFX = { TIME, EL, NOISE, SHAPE, SHAPE_VERT, shapeUniforms, shapeGeo, scorch, column, spikes, debris, lance, breath, comet, ball, wave, roar, moat, funnel };
+root.UWU_VFX = { TIME, EL, NOISE, SHAPE, SHAPE_VERT, shapeUniforms, shapeGeo, scorch, column, spikes, debris, lance, breath, dropCue, crackCue, comet, ball, wave, roar, moat, funnel };
 })(window);

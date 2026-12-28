@@ -14,7 +14,7 @@ const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
 const TINT = IC.TINT;
 const TETHER = { plume: 0xffa24a, spiny: 0x9be05a, meso: 0xc47bff, fetters: 0xff3b2a, chain: 0xfff0a8, aether: 0xb06bff };
 const MARK_TYPES = ['song', 'friction', 'crush', 'gaol', 'erupt', 'pillar'];
-const LEAD = [[/Incinerate|Slipstream|Downburst|寒風之歌（覺醒）|擴散射線/, 0.12]];   // 噴吐類的特效提早這麼多秒開始，判定那一刻剛好噴到底
+const LEAD = [[/Incinerate/, 0.3], [/Slipstream|Downburst|寒風之歌（覺醒）|擴散射線/, 0.12]];   // 噴吐類的特效提早這麼多秒開始，判定那一刻剛好噴到底
 const leadOf = (f) => { const e = LEAD.find((x) => x[0].test(f.label || '')); return e ? e[1] : 0; };
 const ss = (x, a, b) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const BARRIER = 0xb48cff;   // 場地邊界（碰到會死）：四個階段都是紫色電網
@@ -598,10 +598,14 @@ class Renderer3D {
 
   // ---------------------------------------------------------------- 預警圈
   buildFx(f) {
+    if (AC.isCue(f)) {
+      const c = f.tint === 'drop' ? VF.dropCue(f) : VF.crackCue(f); c.obj.position.set(f.x, 0, f.z); if (f.kind === 'rect') c.obj.rotation.y = f.rot - PI / 2;
+      c.obj.userData = { cue: c }; this.scene.add(c.obj); return c.obj;
+    }
     const tint = /Searing/.test(f.label) ? TINT.fire : (TINT[f.tint] || TINT.danger);
     const g = new T.Group(), flat = new T.Group(); flat.rotation.x = -PI / 2; g.add(flat);
     const mat = new T.ShaderMaterial({
-      uniforms: Object.assign(VF.shapeUniforms(f), { uCol: { value: new T.Color(tint) }, uHot: { value: new T.Vector3(...VF.EL[elementOf(f)].hot) }, uP: { value: 0 }, uA: { value: 1 }, uFlash: { value: 0 }, uEarly: { value: 0 }, uT: VF.TIME, uGrain: { value: this.Q.bloom ? { fire: 1, earth: 1, wind: 2, magic: 0 }[elementOf(f)] : 0 }, uSeed: { value: (f.id % 17) * 3.7 } }),
+      uniforms: Object.assign(VF.shapeUniforms(f), { uCol: { value: new T.Color(tint) }, uHot: { value: new T.Vector3(...VF.EL[/激光/.test(f.label) ? 'gold' : elementOf(f)].hot) }, uP: { value: 0 }, uA: { value: 1 }, uFlash: { value: 0 }, uEarly: { value: 0 }, uT: VF.TIME, uGrain: { value: this.Q.bloom ? { fire: 1, earth: 1, wind: 2, magic: 0 }[elementOf(f)] : 0 }, uSeed: { value: (f.id % 17) * 3.7 } }),
       vertexShader: VF.SHAPE_VERT,
       fragmentShader: VF.SHAPE + VF.NOISE + `uniform vec3 uCol, uHot; uniform float uP,uA,uFlash,uEarly,uT,uSeed; uniform int uGrain;
       void main(){
@@ -641,6 +645,7 @@ class Renderer3D {
     return g;
   }
   updateFx(obj, f, st, t, now) {
+    if (AC.isCue(f)) { obj.userData.cue.set(Math.min(1, (t - f.t0) / (f.t1 - f.t0))); return; }
     const u = obj.userData, q = u.mat.uniforms;
     obj.position.x = f.x; obj.position.z = f.z;
     if (f.kind === 'cone' || f.kind === 'rect') obj.rotation.y = f.rot - PI / 2;
@@ -685,11 +690,12 @@ class Renderer3D {
     return [f.x + fx * l + fz * s, f.z + fz * l - fx * s];
   }
   burst(f, me) {
+    if (AC.isCue(f)) return;
     const L = f.label || '';
     const area = f.kind === 'circle' ? PI * f.r * f.r : f.kind === 'ring' ? PI * (f.r * f.r - f.inner * f.inner) : f.kind === 'cone' ? f.half * f.len * f.len : f.len * f.w;
     const n = Math.min(220, 18 + area * 0.5);
-    const beam = RE.beam.test(L), el = beam ? 'beam' : elementOf(f), fire = el === 'fire', wind = el === 'wind', rain = RE.rain.test(L);
-    const col = new T.Color(fire ? 0xff7a2a : wind ? 0xbff6ff : rain ? 0xbfe4ff : el === 'earth' ? 0xc8702c : beam ? 0x7fe6ff : (TINT[f.tint] || TINT.danger));
+    const gold = /激光/.test(L), beam = !gold && RE.beam.test(L), el = gold ? 'gold' : beam ? 'beam' : elementOf(f), fire = el === 'fire', wind = el === 'wind', rain = RE.rain.test(L);
+    const col = new T.Color(fire ? 0xff7a2a : wind ? 0xbff6ff : rain ? 0xbfe4ff : el === 'earth' ? 0xc8702c : gold ? 0xffc83c : beam ? 0x7fe6ff : (TINT[f.tint] || TINT.danger));
     const col2 = new T.Color(fire ? 0xffd27a : el === 'earth' ? 0x8a6a4c : 0xffffff);
     for (let i = 0; i < n; i++) {
       const [x, z] = this.samplePoint(f);
@@ -705,7 +711,8 @@ class Renderer3D {
       const [x, z] = this.samplePoint(f);
       this.glows.spawn(x, 0.6 + Math.random(), z, 0, fire ? 2.5 : 1.2, 0, 0.5 + Math.random() * 0.4, col, 0, 0.5);
     }
-    this.play(VF.scorch(f, el), fire || el === 'earth' ? 1.5 : 0.9);
+    if (f.kind === 'cone' && fire) { const s = VF.scorch(f, el); s.obj.visible = false; this.play({ obj: s.obj, update: (k) => { const q = (k * 1.95 - 0.45) / 1.5; s.obj.visible = q > 0; s.update(Math.max(0, q)); } }, 1.95); }      // 烈焰焚燒：火掃過之後地面才燒起來
+    else this.play(VF.scorch(f, el), fire || el === 'earth' ? 1.5 : 0.9);
     if (f.kind === 'circle') {
       const big = Math.min(1, f.r / 6);
       if (/落地衝擊/.test(L)) {      // 爆破岩石落地：周圍冒出銀白色的尖晶
@@ -721,11 +728,12 @@ class Renderer3D {
       else if (fire) { this.play(VF.lance(f, 'fire', 1.2, 0.62), 1.0); this.play(VF.lance(f, 'fire', 0, 1), 1.3); }      // 俯衝經過的路徑
       else if (wind || f.tint === 'line') this.play(VF.lance(f, 'gale'), 0.7);
       else if (el === 'earth') { this.rocks(f, Math.round(f.len * 0.9), 0.19, true); this.play(VF.lance(f, 'earth', 0, 0.8), 1.0); }
+      else if (gold) { this.play(VF.lance(f, 'gold', 1.6, 1), 0.95); this.play(VF.lance(f, 'gold', 0.2, 1), 1.0); }      // 魔科學激光：整條金黃色大爆炸
       else { this.play(VF.lance(f, 'beam', 2.6, 0.8), 0.75); this.play(VF.lance(f, 'beam', 0.2, 1), 0.7); }
     } else if (f.kind === 'ring') { this.shockRing(f.x, f.z, f.inner, f.r, 0xd8fbff, 0.2, 0.7); if (wind) this.play(VF.wave('gale', f.x, f.z, f.inner, f.r, 3), 0.75); }
     else if (f.kind === 'cone') {
       if (el === 'earth') this.rocks(f, 16, 0.24, true);
-      else this.play(fire ? VF.breath(f, 'fire', 4.6, 3.6, 0.95) : wind ? VF.breath(f, 'gale', 4.2, 1.0, 0.8) : VF.breath(f, 'beam', 6.4, 2.8, 0.8), fire ? 0.95 : 0.8);
+      else this.play(fire ? VF.breath(f, 'fire', 4.6, 3.6, 1.6, 0.6) : wind ? VF.breath(f, 'gale', 4.2, 1.0, 0.8) : VF.breath(f, 'beam', 6.4, 2.8, 0.8), fire ? 1.6 : 0.8);
     }
     // 震動：只有大範圍、而且判定點就在你附近時才震（避免畫面常常在晃）
     const cx = f.kind === 'circle' || f.kind === 'ring' ? f.x : f.x + Math.sin(f.rot) * f.len / 2;

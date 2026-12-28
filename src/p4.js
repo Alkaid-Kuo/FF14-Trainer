@@ -23,7 +23,7 @@ const K = {
   MISSILE_R: 10, MISSILE_D: 17, BITS_BOOM: 23, DARK_END: 48, CASTER_LB_HIT: 4, MELEE_LB_HIT: 5,
   STICKY_R: 2, STICKY_BOOM_R: 4, LASER_R: 4, VENT_R: 14,
   WHEEL_R: 8.7, WHEEL_IN2: 7, WHEEL_OUT2: 20, LANE_HALF: 9, CROSS_HALF: 5,
-  LS_W: 6, LS_LEN: 40, PLUME_R: 8, ERUPT_R: 8, RAIN_R: 3, BOMB_R: 6.3, IMPACT_R: 4.3, CLONE_WHEEL_R: 8.36, FETTER_D: 14,
+  LS_W: 6, LS_LEN: 40, PLUME_R: 8, ERUPT_R: 8, RAIN_R: 3, BOMB_R: 6.3, IMPACT_R: 4.3, DROP_T: 0.6, CLONE_WHEEL_R: 8.36, FETTER_D: 14,
   PLAN_R: 17.2, PLAN_MARGIN: 1.3,
   // P4C 爆擊之究極幻想
   EYE_IN: 12, WOL_R: 6, CRUSH_R: 4, CRUSH_NEED: 6, MESO_R: 3, PASS_HALF: 1.0, WIND_R: 14,
@@ -195,7 +195,7 @@ function build(S) {
   const laser = (tRes) => {
     const t0 = tRes - 3;
     let tg = null;
-    S.aim(() => ult, t0, tRes + 0.4, () => tg.pos);   // 讀條時看著第 2 仇恨，放完轉回一仇
+    S.aim(() => ult, t0, tRes + 0.4, () => tg.pos, 1.8);   // 讀條時看著第 2 仇恨，放完約 2 秒才轉回一仇（影片核對 6.1）
     S.hazard({
       t0, omen: t0, tRes, kind: 'circle', label: '誘導射線', bare: true, tankSafe: true, tankDmg: 60, buster: true, busterTarget: () => tg,
       geom: () => { tg = offTank(); return { x: tg.pos.x, z: tg.pos.z, r: K.LASER_R, npcIgnore: [tg.slot] }; },
@@ -241,7 +241,7 @@ function build(S) {
     lsBase = Math.atan2(-s.titan.pos.x, -s.titan.pos.z);
     S.cast('泰坦', '地裂（覺醒）', tb(34), 4.0);
     const o = { x: s.titan.pos.x, z: s.titan.pos.z };
-    s.ls1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: lsBase + d, w: K.LS_W, len: K.LS_LEN, t0: tb(34), t1: tb(38), label: '地裂（覺醒）', tint: 'earth', bare: k === 0 }));
+    s.ls1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: lsBase + d, w: K.LS_W, len: K.LS_LEN, t0: tb(34), t1: tb(38), label: '地裂（覺醒）', tint: 'earth' }));
     s.ls2 = W2.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: lsBase + d, w: K.LS_W, len: K.LS_LEN, t0: tb(39.98), assistFrom: tb(38), t1: tb(40), label: '地裂（覺醒追加）', tint: 'earth', bare: true }));
   });
   const lsHit = (lines, wave) => { for (const c of S.alive()) if (lines.some((g) => inRect(c.pos, g, g.rot, g.w / 2, g.len))) S.kill(c, `被地裂${wave}擊中`); };
@@ -315,7 +315,8 @@ function build(S) {
   BOMBS.forEach((b, i) => {
     const tImp = tb(70 + 2 * i), tExp = tb([75, 76, 78, 80, 82, 84][i]);
     let a = null;
-    S.hazard({ t0: tImp - 1.0, tRes: tImp, kind: 'circle', geom: { x: b[0], z: b[1], r: K.IMPACT_R }, label: '爆破岩石（落地衝擊）', tint: 'earth', killMsg: '被爆破岩石落地衝擊擊中' });
+    S.hazard({ t0: tImp - 1.0, tRes: tImp, kind: 'circle', geom: { x: b[0], z: b[1], r: K.IMPACT_R }, label: '爆破岩石（落地衝擊）', tint: 'earth', bare: true, killMsg: '被爆破岩石落地衝擊擊中' });
+    at(tImp - K.DROP_T, () => S.addFx({ kind: 'circle', x: b[0], z: b[1], r: K.IMPACT_R, t0: tImp - K.DROP_T, t1: tImp, label: '岩石落下', tint: 'drop', harmless: true }));
     at(tImp, () => { a = S.actor('bomb', '爆破岩石', b[0], b[1], 0); a.hp = 0; S.sound('rock'); });
     at(tExp - 3, () => { if (a) a.hp = 1; });
     S.hazard({ t0: tExp - 3, tRes: tExp, kind: 'circle', geom: { x: b[0], z: b[1], r: K.BOMB_R }, label: '爆破岩石爆炸', killMsg: '被爆破岩石爆炸（半徑 ' + K.BOMB_R + '）擊中' });
@@ -330,9 +331,9 @@ function build(S) {
       R.lsTargets[i] = tg.key;
       S.cast(who, '地裂', tCast, tRes - tCast);
       const src = S.actors.find((a) => a.name === who && !a.dead);
-      src.turnTo(tg.pos); src.aims.push({ t1: (tRes2 || tRes) + 0.3, to: 'hold' });   // 讀條開始時轉向目標，之後不再跟著轉
+      src.turnTo(tg.pos); src.aims.push({ t1: (tRes2 || tRes) + 0.3, to: 'hold', rest: U.C.TURN_REST });   // 讀條開始時轉向目標，之後不再跟著轉
       const r0 = src.rot;
-      l1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: `地裂（${who}）`, tint: 'earth', bare: k === 0 }));
+      l1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: `地裂（${who}）`, tint: 'earth' }));
       if (tRes2) l2 = W2.map((d) => S.addFx({ kind: 'rect', x: o.x, z: o.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tRes2 - 0.02, assistFrom: tRes, t1: tRes2, label: '地裂（覺醒追加）', tint: 'earth', bare: true }));
     });
     at(tRes, () => { lsHit(l1, tRes2 ? '第一波' : ''); S.sound('rock'); });
@@ -471,7 +472,7 @@ function build(S) {
     at(tCast, () => {
       const p = { x: o().x, z: o().z }, r0 = Math.atan2(-p.x, -p.z);
       S.cast(who, '地裂（覺醒）', tCast, tRes - tCast);
-      l1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: p.x, z: p.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: '地裂（覺醒）', tint: 'earth', bare: k === 0 }));
+      l1 = W1.map((d, k) => S.addFx({ kind: 'rect', x: p.x, z: p.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tCast, t1: tRes, label: '地裂（覺醒）', tint: 'earth' }));
       l2 = W2.map((d) => S.addFx({ kind: 'rect', x: p.x, z: p.z, rot: r0 + d, w: K.LS_W, len: K.LS_LEN, t0: tRes2 - 0.02, assistFrom: tRes, t1: tRes2, label: '地裂（覺醒追加）', tint: 'earth', bare: true }));
     });
     at(tRes, () => { lsHit(l1, '第一波'); S.sound('rock'); });
@@ -774,6 +775,8 @@ function build(S) {
   featherRain(tb(206), tb(207), tb(208), '迦樓羅');
   // 究極神兵：魔科學激光 ×3（3 條固定路徑隨機）
   const LPATH = [Math.atan2(-14.6, 14.2), -PI / 2, 0];   // 穿過場中往西南、沿北邊往西、沿東邊往南
+  // 爆炸前 2 秒：地上先出現一條很細的白金色直線，再往兩側裂開（影片核對 6.7；判定範圍本身沒有預警）
+  [208.8, 213, 217.2].forEach((b, i) => at(tb(b) - 2, () => S.addFx({ kind: 'rect', x: ult.pos.x, z: ult.pos.z, rot: LPATH[SU.lasers[i]], w: K.MLASER_W, len: 44, t0: tb(b) - 2, t1: tb(b), label: '激光裂紋', tint: 'crack', harmless: true })));
   [[205.8, 208.8], [210, 213], [214.2, 217.2]].forEach(([a, b], i) => S.hazard({
     t0: tb(a), omen: tb(b) - 1.2, assistFrom: tb(a), tRes: tb(b), kind: 'rect', label: '魔科學激光', bare: true, castBy: ['究極神兵', '魔科學激光', b - a],
     geom: () => ({ x: ult.pos.x, z: ult.pos.z, rot: LPATH[SU.lasers[i]], w: K.MLASER_W, len: 44 }),

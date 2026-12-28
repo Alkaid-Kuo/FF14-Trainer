@@ -9,6 +9,8 @@ const RE = {
   earth: /Landslide|Buster|Geocrush|Land|Bomb Boulder|Burst|岩石|地裂|大地|石牢|花崗/,
   beam: /誘導射線|青磷|吸附|激光|擴散射線|光柱|魔導炮|薩比克/, rain: /Rain|羽毛雨/, tornado: /Whirlwind|大龍[捲卷]風/, cross: /十字/,
 };
+/** 只是提示（岩石落下的黑環、激光的裂紋），不是判定範圍：結束時沒有特效也沒有聲音。 */
+const isCue = (f) => f.tint === 'drop' || f.tint === 'crack';
 const element = (f) => { const L = f.label || ''; return RE.fire.test(L) ? 'fire' : RE.wind.test(L) ? 'wind' : RE.earth.test(L) || f.tint === 'earth' ? 'earth' : 'magic'; };
 const WHO = { garuda: '迦樓羅', ifrit: '伊弗利特', titan: '泰坦', ultima: '究極神兵', lahabrea: '拉哈布雷亞' };
 // 讀條名稱 → 動作。null：施放的不是本體（台風眼、飛翎雨、中高壓由看不見的分身放），本體不做動作；大地粉碎時泰坦跳到空中，由模擬端控制高度
@@ -27,7 +29,7 @@ const OWN = {
   titan: [[/Buster/, 'punch'], [/覺醒追加/, 'slide2']], ultima: [[/擴散射線/, 'thrust']],
 };
 /** 判定之後動作還要多久才收完（秒）。 */
-const TAIL = { slash: 0.6, wheel: 0.6, song: 0.8, blast: 0.8, flap: 0.35, dash: 0.3, breath: 0.7, howl: 0.7, quake: 0.8, hellfire: 0.8, punch: 0.6, slide: 0.7, slide2: 0.7, weight: 0.6, upheaval: 1, fury: 0.9, stomp: 0, laser: 0.6, beam: 0.5, thrust: 0.6, ultima: 1, summon: 0.5, slam: 0.6, cast: 0 };
+const TAIL = { slash: 0.6, wheel: 0.6, song: 0.8, blast: 0.8, flap: 0.35, dash: 0.3, breath: 1.1, howl: 0.7, quake: 0.8, hellfire: 0.8, punch: 0.6, slide: 0.7, slide2: 0.7, weight: 0.6, upheaval: 1, fury: 0.9, stomp: 0, laser: 0.6, beam: 0.5, thrust: 0.6, ultima: 1, summon: 0.5, slam: 0.6, cast: 0 };
 const SAME = { quake: /Eruption|Plume|炎柱/ };   // 讀條名稱和範圍名稱不同的招式
 const RUSH = /Cyclone|深紅旋風/;
 const LAG = 0.3;   // 讀條結束到判定的間隔（有判定範圍的用範圍的時間）
@@ -61,7 +63,7 @@ function of(sim, a) {
 // 動作的聲音：[從什麼時候算（s＝開始、r＝判定）, 差幾秒, 音效名稱]。帶 d 的音效會持續到判定（蓄力）
 const CUES = {
   slash: [['s', 0, 'windup'], ['r', -0.1, 'slash']], wheel: [['s', 0, 'windup'], ['r', -0.42, 'spin']], song: [['s', 0.05, 'song'], ['r', -0.06, 'gust']], blast: [['s', 0, 'stormRise']], flap: [['r', -0.16, 'flap']],
-  dash: [['s', 0, 'growl'], ['r', -0.16, 'dash']], breath: [['r', -0.4, 'inhale'], ['r', -0.13, 'breath']], howl: [['s', 0.33, 'gasp'], ['r', -0.42, 'roar']], quake: [['s', 0, 'growl'], ['r', -0.05, 'slam']], hellfire: [['s', 0, 'fireRise']],
+  dash: [['s', 0, 'growl'], ['r', -0.16, 'dash']], breath: [['r', -0.7, 'inhale'], ['r', -0.3, 'breath']], howl: [['s', 0.33, 'gasp'], ['r', -0.42, 'roar']], quake: [['s', 0, 'growl'], ['r', -0.05, 'slam']], hellfire: [['s', 0, 'fireRise']],
   slide: [['s', 0, 'rumble'], ['r', -0.03, 'slam']], slide2: [['r', -0.03, 'slam']], weight: [['s', 0, 'rumble']], upheaval: [['s', 0, 'grind'], ['r', -0.31, 'heave']], fury: [['s', 0, 'rumble']], punch: [['r', -0.2, 'swing'], ['r', -0.01, 'punch']], stomp: [],
   laser: [['s', 0, 'power'], ['r', -0.01, 'laser']], beam: [['s', 0, 'power'], ['r', -0.3, 'shot'], ['r', 0, 'zap']], thrust: [['r', -0.26, 'shot'], ['r', 0, 'zap']], ultima: [['s', 0, 'ultimaRise']], summon: [['s', 0, 'summon']], slam: [['s', 0, 'rumble'], ['r', -0.03, 'slam']],
 };
@@ -75,6 +77,7 @@ function cues(a, x) {
 const COVER = new Set(['slash', 'wheel', 'song', 'flap', 'dash', 'breath', 'punch', 'laser', 'beam', 'thrust']);   // 自己的聲音就是判定聲，範圍不再另外發聲
 /** 判定範圍生效時的聲音；null＝已經由動作發出。acts：目前所有動作。 */
 function hitSound(f, acts) {
+  if (isCue(f)) return null;
   const L = f.label || '', el = element(f);
   if (acts.some((x) => COVER.has(x.style) && Math.abs(x.t1 - f.t1) < 0.06 && (L === x.name || L.startsWith(x.name.split('（')[0])))) return null;
   if (RUSH.test(L)) return null;      // 衝刺聲就是判定聲
@@ -102,6 +105,6 @@ function update(rec, list, t, dt) {
   }
 }
 const get = (rec, k) => rec[k] || NONE;
-root.UWU_ACTS = { of, update, get, cues, hitSound, raidSound, castSound, element, RE, TAIL, CASTS, OWN, CUES, CAST_CUE, RAID };
+root.UWU_ACTS = { of, update, get, cues, hitSound, raidSound, castSound, element, isCue, RE, TAIL, CASTS, OWN, CUES, CAST_CUE, RAID };
 if (typeof module !== 'undefined') module.exports = root.UWU_ACTS;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -21,6 +21,7 @@ node tools/views.js x.html 2d,3d,both              # 像真人一樣切畫面
 node tools/live.js x.html p4 262 12                # 真的跑一段：音效、錯誤、繪製時間
 node tools/acts.js x.html out.jpg p4 ultima laser  # 逐招截圖，看動作
 node tools/modes.js x.html 輸出資料夾 laser         # 教學模式和實戰模式並排
+node tools/scene.js x.html out.jpg p4 268,269,269.6 # 固定鏡頭連續截圖，參數在檔案開頭
 node tools/pose.js …                               # 究極神兵擺姿勢近拍，用法在檔案開頭
 ```
 

@@ -1,5 +1,5 @@
 /* 實戰模式只顯示原版看得到的東西：沒有地面預警的招式不畫預警、沒有讀條列的招式不顯示讀條；教學模式全部照畫。
-   名單來自第三方模擬資料的招式表。用法：node tests/test_bare.js [種子數] */
+   名單來自第三方模擬資料的招式表；和影片不一樣的以影片為準（docs/影片核對.md 第 6 節）。用法：node tests/test_bare.js [種子數] */
 const U = require('../src/core.js');
 for (const f of ['frames', 'p1', 'p2', 'p3', 'p4', 'p5']) require(`../src/${f}.js`);
 globalThis.window = globalThis; globalThis.UWU_ICONS = { TINT: {} };      // render2d.js 只借用判斷顯示與否的 fxState
@@ -12,8 +12,8 @@ const check = (name, ok, extra) => { if (!ok) bad++; console.log(ok ? 'OK  ' : '
 const OMEN = {
   p1: [/Whirlwind/, /Feather Rain/, /Gigastorm/, /Eye of the Storm/, /Wicked Wheel/],
   p2: [/Eruption/, /Radiant Plume/],
-  p3: [/Weight of the Land/, /^Landslide（地裂）$/, /落地衝擊/, /爆破岩石爆炸/, /花崗石牢（爆炸）/],
-  p4: [/邪輪旋風（覺醒）第 1 段/, /^地裂（(覺醒|泰坦|究極神兵)）$/, /Feather Rain/, /Eruption/, /炎柱|Radiant Plume/, /爆破岩石/, /^台風眼/, /大地之重/, /大龍捲風/, /羽毛爆炸/, /寒風之歌（覺醒）/, /以太炸彈爆炸/],
+  p3: [/Weight of the Land/, /^Landslide（地裂）$/, /岩石落下/, /爆破岩石爆炸/, /花崗石牢（爆炸）/],
+  p4: [/邪輪旋風（覺醒）第 1 段/, /^地裂（(覺醒|泰坦|究極神兵)）$/, /Feather Rain/, /Eruption/, /炎柱|Radiant Plume/, /爆破岩石爆炸/, /岩石落下/, /激光裂紋/, /^台風眼/, /大地之重/, /大龍捲風/, /羽毛爆炸/, /寒風之歌（覺醒）/, /以太炸彈爆炸/],
   p5: [/大地之重/, /地火噴發/, /邪輪旋風（覺醒）第 1 段/, /飛翎雨/, /以太球爆炸|崩壞/],
 };
 // 原版看得到讀條的
@@ -48,12 +48,25 @@ for (const pid of ['p1', 'p2', 'p3', 'p4', 'p5']) {
   check(`${pid} 實戰模式的讀條都是原版看得到的（${on.length} 種，隱藏 ${off.length} 種）`, on.every((n) => CAST[pid].some((r) => r.test(n))), on.filter((n) => !CAST[pid].some((r) => r.test(n))));
   check(`${pid} 看得到的讀條沒有被拿掉`, off.every((n) => !CAST[pid].some((r) => r.test(n))), off.filter((n) => CAST[pid].some((r) => r.test(n))));
 }
-// 地裂：正前方那條沒有預警，另外 4 條有
+// 地裂：5 條線都有預警（影片核對 6.6），覺醒追加的第二波沒有
 {
   const s = new U.Sim({ phase: 'p3', seed: 2, playerSlot: 4, autoPlayer: true, stopOnDeath: false });
   s.fastForward(46.5); while (!s.fx.some((f) => f.label === 'Landslide（地裂）')) s.step(1 / 60);
   const l = s.fx.filter((f) => f.label === 'Landslide（地裂）');
-  check('地裂：5 條線只有正前方那條沒有預警', l.length === 5 && l.filter((f) => f.bare).length === 1 && Math.abs(l.find((f) => f.bare).rot - s.s.titan.rot) < 1e-6);
+  check('地裂：5 條線都有預警', l.length === 5 && l.every((f) => !f.bare));
+}
+// 提示（岩石落下的黑環、激光的裂紋）：實戰模式也看得到、比判定早出現、判定後就消失，而且和判定範圍對得上
+for (const [pid, cue, hit, lead] of [['p3', '岩石落下', /落地衝擊/, 0.6], ['p4', '岩石落下', /落地衝擊/, 0.6], ['p4', '激光裂紋', /^魔科學激光$/, 2]]) {
+  const s = new U.Sim({ phase: pid, seed: 3, playerSlot: 4, autoPlayer: true, stopOnDeath: false }), cues = new Map(), hits = new Map(); let shown = 0, after = 0;
+  while (s.status === 'running') {
+    s.step(1 / 60);
+    for (const f of s.fx) {
+      if (f.label === cue) { cues.set(f.id, f); if (fxState(f, s.t, false)) shown++; if (s.t > f.t1 && fxState(f, s.t, true)) after++; }
+      if (hit.test(f.label)) hits.set(f.id, f);
+    }
+  }
+  const pair = [...cues.values()].every((c) => Math.abs(c.t1 - c.t0 - lead) < 0.05 && [...hits.values()].some((h) => Math.abs(h.t1 - c.t1) < 0.05 && Math.abs(h.x - c.x) + Math.abs(h.z - c.z) < 0.01 && (h.rot || 0) === (c.rot || 0)));
+  check(`${pid} ${cue}：每次判定前 ${lead} 秒出現，判定後消失`, cues.size > 0 && cues.size === hits.size && pair && shown > 0 && after === 0, { cues: cues.size, hits: hits.size, pair, shown, after });
 }
 // 連線：房主送出的資料要帶著標記，房客的實戰模式才會一樣不顯示
 {
