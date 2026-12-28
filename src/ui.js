@@ -191,7 +191,7 @@ function buildAudioSettings() {
 const WM_KEYS = ['A', 'B', 'C', 'D', '1', '2', '3', '4'];
 const WM_STORE = 'uwu-trainer-waymarks';
 const wm = { list: [], ver: 0, tool: null, custom: false, pid: null };   // tool：要放的標點、'del'（移除）或 null；custom：有人自訂過
-/** 攻略預設標點：A～D、1，加上這個階段攻略用到的數字標點（P2 與 P4 的 2 號位置不同）。 */
+/** 攻略預設標點：A～D、1，加上這個階段攻略用到的數字標點（P2 有 2；P4、P5 有 2、3、4）。 */
 const wmDefault = (pid) => WAYMARKS.map((w) => ({ k: w.k, x: w.x, z: w.z })).concat(Object.entries(PHASES[pid].waymarks || {}).map(([k, p]) => ({ k, x: p[0], z: p[1] })));
 /** 存過的自訂標點；沒存過回傳 null。 */
 function loadWaymarks() {

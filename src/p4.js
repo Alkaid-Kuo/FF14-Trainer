@@ -1,5 +1,6 @@
 /* P4 究極神兵：P4A 拉哈布雷亞、P4B 追擊之究極幻想、P4C 爆擊之究極幻想、P4D 亂擊之究極幻想。
-   站位／分工：攻略 P4A-F01~F08、P4B-F02~F26、P4C-F01~F37、P4D-F02~F24（由攻略的文字座標換算，gen/extract_md.py）。
+   分工與站位照主攻略（B 站「菜菜的橙子QwQ」本體篇，docs/影片核對.md 第 5 節）：追擊、亂擊開頭到打石牢的座標照主攻略的圖自己算；
+   其他座標沿用 P4A-F01~F08、P4B-F02~F26、P4C-F01~F37、P4D-F16~F24 那幾張圖（gen/extract_md.py），坦克分工不同的地方在程式裡對調。
    職位對應：戰=MT 騎=OT 白=H1 學=H2 龍=D1 忍=D2 詩=D3 召=D4。
    時間：P4A 照攻略；究極之後的過場動畫（0:57～1:34）縮短成 4 秒，P4B 之後的 0:00＝本階段 1:01（tb()）。
    P4A 的重點是極限技：D4 法系 LB3（浮游炮）、H1 治療 LB3（死亡宣告）、D2 近戰 LB3（拉哈布雷亞）、OT 坦克 LB3（究極）；
@@ -7,7 +8,7 @@
    隨機：追擊之究極幻想時迦樓羅／伊弗利特／泰坦／究極神兵的出現位置、地裂的目標、火獄之鎖的 DPS；
    爆擊之究極幻想時伊弗利特／泰坦在西南或東南、灼熱咆哮的補師、中高壓的對象、烈焰碎擊的對象；
    亂擊之究極幻想時地火噴發／花崗石牢／寒風之歌／光柱的對象、魔科學激光的路徑、中高壓與烈焰碎擊的對象。
-   P1 遺留的低氣壓：OT、H1、H2、D4 各 1 層（擋中高壓用）。判定範圍以第三方模擬資料為主，查不到的是估計值。 */
+   P1 遺留的低氣壓：MT、H1、H2、D4 各 1 層（擋中高壓用）。判定範圍以第三方模擬資料為主，查不到的是估計值。 */
 (function (root) {
 'use strict';
 const U = root.UWU;
@@ -33,7 +34,9 @@ const K = {
   // P4D 亂擊之究極幻想
   ERUPT_D_R: 8, SONG_HALF: 2.5, SONG_LEN: 40, GW_R: 8, GSONG_HALF: PI * 75 / 180, GSONG_LEN: 21.7,
   FEATHER_R: 17, FEATHER_HIT: 2.5, FEATHER_EDGE: 15.0, FEATHER_BOOM: 8, FEATHER_SPEED: 30, SPIN0: B + 205, SPIN1: B + 220,
-  PILLAR_R: 3, MLASER_W: 7.8, WM2: [-9.2, -3.6], GAOL_TOL: 3,
+  PILLAR_R: 3, MLASER_W: 7.8, GAOL_TOL: 3,
+  M2: [-12.7, -13.2], M3: [-5.9, -5.9], M4: [8, 7.5],   // 主攻略的標點（石牢在 4）
+  STICKY_NEED: 6,                                       // 吸附式炸彈分攤人數（活著的人不到 6 個就全部）
 };
 /** P4A 的極限技：誰負責、什麼種類、什麼時候（from～by 之間按），AI 在 ai 秒使用。 */
 const LB_TASKS = [
@@ -62,6 +65,9 @@ const tipf = (m) => (slot, S) => {
   const d = g !== undefined ? g : (m.def || '');
   return typeof d === 'function' ? d(S, slot) : d;
 };
+/** 亂擊開頭的站位（主攻略）：MT 在 4、OT 在西南，其他人沿西北場邊（A 兩人、2 兩側各一人、D 兩人）；DIN：往 1 走時第 2 顆地火放的位置。 */
+const DSPOT = { MT: K.M4, OT: [-6.9, 6.9], H1: [2.5, -16], D1: [-2.5, -16], D3: [-8, -13.9], D4: [-13.9, -8], D2: [-16, -2.5], H2: [-16, 2.5] };
+const DIN = { H1: [-1.6, -5.2], D1: [-2.4, -5], D3: [-3.4, -4.2], D4: [-4, -3.6], D2: [-4.8, -2.8], H2: [-5, -2] };
 const NON_TANKS_ORDER = [H1, H2, D1, D2, D3, D4];
 const xz = (p) => ({ x: p[0], z: p[1] });
 /** 繞場中心轉 deg 度（順時針為正，跟方位角一樣）。 */
@@ -97,7 +103,7 @@ function setup(S) {
   s.charges = 0; s.woken = false; s.aether = K.AETHER0; s.soaks = [0, 0, 0, 0];      // soaks：每顆以太炸彈撞了幾人，帶到 P5 決定以太球多久融合
   s.orbs = []; s.feathers = []; s.featherOn = false; s.steer = []; s.meso = {}; s.mesoBy = {}; s.mesoLog = []; s.songs = [null, null]; s.gw = [null, null];
   s.searWho = null; s.gaolWho = null; s.pillarWho = null;
-  for (const k of [OT, H1, H2, D4]) S.chars[k].thermal = 1;   // P1 遺留的低氣壓（擋中高壓用）
+  for (const k of [MT, H1, H2, D4]) S.chars[k].thermal = 1;   // P1 遺留的低氣壓（擋中高壓用）
 }
 
 function build(S) {
@@ -188,11 +194,21 @@ function build(S) {
       onResolve: (list) => { if (list.some((c) => c !== holder)) holder.stats.stickyHits = (holder.stats.stickyHits || 0) + 1; if (holder.alive) S.addStatus(holder.slot, 'sticky', tBoom - tHit); },
     });
     S.hazard({
-      t0: tBoom - 2.5, tRes: tBoom, kind: 'circle', label: '吸附式炸彈（爆炸）', bare: true, tankSafe: true, tankDmg: 50, buster: true,
+      t0: tBoom - 2.5, tRes: tBoom, kind: 'circle', label: '吸附式炸彈（爆炸）', bare: true, buster: tBoom > tb(20), busterTarget: () => holder, tint: tBoom < tb(20) ? 'share' : 'danger',
       geom: () => ({ x: holder.pos.x, z: holder.pos.z, r: K.STICKY_BOOM_R, npcIgnore: [holder.slot] }),
       follow: (f) => { f.x = holder.pos.x; f.z = holder.pos.z; },
-      killMsg: '被吸附式炸彈的爆炸波及：要離 MT 遠一點',
-      onResolve: (list) => { if (list.some((c) => c !== holder)) holder.stats.stickyHits = (holder.stats.stickyHits || 0) + 1; },
+      noKill: true,
+      // 分攤傷害：6 人一起吃沒事；坦克一個人也扛得住；2～5 人就只剩坦克
+      onResolve: (list) => {
+        const n = list.length, need = Math.min(K.STICKY_NEED, S.alive().length), ok = n >= need || n === 1;
+        if (n > 1) S.log(`吸附式炸彈爆炸：${n} 人分攤`);
+        if (holder.alive) holder.stats[tBoom < tb(20) ? 'sticky1' : 'sticky2'] = n;
+        if (holder.alive && tBoom > tb(20)) holder.stats.busters.push({ t: S.t, name: '吸附式炸彈', ok: ['mit', 'invuln', 'lbtank'].some((id) => S.hasStatus(holder.slot, id)) });
+        for (const c of list) {
+          if (ok || c === holder) S.damage(c, n >= need ? 22 : 50, '吸附式炸彈', true);
+          else S.kill(c, `吸附式炸彈分攤人數不足（${n} 人）：要 ${need} 人一起吃，不然就離 ${holder.key} 遠一點`);
+        }
+      },
     });
   };
   const laser = (tRes) => {
@@ -443,13 +459,6 @@ function build(S) {
     for (const off of [0, -0.8, 0.8, -1.6, 1.6, -2.4, 2.4, -3.2, 3.2]) { const p = on(d + off); if (!bad(xz(p))) return p; }
     return on(d);
   };
-  /** 擋分身寒風之歌的位置：分身往目標方向 d 碼。 */
-  const songSpot = (k, d) => (S2) => {
-    const sg = S2.s.songs[k];
-    if (!sg) return null;
-    const a = sg.src.pos, h = S2.chars[sg.tgt].pos, L = Math.hypot(h.x - a.x, h.z - a.z) || 1, q = Math.min(d, L - 1.5) / L;
-    return [a.x + (h.x - a.x) * q, a.z + (h.z - a.z) * q];
-  };
   /** AI 在 from～to 之間持續走向 spot（擋線的位置會跟著被連線者移動）。 */
   const steer = (from, to, slotFn, spotFn) => s.steer.push({ from, to, slot: slotFn, spot: spotFn });
   // 烈焰碎擊：分攤（至少 6 人），人數不足時詛咒之炎致死
@@ -501,9 +510,9 @@ function build(S) {
 
   // ---------------------------------------------------------------- P4C：爆擊之究極幻想（1:36～3:04）
   at(tb(96), () => {
-    s.tank = MT; ult.moveTo(0, 7.8, 2);
+    ult.moveTo(0, 7.8, 2);
     S.cast('究極神兵', '爆擊之究極幻想', tb(96), 3.0);
-    S.log('爆擊之究極幻想：MT 挑釁拿回主仇（OT 退避），全員 1 號位集合');
+    S.log('爆擊之究極幻想：OT 繼續拿主仇，全員 1 號位集合');
   });
   at(tb(104), () => { ult.targetable = false; s.faceTank = false; });
   at(tb(104.5), () => show(ult, false));
@@ -531,11 +540,11 @@ function build(S) {
   eye(tb(111), tb(114), '迦樓羅');
   meso('m1', tb(111), tb(117), AN.meso[0], [D4, H2, H1, D3, D1, D2], '第一次（D4）');
   steer(tb(114.05), tb(117), (S2) => (S2.s.meso.m1 ? S2.s.meso.m1.by : null), mesoSpot('m1', 10));
-  // 以太炸彈：究極神兵左腳前，OT 撞掉（tick 判定）
+  // 以太炸彈：究極神兵左腳前（tick 判定）。第 1 顆雙坦一起撞，第 2～4 顆 OT 撞
   const orb = (t, idx) => at(t, () => {
     const a = S.actor('orb', '以太炸彈', K.ORB[0], K.ORB[1], 0); a.targetable = false;
     s.orbs.push({ a, idx, t0: t, until: t + K.ORB_LIFE, popped: false });
-    S.log('究極神兵在左腳前放置以太炸彈：OT 去撞掉（其他人離遠一點）', -1, true);
+    S.log('究極神兵在左腳前放置以太炸彈：' + (idx ? 'OT 去撞掉' : 'MT、OT 一起撞') + '（其他人離遠一點）', -1, true);
   });
   [114, 120, 127, 133].forEach((t, i) => orb(tb(t), i));
   // 伊弗利特：灼熱咆哮（覺醒）點名 1 名補師，每 6 秒一次大範圍（半徑 14）
@@ -592,7 +601,7 @@ function build(S) {
   // 究極神兵本體：台風眼、誘導射線、光輝炎柱、擴散射線、火神爆裂
   at(tb(141), () => { ult.targetable = false; show(ult, false); });
   at(tb(143), () => { show(ult, true); ult.pos.x = 0; ult.pos.z = 0; ult.rot = 0; ult.targetable = true; S.log('究極神兵出現在 1 號位（面向 C）'); });
-  at(tb(145), () => { s.faceTank = true; ult.moveTo(0, -4.8, 2.5); S.log('MT 把究極神兵往 A 點拉'); });
+  at(tb(145), () => { s.faceTank = true; ult.moveTo(0, -4.8, 2.5); S.log('OT 把究極神兵往 A 點拉'); });
   eye(tb(145), tb(148), '究極神兵');
   laser(tb(153));
   eye(tb(157), tb(159), '究極神兵');
@@ -607,7 +616,7 @@ function build(S) {
       t0: tRes - 1.5, omen: tRes - 1.5, tRes, kind: 'cone', label: '擴散射線', bare: true, tankSafe: true, tankDmg: 50, buster: true,
       geom: () => { tg = S.mainTank(); return { x: ult.pos.x, z: ult.pos.z, rot: Math.atan2(tg.pos.x - ult.pos.x, tg.pos.z - ult.pos.z), half: K.DIFF_HALF, len: K.DIFF_LEN, npcIgnore: [tg.slot] }; },
       follow: (f) => { f.x = ult.pos.x; f.z = ult.pos.z; f.rot = Math.atan2(tg.pos.x - ult.pos.x, tg.pos.z - ult.pos.z); },
-      killMsg: '被擴散射線（究極神兵朝 MT 的扇形）擊中：非坦克不能站在 MT 那一側',
+      killMsg: '被擴散射線（究極神兵朝主坦的扇形）擊中：不能站在主坦那一側',
     });
   };
   diffractive(tb(165));
@@ -659,7 +668,7 @@ function build(S) {
     s.titan = S.actor('titan', '泰坦', -14.0, 14.2, 0);
     s.clones = [[-6.0, -6.0], [6.2, 6.0]].map((p, k) => { const a = S.actor('sister', k ? 'Chirada' : 'Suparna', p[0], p[1], 0); a.tint = k ? '#e0b25a' : '#56d0d0'; return a; });
     for (const a of [s.garuda, s.ifrit, s.titan, ...s.clones]) { a.targetable = false; face(a, { x: 0, z: 0 }); }
-    S.log('究極神兵（東北）、迦樓羅（西北）、泰坦（西南）、伊弗利特（東南）、2 隻分身出現：人群在 A 點和究極神兵之間', -1, true);
+    S.log('究極神兵（東北）、迦樓羅（西北）、泰坦（西南）、伊弗利特（東南）、2 隻分身出現：非坦克沿西北場邊散開，看自己腳下有沒有地火', -1, true);
   });
   // 伊弗利特：地火噴發（6 名非坦克中 3 人，連續 4 次；第 4 次不點石牢的人）
   let eBaits = [];
@@ -667,7 +676,7 @@ function build(S) {
     eBaits = SU.erupt.filter((k) => S.chars[k].alive);
     for (const k of eBaits) S.mark(k, 'erupt', tb(197), tb(206));
     S.cast('伊弗利特', '地火噴發', tb(197), 2.5);
-    S.log(`地火噴發：${eBaits.map((k) => ROLES[k].key).join('、')}（人群一起移動，先走出圈就停）`, -1, true);
+    S.log(`地火噴發：${eBaits.map((k) => ROLES[k].key).join('、')}（全部往 1 號位走）`, -1, true);
   });
   [197, 199, 201, 203].forEach((t, i) => {
     let spots = [];
@@ -683,7 +692,7 @@ function build(S) {
     });
   });
   at(tb(203.5), () => show(s.ifrit, false));
-  // 分身：寒風之歌（點名剩下 3 人中的 2 人），坦克在分身和目標之間擋線（MT 擋東南分身、OT 擋西北分身），擋線處生成大龍捲風
+  // 分身：寒風之歌（點名剩下 3 人中的 2 人），兩個目標都站到 OT 身後，兩條線由 OT 開無敵一起擋，OT 腳下生成大龍捲風
   [0, 1].forEach((k) => {
     at(tb(198), () => {
       const tgt = S.pickAlive(SU.song[k], [SU.song[k], SU.pillar, ...NON_TANKS_ORDER]);
@@ -702,26 +711,25 @@ function build(S) {
       const first = line[0];
       s.gw[k] = first ? { x: first.pos.x, z: first.pos.z } : { x: tg.pos.x, z: tg.pos.z };
       if (!first) return;
-      if (isTank(first.slot)) { S.damage(first, 59, '寒風之歌', true); first.stats.intercepts = (first.stats.intercepts || 0) + 1; S.log(`${first.key} 擋下寒風之歌`, first.slot); }
+      if (isTank(first.slot)) { if (S.hasStatus(first.slot, 'invuln')) first.stats.songInv = 1; S.damage(first, 59, '寒風之歌', true); first.stats.intercepts = (first.stats.intercepts || 0) + 1; S.log(`${first.key} 擋下寒風之歌`, first.slot); }
       else S.kill(first, '寒風之歌：直線最前方不是坦克（坦克要站在分身和目標之間擋線）');
       for (const c of line.slice(1)) S.damage(c, 15, '寒風之歌（站在擋線者後方被波及）');
     });
     S.hazard({ t0: tb(205), tRes: tb(208), kind: 'circle', label: '大龍捲風', tint: 'danger',
       geom: () => ({ x: s.gw[k].x, z: s.gw[k].z, r: K.GW_R }), killMsg: '被大龍捲風（擋寒風之歌的位置）擊中' });
   });
-  at(tb(198.01), () => S.log(`分身寒風之歌點名 ${s.songs.map((x) => ROLES[x.tgt].key).join('、')}：OT 擋西北分身、MT 擋東南分身（站在分身和目標之間）`, -1, true));
-  steer(tb(198.1), tb(202.5), () => MT, songSpot(1, 3.0));
-  steer(tb(198.1), tb(202.5), () => OT, songSpot(0, 4.2));
+  at(tb(198.01), () => S.log(`分身寒風之歌點名 ${s.songs.map((x) => ROLES[x.tgt].key).join('、')}：去 OT 身後，兩條線都由 OT 擋`, -1, true));
+  at(tb(201), () => { const c = S.mainTank(); if (c.auto && isTank(c.slot)) { S.aiFree(c); if (S.useSkill(c.slot, 'inv').why !== undefined) S.useSkill(c.slot, 'mit'); } });
   at(tb(205), () => s.clones.forEach((a) => show(a, false)));
   at(tb(207.5), () => { s.clones.forEach((a) => S.despawn(a)); s.clones = []; });
-  // 泰坦：花崗石牢（地火噴發 3 人之一）→ 跑去 2 號標點被關（無敵），之後全員打掉
+  // 泰坦：花崗石牢（地火噴發 3 人之一）→ 和另外兩個地火一起去 4 號標點，留在那裡被關（無敵），之後全員打掉
   at(tb(200), () => {
     const k = [SU.gaol, ...SU.erupt].find((x) => S.chars[x].alive);
     if (k === undefined) return;
     s.gaolWho = k;
     S.mark(k, 'gaol', tb(200), tb(204));
     S.cast('泰坦', '花崗石牢', tb(200), 1.0, true);
-    S.log(`花崗石牢點名 ${ROLES[k].key}：立刻直線跑向 2 號標點（1 號位西北約 10 碼）`, -1, true);
+    S.log(`花崗石牢點名 ${ROLES[k].key}：在 1 號位放完第 3 顆地火，去 4 號標點被關`, -1, true);
   });
   at(tb(204), () => {
     if (s.gaolWho === null) return;
@@ -729,13 +737,13 @@ function build(S) {
     s.gaolPos = { x: c.pos.x, z: c.pos.z };
     if (!c.alive) return;
     c.stunUntil = 999; c.invulnUntil = 999; c.goal = null; c.cast = null; S.addStatus(c.slot, 'gaol', null);
-    c.stats.gaolOk = Math.hypot(c.pos.x - K.WM2[0], c.pos.z - K.WM2[1]) <= K.GAOL_TOL;
+    c.stats.gaolOk = Math.hypot(c.pos.x - K.M4[0], c.pos.z - K.M4[1]) <= K.GAOL_TOL;
   });
   at(tb(206), () => {
     if (s.gaolWho === null) return;
     s.gaolActor = S.actor('gaol', '花崗石牢', s.gaolPos.x, s.gaolPos.z, 0);
     S.cast('花崗石牢', '花崗岩衝擊（覺醒）', tb(206), 3.0);
-    S.log('花崗石牢出現：人群一邊閃躲一邊打掉');
+    S.log('花崗石牢出現：躲完全員回 4 號標點打掉');
   });
   at(tb(209), () => {
     if (s.gaolWho === null) return;
@@ -761,11 +769,11 @@ function build(S) {
     killMsg: '被迦樓羅的寒風之歌（覺醒）擊中：西北的大扇形，要離開' });
   // 究極神兵：光柱（剩下的 1 名非坦克，腳下連續 6 次小範圍，要持續移動）
   at(tb(203), () => {
-    s.pillarWho = S.pickAlive(SU.pillar, [SU.pillar, ...NON_TANKS_ORDER]);
+    s.pillarWho = S.pickAlive(SU.pillar, [SU.pillar, ...NON_TANKS_ORDER.filter((k) => k !== s.gaolWho)]);
     S.mark(s.pillarWho, 'pillar', tb(203), tb(213));
     S.cast('究極神兵', '光柱', tb(203), 1.0);
     ult.aims.push({ t1: tb(204.2), to: () => S.chars[s.pillarWho].pos });
-    S.log(`光柱點名 ${ROLES[s.pillarWho].key}：腳下連續 6 次小範圍，人群要一直移動`, -1, true);
+    S.log(`光柱點名 ${ROLES[s.pillarWho].key}：腳下連續 6 次小範圍，被點的人要一直移動、離開人群`, -1, true);
   });
   for (let k = 0; k < 6; k++) {
     let spot = null;
@@ -799,16 +807,16 @@ function build(S) {
     killMsg: '被魔科學激光擊中（3 條固定路徑之一，讀條時避開 3 條路徑）',
   }));
   at(tb(205), () => face(ult, { x: 0, z: 0 }));   // 三發激光身體都朝場中不轉，靠手勢分方向（見 rigs.js）
-  // 3:32 迦樓羅、伊弗利特回來；泰坦覺醒地裂、中高壓（OT 擋）、烈焰碎擊
+  // 3:32 迦樓羅、伊弗利特回來；泰坦覺醒地裂、中高壓（MT 擋）、烈焰碎擊
   at(tb(212), () => {
     show(s.garuda, true); s.garuda.pos.x = -14.2; s.garuda.pos.z = -14.0;
     show(s.ifrit, true); s.ifrit.pos.x = 14.8; s.ifrit.pos.z = 14.2; face(s.ifrit, { x: 0, z: 0 });
   });
   landslide(2, '泰坦', () => s.titan.pos, tb(214.3), tb(216.5), tb(218.5));   // 瞄準隨機玩家：全員先在 1 號位集合引誘
-  meso('m3', tb(214), tb(220), SU.meso, [OT, MT, H2, H1, D4, D3, D1, D2], '第三次（OT）');
+  meso('m3', tb(214), tb(220), SU.meso, [MT, OT, H2, H1, D4, D3, D1, D2], '第三次（MT）');
   steer(tb(214.35), tb(217.25), (S2) => (S2.s.meso.m3 ? S2.s.meso.m3.by : null), mesoSpot('m3', 9.9));
   steer(tb(217.25), tb(220), (S2) => (S2.s.meso.m3 ? S2.s.meso.m3.by : null), mesoSpot('m3', 6.2));
-  crush(tb(215), tb(220), SU.crush, [MT, H1, H2, D1, D2, D3, D4]);
+  crush(tb(215), tb(220), SU.crush, [OT, H1, H2, D1, D2, D3, D4]);
   at(tb(221), () => { S.despawn(s.ifrit); S.despawn(s.titan); s.ifrit = null; s.titan = null; });
   nuke(tb(227));
   at(tb(222), () => show(s.garuda, false));
@@ -853,13 +861,17 @@ function build(S) {
   }, 'P4A-F08', { spread: true });
   MV(tb(0.2), 'b0', '全員 1 號位集合', () => fp('P4B-F02'), { def: '究極神兵可以選中：魔導核爆全屏攻擊。' }, 'P4B-F02', { spread: true });
   MV(tb(4.4), 'b-pull', 'MT 把究極神兵拉向外、OT 第 2 仇恨', () => fp('P4B-F03'), {
-    MT: '魔導核爆打完立刻把究極神兵拉到北側、讓他面向外：0:06 吸附以太炸彈就會貼到你身上，那時要已經離開人群。',
+    MT: '魔導核爆打完立刻把究極神兵拉到北側、讓他面向外：0:06 吸附以太炸彈會貼到你身上，那時要離開人群；貼上來之後再回人群分攤。',
     OT: '站人群和究極神兵之間的西北側（第 2 仇恨）：誘導射線會打你，要離人群 5 以上，開減傷。',
     def: '在究極神兵南側集合，離 MT 與 OT 遠一點。',
   }, 'P4B-F03');
-  MV(tb(11.2), 'b-laser', '誘導射線：OT 單吃', () => fp('P4B-F04'), {
-    MT: '0:17 吸附式炸彈爆炸：你單吃（開無敵），別回人群。', OT: '誘導射線打你：留在原位。', def: '待在人群，不要靠近 MT、OT。',
+  MV(tb(6.6), 'b-back', 'MT 回人群', () => only([[MT, [0, -2.2]]]), {
+    MT: '炸彈已經貼上來了：馬上回人群，0:17 爆炸時全隊一起分攤。', OT: '留在西北側等誘導射線。', def: 'MT 會回到人群，0:17 一起分攤吸附式炸彈。',
+  }, 'P4B-F03', { preview: false });
+  MV(tb(11.2), 'b-laser', '誘導射線：OT 單吃', () => { const a = fp('P4B-F04'); a[MT] = [0, -2.2]; return a; }, {
+    MT: '留在人群：0:17 吸附式炸彈爆炸，全隊一起分攤。', OT: '誘導射線打你：留在原位，打完再回人群。', def: '待在人群，不要靠近 OT：0:17 要和 MT 一起分攤炸彈。',
   }, 'P4B-F04');
+  MV(tb(12.8), 'b-otback', 'OT 回人群分攤炸彈', () => only([[OT, [-0.8, -2.8]]]), { OT: '誘導射線打完：回人群，0:17 一起分攤 MT 身上的炸彈。', def: '集合好，0:17 一起分攤 MT 身上的炸彈。' }, 'P4B-F06', { preview: false });
   MV(tb(17.3), 'pred0', '追擊之究極幻想：全員 1 號位', () => fp('P4B-F06'), {
     def: '全員回 1 號位。究極神兵消失後，迦樓羅（場中偏斜點）、伊弗利特（場外斜點）、泰坦（正點兩側）、究極神兵（場外斜點）會出現。',
   }, 'P4B-F06', { spread: true });
@@ -909,8 +921,11 @@ function build(S) {
   // ---------------------------------------------------------------- P4C 走位
   // 攻略圖的分工：伊弗利特在西南、H1 灼熱咆哮、D4 擋第一次中高壓。實際分工不同時把站位換給實際的人；mirror：伊弗利特在東南時左右鏡像（OT 不鏡像）
   const swap = (a, x, y) => { if (x !== y && x !== null && y !== null) { const t = a[x]; a[x] = a[y]; a[y] = t; } };
+  /** 2:22 起攻略圖畫的是 MT 拉怪；照主攻略 OT 一直拿主仇，兩位坦克對調。 */
+  const TANK_SWAP = /^P4C-F(2[4-9]|3\d)$/;
   const posC = (id, o) => (S2) => {
     const a = fp(id), opt = o || {};
+    if (TANK_SWAP.test(id)) swap(a, MT, OT);
     swap(a, H1, S2.s.searWho);
     if (opt.mirror && mx < 0) for (let i = 0; i < 8; i++) if (a[i] && i !== OT) a[i] = [-a[i][0], a[i][1]];
     if (opt.meso) {
@@ -923,31 +938,31 @@ function build(S) {
     for (const k of opt.drop || []) a[k] = null;
     return a;
   };
-  /** 以太炸彈期間：OT 倒地由 MT 去撞；MT 倒地時 OT 接手主坦站位，撞球位置也給 OT。 */
-  const MVO = (t, id, title, spots, tip, frame, opt) => S.move(t, id, title, (S2) => {
-    const a0 = spots(S2), orbSpot = a0[OT], a = S2.swapTanks(a0);
-    if (orbSpot) { if (!S2.chars[OT].alive) a[MT] = orbSpot; else if (!S2.chars[MT].alive) a[OT] = orbSpot; }
-    return AI.sanitize(S2, a);
-  }, Object.assign({ tip: tipf(tip), frame, noSwap: true }, opt || {}));
   const searTip = (S2, slot) => slot === S2.s.searWho;
   MV(tb(96.2), 'c0', '爆擊之究極幻想：全員 1 號位', posC('P4C-F01'), {
-    MT: '挑釁拿回主仇（OT 退避）。全員 1 號位集合，之後究極神兵會出現在 A 點前。', def: '全員 1 號位集合。之後究極神兵出現在 A 點前、迦樓羅在 C、伊弗利特和泰坦在 C 兩側的斜點。',
+    OT: '主仇一直在你身上，不用換。全員 1 號位集合，之後究極神兵會出現在 A 點前。', def: '全員 1 號位集合。之後究極神兵出現在 A 點前、迦樓羅在 C、伊弗利特和泰坦在 C 兩側的斜點。',
   }, 'P4C-F01', { spread: true });
   MV(tb(104.6), 'c-f02', '到究極神兵右腳前集合', posC('P4C-F02'), { def: '究極神兵出現在 A 點前（面向南）：全員到他右腳前（西側）集合。' }, 'P4C-F02', { spread: true });
   MV(tb(108.05), 'c-wol1', '大地之重①：移到左腳前', posC('P4C-F04'), { def: '大地之重落在腳下：全員移到究極神兵左腳前（東側）。烈焰碎擊要 8 人一起分攤。' }, 'P4C-F04', { spread: true, jitter: false });
   MV(tb(111.05), 'c-wol2', '大地之重②：移到右腳前', posC('P4C-F06'), { def: '大地之重第 2 輪：全員移回右腳前（西側）。迦樓羅放台風眼（要在場中半徑 12 以內）、中高壓連線。' }, 'P4C-F06', { spread: true, jitter: false });
-  MVO(tb(114.05), 'c-wol3', '大地之重③：順時針繞開；OT 撞球、D4 擋中高壓', posC('P4C-F07', { meso: ['m1', 10, D4] }), {
-    OT: '以太炸彈出現在究極神兵左腳前：去撞掉（之後還有 3 個，一樣由你撞）。',
+  MV(tb(114.05), 'c-wol3', '大地之重③：順時針繞開；雙坦準備撞球、D4 擋中高壓', (S2) => { const a = posC('P4C-F07', { meso: ['m1', 10, D4] })(S2); a[OT] = [4.6, -2.3]; a[MT] = [4.6, -7.6]; return a; }, {
+    OT: '以太炸彈出現在究極神兵左腳前：先站到球邊，等 MT 一起撞（之後 3 個由你一個人撞）。', MT: '第 1 個以太炸彈和 OT 一起撞：先站到球邊。',
     D4: '用 P1 遺留的低氣壓擋中高壓：站在迦樓羅和被連線者之間的線上（往 C 點方向）。',
     def: '大地之重第 3 輪：貼著究極神兵順時針繞到西北側，離以太炸彈遠一點。',
   }, 'P4C-F07', { jitter: false });
+  MV(tb(115.7), 'c-orb1', '雙坦一起撞第 1 個以太炸彈', () => only([[MT, K.ORB.slice()], [OT, K.ORB.slice()]]), {
+    T: '兩個人一起走進去撞。', def: '離以太炸彈遠一點。',
+  }, 'P4C-F07', { jitter: false });
+  const sides = () => only([[MT, [-5.8, -10.4]], [OT, [5.8, -10.4]]]), sideTip = { MT: '撞完到究極神兵的西側放飛翎雨，之後往 A 點跟人群。', OT: '撞完到究極神兵的東側放飛翎雨，再回來撞第 2 個。', def: '' };
+  MV(tb(116.2), 'c-side', '雙坦到究極神兵兩側', sides, sideTip, 'P4C-F09', { preview: false, jitter: false });
+  MV(tb(117.05), 'c-side', '雙坦到究極神兵兩側', sides, sideTip, 'P4C-F09', { preview: false, jitter: false });
   MV(tb(117.1), 'c-f09', '擋完中高壓：回人群', (S2) => { const by = S2.s.mesoBy.m1; return by === null || by === undefined ? Array(8).fill(null) : only([[by, posC('P4C-F09')(S2)[D4]]]); }, {
     def: '擋完中高壓：回人群（先往西繞開以太炸彈的位置）。',
   }, 'P4C-F09', { preview: false, jitter: false });
-  MVO(tb(118.05), 'c-rain1', '飛翎雨：往北邊場邊；灼熱咆哮的補師往 C 跑', posC('P4C-F10', { rain: true }), {
+  MV(tb(118.05), 'c-rain1', '飛翎雨：往北邊場邊；灼熱咆哮的補師往 C 跑', posC('P4C-F10', { rain: true }), {
     def: (S2, slot) => (searTip(S2, slot) ? '你被點名灼熱咆哮（半徑 14）：立刻往 C 點跑，遠離人群；之後還要擋第二次中高壓。' : '迦樓羅上天放飛翎雨（落在此刻腳下）：全員往北邊場邊移動。'),
   }, 'P4C-F10', { preview: false, jitter: false });
-  MVO(tb(120.05), 'c-f10', 'OT 撞第 2 個以太炸彈', posC('P4C-F10'), { OT: '撞第 2 個以太炸彈，之後回北邊人群。', def: '在北邊場邊待著。' }, 'P4C-F10', { spread: true });
+  MV(tb(120.05), 'c-f10', 'OT 撞第 2 個以太炸彈', posC('P4C-F10'), { OT: '撞第 2 個以太炸彈，之後回北邊人群。', def: '在北邊場邊待著。' }, 'P4C-F10', { spread: true });
   MV(tb(121.3), 'c-f11', 'OT 回北邊人群', posC('P4C-F11'), {
     def: (S2, slot) => (searTip(S2, slot) ? '待在 C 點場邊。' : '北邊場邊集合：伊弗利特會穿過場中俯衝、泰坦放覺醒地裂。'),
   }, 'P4C-F11', { spread: true });
@@ -958,7 +973,7 @@ function build(S) {
   MV(tb(128.05), 'c-f16', '回究極神兵西北側；補師擋第二次中高壓', posC('P4C-F16', { meso: ['m2', 9.4, H1], drop: [OT] }), {
     def: (S2, slot) => (searTip(S2, slot) ? '用低氣壓擋第二次中高壓：站在迦樓羅和被連線者之間（台風眼結束前要在場中半徑 12 以內）。' : '回究極神兵西北側（台風眼：要在場中半徑 12 以內）。'),
   }, 'P4C-F16', { spread: true, jitter: false });
-  MVO(tb(129.0), 'c-orb3', 'OT 撞第 3 個以太炸彈', (S2) => only([[OT, FR['P4C-F18'].pos.OT.slice()]]), { OT: '回究極神兵左腳前撞第 3 個以太炸彈，撞完留在原地（第 4 個會直接出現在你腳下）。', def: '' }, 'P4C-F18', { jitter: false });
+  MV(tb(129.0), 'c-orb3', 'OT 撞第 3 個以太炸彈', (S2) => only([[OT, FR['P4C-F18'].pos.OT.slice()]]), { OT: '回究極神兵左腳前撞第 3 個以太炸彈，撞完留在原地（第 4 個會直接出現在你腳下）。', def: '' }, 'P4C-F18', { jitter: false });
   MV(tb(131.05), 'c-f20', '補師靠近迦樓羅擋線', posC('P4C-F20', { meso: ['m2', 4.2, H1], drop: [OT] }), {
     def: (S2, slot) => (searTip(S2, slot) ? '台風眼消失：靠近迦樓羅，繼續擋中高壓。' : '待在究極神兵西北側。'),
   }, 'P4C-F20', { spread: true, jitter: false });
@@ -967,23 +982,23 @@ function build(S) {
     def: (S2, slot) => (searTip(S2, slot) ? '飛翎雨鎖定腳下：在南邊場邊移開。' : '迦樓羅上天放飛翎雨：全員移到北邊場邊（魔導核爆全屏攻擊）。'),
   }, 'P4C-F22', { preview: false, jitter: false });
   MV(tb(142.5), 'c-f24', '究極神兵回到 1 號位', posC('P4C-F24'), {
-    MT: '究極神兵出現在 1 號位：站他北邊，之後往 A 點拉。', OT: '站究極神兵東北側（之後誘導射線打你）。',
+    OT: '究極神兵出現在 1 號位：站他北邊，之後往 A 點拉。', MT: '站究極神兵東北側（你是第 2 仇恨，之後誘導射線打你）。',
     def: (S2, slot) => (searTip(S2, slot) ? '留在南邊場邊（灼熱咆哮還有 2 次）。' : '站究極神兵西北側。'),
   }, 'P4C-F24', { spread: true });
-  MV(tb(145.05), 'c-f25', 'MT 往 A 拉；台風眼', posC('P4C-F25'), {
-    MT: '把究極神兵往 A 點拉（他會停在 1 號位北邊），你站最北。', def: (S2, slot) => (searTip(S2, slot) ? '台風眼：進到場中半徑 12 以內（南邊）。' : '跟著究極神兵往北，站他西北側（台風眼：半徑 12 以內）。'),
+  MV(tb(145.05), 'c-f25', 'OT 往 A 拉；台風眼', posC('P4C-F25'), {
+    OT: '把究極神兵往 A 點拉（他會停在 1 號位北邊），你站最北。', def: (S2, slot) => (searTip(S2, slot) ? '台風眼：進到場中半徑 12 以內（南邊）。' : '跟著究極神兵往北，站他西北側（台風眼：半徑 12 以內）。'),
   }, 'P4C-F25', { spread: true });
   MV(tb(147.6), 'c-f28', '灼熱咆哮結束：回人群', posC('P4C-F28'), {
-    OT: '誘導射線打你：站究極神兵東側，離人群遠一點，開減傷。', def: '灼熱咆哮結束：全員在究極神兵西側集合。',
+    MT: '誘導射線打你：站究極神兵東側（人群的另一邊），開減傷。', def: '灼熱咆哮結束：全員在究極神兵西側集合。',
   }, 'P4C-F28', { spread: true });
   MV(tb(159.05), 'c-f30', '光輝炎柱：往外走', posC('P4C-F30'), {
     def: '台風眼消失：立刻往外走躲光輝炎柱（4 個大圓），判定後回究極神兵身邊。',
   }, 'P4C-F30', { spread: true, jitter: false });
   MV(tb(163.05), 'c-f31', '回究極神兵身邊：擴散射線／火神爆裂', posC('P4C-F31'), {
-    MT: '擴散射線（朝你的扇形）：開減傷。火神爆裂：沒有群盾或防擊退會被擊飛（台風眼中會死）。',
+    OT: '擴散射線（朝你的扇形）：開減傷。火神爆裂：沒有群盾或防擊退會被擊飛（台風眼中會死）。',
     H1: '火神爆裂 ×2（2:49、3:01）：沒有群盾會被擊飛。AI 補師會開群體減傷；你是真人就在 2:46 左右開（15 秒蓋得到兩次），或開防擊退。',
     H2: '火神爆裂 ×2（2:49、3:01）：沒有群盾會被擊飛。AI 補師會開群體減傷；你是真人就在 2:46 左右開（15 秒蓋得到兩次），或開防擊退。',
-    def: '回究極神兵身邊（不要站 MT 那一側）。火神爆裂：沒有群盾（補師的群體減傷）就開防擊退。',
+    def: '回究極神兵身邊（不要站 OT 那一側）。火神爆裂：沒有群盾（補師的群體減傷）就開防擊退。',
   }, 'P4C-F31', { spread: true });
 
   // 擋中高壓的人（真人）：被連線者會移動，擋線位置定期更新
@@ -1013,51 +1028,64 @@ function build(S) {
       const lead = S2.chars.find((c, i) => a[i] && c.alive && !(S2.s.meso.m3 && S2.s.meso.m3.by === i));
       if (lead) { const g = U.AI.nearestSafe(xz(a[lead.slot]), AI.badFn(S2, lead, 1.6)); for (let i = 0; i < 8; i++) if (a[i] && !(S2.s.meso.m3 && S2.s.meso.m3.by === i)) a[i] = [g.x, g.z]; }
     }
-    if (opt.noGaol && S2.s.gaolWho !== null) a[S2.s.gaolWho] = null;   // 被關（或快被關）的人留在 2 號標點
     return a;
   };
-  const gaolTip = (S2, slot) => slot === S2.s.gaolWho;
-  MV(tb(193.2), 'd-f02', '亂擊之究極幻想：A 點和究極神兵之間', posD('P4D-F02'), {
-    MT: '去東南分身附近（之後擋東南分身的寒風之歌）。', OT: '去西北分身東南側（之後擋西北分身的寒風之歌）。',
-    def: '非坦克在 A 點和究極神兵（東北）之間集合：地火噴發點 3 人，人群一起沿東邊往南走。',
-  }, 'P4D-F02', { spread: true });
-  const eTip = { MT: '擋東南分身的寒風之歌：站在分身和被點名者之間的線上、靠近分身。', OT: '擋西北分身的寒風之歌：站在分身和被點名者之間的線上、靠近分身。', def: '地火噴發：人群一起走出圈就停（不要開衝刺），沿東邊往南。' };
-  MV(tb(197.05), 'd-e1', '地火噴發①：人群往東移', posD('P4D-F04', { drop: [MT, OT] }), eTip, 'P4D-F04', { spread: true, jitter: false });
-  MV(tb(199.05), 'd-e2', '地火噴發②：人群往南移', posD('P4D-F05', { drop: [MT, OT] }), eTip, 'P4D-F05', { spread: true, jitter: false });
-  MV(tb(200.05), 'd-gaol', '花崗石牢：跑向 2 號標點', (S2) => (S2.s.gaolWho === null ? Array(8).fill(null) : only([[S2.s.gaolWho, K.WM2.slice()]])), {
-    def: (S2, slot) => (gaolTip(S2, slot) ? '你被點名花崗石牢：立刻直線跑向 2 號標點（1 號位西北約 10 碼），3:24 被關住（無敵）。' : ''),
-  }, 'P4D-F07', { jitter: false });
-  MV(tb(201.05), 'd-e3', '地火噴發③：人群往西南移', posD('P4D-F07', { drop: [MT, OT] }), eTip, 'P4D-F07', { spread: true, jitter: false });
-  for (const t of [198.1, 199.6, 200.8, 201.8]) {
-    MV(tb(t), 'd-song', '坦克擋分身的寒風之歌', (S2) => only([[MT, songSpot(1, 3.0)(S2)], [OT, songSpot(0, 4.2)(S2)]].filter((x) => x[1])), eTip, 'P4D-F06', { preview: false, jitter: false });
-  }
-  MV(tb(202.6), 'd-f08', '坦克離開：躲迦樓羅的大扇形', (S2) => only([[MT, FR['P4D-F08'].pos.MT.slice()], [OT, FR['P4D-F08'].pos.OT.slice()]]), {
-    MT: '擋完：跟人群到西南。', OT: '擋完：往東南走出迦樓羅（西北）的大扇形。', def: '',
-  }, 'P4D-F08', { jitter: false });
-  MV(tb(203.05), 'd-e4', '地火噴發④：人群往西移', posD('P4D-F08', { drop: [MT, OT], noGaol: true }), {
-    def: (S2, slot) => (gaolTip(S2, slot) ? '被關在石牢裡（無敵）。' : slot === S2.s.pillarWho ? '光柱點名你：之後腳下連續 6 次小範圍，跟人群一直移動。' : '人群往西移：迦樓羅的大扇形（西北）不要進去。'),
-  }, 'P4D-F08', { spread: true, jitter: false });
-  const dTip = { OT: '在石牢北側閃躲。', def: (S2, slot) => (gaolTip(S2, slot) ? '被關在石牢裡（無敵）。' : '一邊打石牢一邊移動：躲光柱、飛翎雨、魔科學激光（讀條時避開 3 條路徑）、旋轉的羽毛。') };
-  MV(tb(205.05), 'd-f10', '分身飛翎雨：往西移', posD('P4D-F10', { rain: true, noGaol: true }), dTip, 'P4D-F10', { preview: false, jitter: false });
-  MV(tb(206.05), 'd-f11', '迦樓羅飛翎雨：往北移', posD('P4D-F11', { rain: true, noGaol: true }), dTip, 'P4D-F11', { preview: false, jitter: false });
-  for (const [t, id] of [[207.05, 'P4D-F12'], [208.05, 'P4D-F13'], [209.05, 'P4D-F14'], [210.05, 'P4D-F15']]) {
-    MV(tb(t), 'd-move', '光柱：持續移動', posD(id, { noGaol: t < 209 }), dTip, id, { preview: false, jitter: false });
+  /** 主攻略的分工：地火三人（其中一人石牢）、寒風之歌兩人、剩下一人（之後點光柱；光柱點到別人時對調）。鍵：erupt／gaol／song／free 或職位。 */
+  const duty = (S2, k) => (isTank(k) ? 'tank' : k === S2.s.pillarWho ? 'free' : S2.s.songs.some((x) => x && x.tgt === k) ? 'song' : !eBaits.includes(k) ? (S2.s.pillarWho === null ? 'free' : 'song') : k === S2.s.gaolWho ? 'gaol' : 'erupt');
+  const byDuty = (m) => (S2) => ROLES.map((r, k) => { const p = m[r.key] || m[duty(S2, k)]; return p ? p.slice() : null; });
+  const dutyTip = (m) => ({ def: (S2, slot) => m[ROLES[slot].key] || m[duty(S2, slot)] || m.def || '' });
+  /** 照固定路線走、不自動修正：地火要放在指定的點上，修正會把人推離那個點。 */
+  const MVR = (t, id, title, spots, tip, frame, opt) => S.move(t, id, title, (S2) => S2.swapTanks(spots(S2)), Object.assign({ tip: tipf(tip), frame, noSwap: true, preview: false, jitter: false }, opt || {}));
+  const OT_D = [-6.9, 6.9], BEHIND4 = [10.5, 8.5], C_FRONT = [1.2, 11], NE_D = [11, -2];
+  MV(tb(193.2), 'd-spread', '亂擊之究極幻想：非坦克沿西北場邊散開', () => ROLES.map((r) => DSPOT[r.key].slice()), {
+    MT: '去 4 號標點。', OT: '去西南斜點和 1 號位的中間：等一下兩條寒風之歌都由你開無敵擋。',
+    def: '沿西北場邊散開：A 兩人、2 的兩側各一人、D 兩人。五個敵人出現後看自己腳下有沒有地火的圈，有就是被點了。',
+  }, 'p3 0:13');
+  MVR(tb(197.05), 'd-e1', '地火噴發①：全部往 1 走', () => ROLES.map((r) => (r.slot === MT || r.slot === OT ? null : DIN[r.key].slice())), {
+    MT: '留在 4 號標點。', OT: '留在原位。', def: (S2, slot) => (eBaits.includes(slot) ? '你被點地火噴發（連續 4 次）：往 1 號位走，走出圈。' : '沒有被點地火：先往 1 號位走，等寒風之歌出現。'),
+  }, 'p3 0:13');
+  MVR(tb(198.05), 'd-song', '寒風之歌：沒被點地火的人去 OT 身後', (S2) => { const a = byDuty({ free: [-9.2, 9.2] })(S2); S2.s.songs.forEach((x, k) => { a[x.tgt] = k ? [-8.2, 8.9] : [-8.9, 8.2]; }); return a; }, dutyTip({
+    OT: '留在原位：被點寒風之歌的兩個人會站到你身後，3:21 開無敵，3:22 判定。', song: '你被點寒風之歌：去 OT 身後（西南），讓兩條線都先打到 OT。', free: '什麼都沒被點：也去 OT 身後，之後光柱會點你。',
+    def: '繼續往 1 號位走。', MT: '留在 4 號標點。',
+  }), 'p3 0:13');
+  MVR(tb(199.05), 'd-e3', '地火噴發③：三個人在 1 集合放', byDuty({ erupt: [0, 0], gaol: [0, 0] }), dutyTip({
+    erupt: '三個地火集合到 1 號位，第 3 顆放在這裡。', OT: '3:21 開無敵，擋兩條寒風之歌。', song: '待在 OT 身後。', free: '待在 OT 身後。', MT: '留在 4 號標點。',
+  }), 'p3 0:13');
+  MVR(tb(200.05), 'd-gaol', '花崗石牢點名', byDuty({ gaol: [0, 0] }), dutyTip({ gaol: '你被點花崗石牢：先在 1 號位放完第 3 顆地火，再一起去 4 號標點，留在那裡，3:24 被關住（無敵）。', def: '' }), 'p3 0:13');
+  MVR(tb(201.05), 'd-e4', '地火噴發④：去 4 的分身身後放', byDuty({ erupt: BEHIND4, gaol: K.M4 }), dutyTip({
+    erupt: '第 3 顆放完：去 4 號標點的分身身後，放第 4 顆。', gaol: '去 4 號標點，站好等著被關。', OT: '開無敵，留在原位擋寒風之歌。', song: '待在 OT 身後。', free: '待在 OT 身後。', MT: '留在 4 號標點。',
+  }), 'p3 0:13');
+  MV(tb(202.6), 'd-gw', '離開 OT 腳下的大龍捲', byDuty({ OT: C_FRONT, song: C_FRONT }), dutyTip({
+    OT: '寒風之歌打完：你腳下會留下大龍捲，去 C 點前。', song: '去 C 點前、大龍捲的邊緣，準備躲飛翎雨。', free: '先留在原地：迦樓羅的大扇形打不到這裡，聽到鳥叫再走。', def: '',
+  }), 'p3 0:13', { jitter: false, spread: true });
+  MV(tb(203.05), 'd-ne', '第 4 顆放完：往究極神兵方向躲', byDuty({ erupt: NE_D, MT: NE_D }), dutyTip({
+    erupt: '放完第 4 顆：往東北（究極神兵方向）躲。', MT: '跟兩個地火一起往東北躲。', gaol: '留在 4 號標點被關（無敵）。', free: '光柱點名你：先留在原地，聽到鳥叫（飛翎雨）再跑去 3 號標點。', def: '',
+  }), 'p3 0:13', { jitter: false, spread: true });
+  // 飛翎雨兩次（3:25、3:26 鎖定腳下，各 2 秒後落下）：第一次往場中躲，第二次回 4 的旁邊（石牢那人腳下也有圈，先不要貼上去）
+  const dodge = '躲完回 4 號標點旁邊，把石牢打掉。', BY4 = [6.4, 4.0];
+  MV(tb(205.05), 'd-rain1', '飛翎雨：各自躲開', byDuty({ erupt: [0, -1], MT: [0, -1], OT: [1.4, 3.6], song: [1.4, 3.6], free: K.M3 }), dutyTip({
+    erupt: '飛翎雨鎖定腳下：往場中躲。' + dodge, MT: '飛翎雨鎖定腳下：往場中躲。' + dodge, OT: '飛翎雨鎖定腳下：沿大龍捲的邊緣往場中躲。' + dodge, song: '飛翎雨鎖定腳下：沿大龍捲的邊緣往場中躲。' + dodge,
+    free: '鳥叫了：馬上跑去 3 號標點，光柱每秒落在你腳下，不要停。', gaol: '被關在石牢裡（無敵）。',
+  }), 'p3 0:13', { preview: false, jitter: false });
+  MV(tb(206.05), 'd-back', '第二次飛翎雨：回 4 打石牢', byDuty({ OT: BY4, song: BY4, MT: BY4, erupt: BY4 }), dutyTip({ def: '飛翎雨又鎖定腳下：往 4 號標點旁邊跑，把石牢打掉。', free: '光柱：往 3 號標點跑，不要停。', gaol: '被關在石牢裡（無敵）。' }), 'p3 0:13', { preview: false, jitter: false, spread: true });
+  for (const [t, p] of [[207.05, [-3, -7.6]], [208.05, [0, -7]], [209.05, [6, -3.5]], [210.05, [8.5, 2.5]]]) {
+    MV(tb(t), 'd-pillar', '光柱：從 3 弧線走到 4', byDuty({ free: p }), dutyTip({ free: '繞過場中，弧線走到 4 號標點，一直走不要停。', def: '' }), 'p3 0:13', { preview: false, jitter: false });
   }
   MV(tb(211.05), 'd-f16', '往 1 號位（魔科學激光穿過場中時先等）', posD('P4D-F16'), {
     def: '往 1 號位移動；魔科學激光如果走穿過場中的路徑，等它打完（爆炸）再進去。',
   }, 'P4D-F16', { preview: false, jitter: false, spread: true });
   MV(tb(213.1), 'd-f17', '全員 1 號位集合', posD('P4D-F17'), { def: '全員 1 號位集合：泰坦的地裂會瞄準其中一人，站在一起引誘，線才會朝場中。' }, 'P4D-F17', { spread: true, jitter: false });
-  MV(tb(214.35), 'd-f20', '往東南閃地裂和激光；OT 擋中高壓', posD('P4D-F20', { meso: 9.9, together: true }), {
-    OT: '用低氣壓擋中高壓：站在迦樓羅（西北）和被連線者之間的線上，之後往迦樓羅靠近。',
+  MV(tb(214.35), 'd-f20', '往東南閃地裂和激光；MT 擋中高壓', posD('P4D-F20', { meso: 9.9, together: true }), {
+    MT: '用低氣壓擋中高壓：站在迦樓羅（西北，3 號標點附近）和被連線者之間的線上，之後往迦樓羅靠近。',
     def: '往伊弗利特（東南）方向移出地裂和魔科學激光的範圍；烈焰碎擊 7 人分攤。',
   }, 'P4D-F20', { spread: true, jitter: false });
   MV(tb(217.25), 'd-f21', '回 1 號位（躲地裂第二波）', posD('P4D-F21', { meso: 6.2, together: true }), {
-    OT: '繼續擋中高壓，往迦樓羅靠近（躲地裂第二波）。', def: '地裂第一波結束：回 1 號位（第一波的線上），烈焰碎擊分攤。',
+    MT: '繼續擋中高壓，往迦樓羅靠近（躲地裂第二波）。', def: '地裂第一波結束：回 1 號位（第一波的線上），烈焰碎擊分攤。',
   }, 'P4D-F21', { spread: true, jitter: false });
   mesoGuide('m3', 9.9, [tb(215.2), tb(216.2)], '擋中高壓：站在迦樓羅（西北）和被連線者之間的線上。');
   mesoGuide('m3', 6.2, [tb(218.2), tb(219.3)], '擋中高壓：往迦樓羅靠近（躲地裂第二波），留在線上。');
   MV(tb(220.1), 'd-ot', '離開場邊（羽毛要爆炸）', (S2) => { const a = fp('P4D-F21'), by = S2.s.mesoBy.m3; a[OT] = a[H1].slice(); a[by === null || by === undefined ? OT : by] = FR['P4D-F23'].pos.OT.slice(); return a; }, {
-    OT: '中高壓結束：離開場邊（羽毛 3:42 爆炸）。', def: '烈焰碎擊結束：回 1 號位，離羽毛 8 以上（3:42 爆炸）。',
+    MT: '中高壓結束：離開場邊（羽毛 3:42 爆炸）。', def: '烈焰碎擊結束：回 1 號位，離羽毛 8 以上（3:42 爆炸）。',
   }, 'P4D-F23', { spread: true, jitter: false });
   MV(tb(222.05), 'd-rain', '飛翎雨：散開', posD('P4D-F23', { rain: true }), { def: '迦樓羅上天放飛翎雨：離開原本的位置（魔導核爆全屏攻擊）。' }, 'P4D-F23', { preview: false, jitter: false });
   MV(tb(228.5), 'd-f24', '究極：在究極神兵北側集合', posD('P4D-F24'), {
@@ -1066,14 +1094,14 @@ function build(S) {
 }
 
 // ---------------------------------------------------------------- 隊友 AI
-/** 撞以太炸彈的人：OT，OT 倒地時 MT。 */
+/** 撞以太炸彈的人：OT，OT 倒地時 MT（第 1 顆雙坦一起撞）。 */
 const orbPopper = (S) => (S.chars[OT].alive ? OT : S.chars[MT].alive ? MT : null);
 const AI = U.AI.make({
   horizon: 4.5, margin: 0.9,
   edge: (S) => (S.s.featherOn ? K.FEATHER_EDGE : S.edgeR - 1.0),   // 羽毛旋轉時遠離場邊
   // 還沒撞掉的以太炸彈：撞球的人以外不要靠近（爆炸範圍）
   extra: (S, c) => {
-    const orbs = S.s.orbs.filter((o) => !o.popped);
+    const orbs = S.s.orbs.filter((o) => !o.popped && !(o.idx === 0 && isTank(c.slot)));
     if (!orbs.length || c.slot === orbPopper(S)) return null;
     return (p) => orbs.some((o) => Math.hypot(p.x - o.a.pos.x, p.z - o.a.pos.z) <= K.ORB_BLAST + 0.6);
   },
@@ -1091,7 +1119,7 @@ function popOrb(S, o, by) {
   S.tethers.push({ kind: 'aether', t0: S.t, t1: S.t + 2.5, ends: () => soak.filter((c) => c.alive).map((c) => [S.s.ultima.pos, c.pos]) });
   for (const c of S.alive()) {
     if (dist(c.pos, p) > K.ORB_BLAST) continue;
-    if (c === by) { S.damage(c, 20, '以太炸彈', true); continue; }
+    if (soak.includes(c)) { S.damage(c, 20, '以太炸彈', true); c.stats.orbSoak = (c.stats.orbSoak || 0) + 1; continue; }
     S.damage(c, 30, '以太炸彈爆炸（離撞球的人太近）');
     c.stats.orbHits = (c.stats.orbHits || 0) + 1;
   }
@@ -1191,19 +1219,21 @@ function objectives(S, slot) {
     out.push({ ok: S.lbLog.some((l) => l.slot === slot && l.kind === task.kind && l.lv >= 3 && l.t >= task.from - 0.6 && l.t <= task.by), text: task.what });
   }
   if (S.t >= tb(17) && (slot === MT || slot === OT)) {
-    if (slot === MT) out.push({ ok: !st.stickyHits, text: '吸附以太炸彈：遠離人群單吃（沒有波及隊友）' });
-    if (slot === OT) out.push({ ok: !st.laserHits, text: '誘導射線：遠離人群單吃（沒有波及隊友）' });
+    if (slot === MT) out.push({ ok: !st.stickyHits && st.sticky1 !== undefined && st.sticky1 !== 1, text: '第一次吸附以太炸彈：離開人群接，貼上來再回人群分攤' });
+    if (slot === MT && S.t >= tb(92)) out.push({ ok: st.sticky2 === 1, text: '第二次吸附以太炸彈：遠離人群單吃' });
+    out.push({ ok: !st.laserHits, text: '誘導射線：遠離人群單吃（沒有波及隊友）' });
   }
   if (S.t >= tb(65) && (slot === D3 || slot === D4)) out.push({ ok: !st.eruptHits, text: '地火噴發：沿場邊跑，沒有炸到隊友' });
   if (S.t >= tb(40.1) && GUARD.some(([k]) => k === slot)) out.push({ ok: !!st.crossMit, text: '追擊：團隊減傷蓋到十字火焰' });
   const s = S.s;
-  if (S.t >= tb(134) && slot === OT) out.push({ ok: (st.orbPops || 0) >= 4, text: '以太炸彈：4 個都由你撞掉' });
+  if (S.t >= tb(134) && slot === OT) out.push({ ok: (st.orbSoak || 0) >= 4, text: '以太炸彈：4 個都有撞到（第 1 個和 MT 一起）' });
+  if (S.t >= tb(120) && slot === MT) out.push({ ok: (st.orbSoak || 0) >= 1, text: '第 1 個以太炸彈：和 OT 一起撞' });
   for (const m of s.mesoLog) if (m.slot === slot) out.push({ ok: m.ok, text: `中高壓${m.label}：用低氣壓擋線` });
   if (S.t >= tb(148) && slot === s.searWho) out.push({ ok: !st.searHits, text: '灼熱咆哮（覺醒）：遠離人群，沒有波及隊友' });
   if (S.t >= tb(181.5)) out.push({ ok: !st.vulcanKb, text: '火神爆裂：有群盾或防擊退，沒有被擊飛' });
-  if (S.t >= tb(204) && slot === s.gaolWho) out.push({ ok: !!st.gaolOk, text: '花崗石牢：在 2 號標點被關住' });
-  if (S.t >= tb(213) && slot === s.pillarWho) out.push({ ok: !st.pillarHits, text: '光柱：持續移動，沒有讓隊友被打到' });
-  if (S.t >= tb(202.5) && isTank(slot)) out.push({ ok: (st.intercepts || 0) >= 1, text: '擋下分身的寒風之歌' });
+  if (S.t >= tb(204) && slot === s.gaolWho) out.push({ ok: !!st.gaolOk, text: '花崗石牢：在 4 號標點被關住' });
+  if (S.t >= tb(213) && slot === s.pillarWho) out.push({ ok: !st.pillarHits, text: '光柱：帶開並持續移動，沒有讓隊友被打到' });
+  if (S.t >= tb(202.5) && slot === OT) out.push({ ok: (st.intercepts || 0) >= 2 && !!st.songInv, text: '亂擊：開無敵擋下兩條寒風之歌' });
   return out;
 }
 
@@ -1237,7 +1267,7 @@ const CUES = [
   [57, '究極（全屏超高額傷害）'],
   [tb(0), '究極神兵可以選中：魔導核爆'],
   [tb(4.4), 'MT 把究極神兵拉向外；OT 拿第 2 仇恨'],
-  [tb(6), '吸附以太炸彈（MT）：馬上離開人群，0:17 爆炸'],
+  [tb(6), '吸附以太炸彈（MT）：離開人群接，貼上來後回人群，0:17 全隊分攤'],
   [tb(9), '誘導射線（OT）：遠離人群'],
   [tb(20), '追擊之究極幻想：全員 1 號位'],
   [tb(29), '四召喚獸出現：去迦樓羅對角、沒有泰坦的正點；H1、H2、D3 開團隊減傷'],
@@ -1253,57 +1283,58 @@ const CUES = [
   [tb(86), '分身邪輪旋風（B、D）＋寒風之嘯'],
   [tb(90), '分身飛翎雨：MT 逆時針、其他人順時針；誘導射線（MT）'],
   [tb(93), '迦樓羅飛翎雨：繼續走'],
-  [tb(96), '爆擊之究極幻想：MT 挑釁，全員 1 號位'],
+  [tb(96), '爆擊之究極幻想：OT 繼續拿主仇，全員 1 號位'],
   [tb(105), '究極神兵在 A 點前：全員到他右腳前'],
   [tb(108), '大地之重 ×3：右腳→左腳→右腳；烈焰碎擊 8 人分攤'],
   [tb(111), '台風眼（半徑 12 以內）＋中高壓：D4 用低氣壓擋線'],
-  [tb(114), '以太炸彈：OT 撞；其他人順時針繞到西北'],
+  [tb(114), '第 1 個以太炸彈：MT、OT 一起撞；其他人順時針繞到西北'],
+  [tb(116.5), 'MT、OT 到究極神兵兩側放飛翎雨；第 2～4 個以太炸彈 OT 撞'],
   [tb(118), '灼熱咆哮（覺醒）：被點的補師往 C 跑；飛翎雨'],
   [tb(122), '深紅旋風（俯衝）＋泰坦覺醒地裂'],
   [tb(126), '地裂第一波後：踩進第一波的線'],
   [tb(128), '台風眼＋中高壓：灼熱咆哮的補師擋線'],
   [tb(132), '魔導核爆；飛翎雨（往北）'],
-  [tb(143), '究極神兵回到 1 號位，MT 往 A 拉'],
-  [tb(148), '誘導射線（OT）'],
+  [tb(143), '究極神兵回到 1 號位，OT 往 A 拉'],
+  [tb(148), '誘導射線（MT，站人群的另一邊）'],
   [tb(157), '台風眼＋光輝炎柱：台風眼消失後往外走'],
-  [tb(165), '擴散射線（MT）'],
+  [tb(165), '擴散射線（OT）'],
   [tb(168), '台風眼＋火神爆裂：要有群盾或防擊退'],
-  [tb(173), '誘導射線（OT）'],
+  [tb(173), '誘導射線（MT）'],
   [tb(180), '台風眼＋火神爆裂'],
   [tb(185), '亂擊之究極幻想'],
-  [tb(195), '五個敵人出現：非坦克在 A 和究極神兵之間'],
-  [tb(197), '地火噴發 ×4：人群沿東邊往南走'],
-  [tb(198), '分身寒風之歌：MT 擋東南、OT 擋西北'],
-  [tb(200), '花崗石牢：被點的人跑向 2 號標點；羽毛出現'],
-  [tb(203), '迦樓羅大扇形（西北）；光柱點名'],
-  [tb(205), '羽毛逆時針旋轉；飛翎雨 ×2；大龍捲風'],
-  [tb(206), '魔科學激光 ×3：避開 3 條路徑'],
+  [tb(195), '五個敵人出現：非坦克沿西北場邊散開，MT 在 4、OT 在西南'],
+  [tb(197), '地火噴發 ×4：看腳下有沒有圈，全部往 1 走'],
+  [tb(198), '分身寒風之歌：沒被點地火的三人去 OT 身後，OT 開無敵擋兩條'],
+  [tb(200), '花崗石牢：地火三人在 1 放完第 3 顆去 4，被點的人留在 4；羽毛出現'],
+  [tb(203), '地火兩人和 MT 往東北躲；光柱點名'],
+  [tb(205), '羽毛逆時針旋轉；飛翎雨 ×2；大龍捲風；光柱的人去 3'],
+  [tb(206), '全員回 4 打石牢；魔科學激光 ×3：避開 3 條路徑'],
   [tb(213), '全員 1 號位'],
-  [tb(214), '泰坦覺醒地裂；中高壓（OT 擋）；烈焰碎擊 7 人'],
+  [tb(214), '泰坦覺醒地裂；中高壓（MT 擋）；烈焰碎擊 7 人'],
   [tb(221), '魔導核爆；羽毛爆炸；飛翎雨'],
   [tb(231), '究極：OT 坦克 LB3'],
 ];
 const ROLE_DESC = [
-  'P4A 在 1 號位；P4B 開場把究極神兵拉向外並遠離人群吃吸附以太炸彈（0:17 爆炸單吃）；追擊之後的第二次吸附以太炸彈也要離開人群，OT 挑釁後你是第 2 仇恨，吃誘導射線。爆擊：挑釁拿回主仇，2:25 把究極神兵往 A 拉，吃擴散射線。亂擊：擋東南分身的寒風之歌。',
-  'P4A：0:48 用坦克 LB3（終極堡壘）扛究極。P4B 開場拿第 2 仇恨，遠離人群單吃誘導射線；火獄之鎖連你；第二次吸附以太炸彈時挑釁接主仇。爆擊：撞掉 4 個以太炸彈、吃 2 次誘導射線。亂擊：擋西北分身的寒風之歌、用低氣壓擋中高壓；3:51 用坦克 LB3 扛第二次究極。',
-  'P4A：死亡宣告＋擊倒結束後（0:26）立刻用治療 LB3（生命鼓動）解除死亡宣告。爆擊：可能被點灼熱咆哮（往 C 跑、用低氣壓擋第二次中高壓）；火神爆裂前開群體減傷。亂擊可能被點地火噴發、石牢、寒風之歌或光柱。',
-  '跟人群；P4A 時注意 H1 的治療 LB3。爆擊：可能被點灼熱咆哮（往 C 跑、用低氣壓擋第二次中高壓）；火神爆裂前開群體減傷（15 秒蓋兩次）。',
-  '跟人群。亂擊可能被點地火噴發、石牢（跑向 2 號標點）、寒風之歌或光柱。',
-  'P4A：0:38 用近戰 LB3（月遁血祭）擊殺拉哈布雷亞。其餘跟人群。',
-  '追擊之後去 D 點：地火噴發點你，沿場邊往 C 跑（4 次）。',
-  'P4A：0:09 用法系 LB3（萬億核爆）打魔導浮游炮。追擊之後去 B 點：地火噴發點你，沿場邊往 C 跑（4 次）。爆擊：用 P1 遺留的低氣壓擋第一次中高壓。',
+  'P4A 在 1 號位；P4B 開場把究極神兵拉向外，離開人群接吸附以太炸彈，貼上來後回人群、0:17 一起分攤；第二次吸附以太炸彈離開人群單吃，OT 挑釁後你是第 2 仇恨，吃誘導射線。爆擊：第 1 個以太炸彈和 OT 一起撞，之後跟人群；2:27 起站究極神兵東側吃誘導射線。亂擊：開頭站 4 號標點，用低氣壓擋中高壓。',
+  'P4A：0:48 用坦克 LB3（終極堡壘）扛究極。P4B 開場拿第 2 仇恨，遠離人群單吃誘導射線；火獄之鎖連你；第二次吸附以太炸彈時挑釁接主仇，之後一直是你。爆擊：4 個以太炸彈都要撞（第 1 個和 MT 一起），2:25 把究極神兵往 A 拉，吃擴散射線。亂擊：站西南，開無敵擋兩條寒風之歌；3:51 用坦克 LB3 扛第二次究極。',
+  'P4A：死亡宣告＋擊倒結束後（0:26）立刻用治療 LB3（生命鼓動）解除死亡宣告。爆擊：可能被點灼熱咆哮（往 C 跑、用低氣壓擋第二次中高壓）；火神爆裂前開群體減傷。亂擊可能被點地火噴發、石牢（在 4）、寒風之歌（去 OT 身後）或光柱（去 3 再繞回 4）。',
+  '跟人群；P4A 時注意 H1 的治療 LB3。爆擊：可能被點灼熱咆哮（往 C 跑、用低氣壓擋第二次中高壓）；火神爆裂前開群體減傷（15 秒蓋兩次）。亂擊同 H1。',
+  '跟人群。亂擊可能被點地火噴發、石牢（在 4）、寒風之歌（去 OT 身後）或光柱（去 3 再繞回 4）。',
+  'P4A：0:38 用近戰 LB3（月遁血祭）擊殺拉哈布雷亞。其餘跟人群，亂擊同 D1。',
+  '追擊之後去 D 點：地火噴發點你，沿場邊往 C 跑（4 次）。亂擊同 D1。',
+  'P4A：0:09 用法系 LB3（萬億核爆）打魔導浮游炮。追擊之後去 B 點：地火噴發點你，沿場邊往 C 跑（4 次）。爆擊：用 P1 遺留的低氣壓擋第一次中高壓。亂擊同 D1。',
 ];
 
 PHASES.p4 = {
   id: 'p4', name: 'P4 究極神兵', short: '究極神兵', preRoll: -3, end: K.END, maxCharges: 0, chargeLabel: '', aether: 'count',
   bossLook: ['bit', 'lahabrea', 'ultima'], bossR: 4, activeTank: (S) => S.s.tank,
-  waymarks: { 2: [K.WM2[0], K.WM2[1]] },   // 攻略 P4 的 2 號標點（花崗石牢跑這裡）
+  waymarks: { 2: K.M2, 3: K.M3, 4: K.M4 },   // 主攻略的標點
   checkpoints: CHECKPOINTS, cues: CUES, roleDesc: ROLE_DESC,
   roll, setup, build, tick, objectives,
   /** 輪到這個職位用極限技（技能列的 LB 會閃）。 */
   lbDue: (S, slot) => LB_TASKS.some((x) => x.slot === slot && S.t >= x.from && S.t <= x.by && S.lb >= 3),
-  /** 群減、團減留給追擊的十字火焰，補師的群減之後再留給火神爆裂（2:49、3:01），AI 不拿去減魔導核爆。 */
-  mitReserve: (S, slot, id) => (id === 'pmit' && S.t >= tb(110) && S.t < tb(182)) || (GUARD.some((g) => g[1] === id) && S.t < tb(33)),
+  /** 群減、團減留給追擊的十字火焰，補師的群減之後再留給火神爆裂（2:49、3:01），AI 不拿去減魔導核爆；OT 的無敵留給亂擊的寒風之歌。 */
+  mitReserve: (S, slot, id) => (id === 'pmit' && S.t >= tb(110) && S.t < tb(182)) || (GUARD.some((g) => g[1] === id) && S.t < tb(33)) || (slot === OT && id === 'inv' && S.t < tb(200)),
   start: () => all([0, 0]).map((p, i) => [Math.cos(i * 0.8) * 1.2, Math.sin(i * 0.8) * 1.2]),
   rollSummary: (r) => {
     const D8 = (b) => ['A（北）', '東北', 'B（東）', '東南', 'C（南）', '西南', 'D（西）', '西北'][Math.round(U.norm360(b) / 45) % 8];

@@ -211,7 +211,7 @@ P.expect = function (kind, tRes, label, who) {
     this.aiQ.push({ t: Math.max(this.t, tRes - 2.5), fn: () => {
       const c = who ? who() : this.mainTank();
       if (!c.auto || !isTank(c.slot) || SELF_MIT.some((id) => this.hasStatus(c.slot, id))) return;
-      for (const id of ['mit', 'inv']) if (usable(this, c.slot, id)) { this.useSkill(c.slot, id); return; }
+      for (const id of ['mit', 'inv']) if (!(this.phase.mitReserve && this.phase.mitReserve(this, c.slot, id)) && usable(this, c.slot, id)) { this.useSkill(c.slot, id); return; }
     } });
   }
 };

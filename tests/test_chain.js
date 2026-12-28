@@ -12,7 +12,7 @@ for (let slot = 0; slot < 8; slot++) {
       const s = new U.Sim(o);
       while (s.status === 'running') s.step(1 / 60);
       if (s.status !== 'cleared') { ok = false; console.log('FAIL', U.ROLES[slot].key, seed, ph, s.failure.t.toFixed(1), s.failure.cause); break; }
-      if (ph === 'p4' && (s.s.soaks.join() !== '1,1,1,1' || s.aether !== 44)) { ok = false; console.log('FAIL', U.ROLES[slot].key, seed, '四顆以太炸彈應該都是 OT 撞、以太槽 44，實際', s.s.soaks, s.aether); }
+      if (ph === 'p4' && (s.s.soaks.join() !== '2,1,1,1' || s.aether !== 45)) { ok = false; console.log('FAIL', U.ROLES[slot].key, seed, '四顆以太炸彈應該是雙坦、OT、OT、OT 撞、以太槽 45，實際', s.s.soaks, s.aether); }
       prev = s;
     }
     runs++; if (!ok) bad++;
