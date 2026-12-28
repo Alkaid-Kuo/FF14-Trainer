@@ -32,7 +32,7 @@ const LAST = tP(2);
 const END = K.KILL + K.FALL + 0.2;
 /** 全員活著時，打到 KILL 秒剛好打倒（人 × 秒；究極神兵不在場上的時間不算）。 */
 const WORK = (LAST + K.GONE + (K.KILL - LAST - K.BACK)) * 8;
-/** 蠻神順序：第一隻決定後面兩隻（公開模組只有這 3 種，攻略站位是第 3 種）。 */
+/** 蠻神順序：第一隻決定後面兩隻（公開模組與 9 場實戰影片都只有這 3 種，攻略站位是第 3 種）。 */
 const ORDERS = [['garuda', 'ifrit', 'titan'], ['ifrit', 'garuda', 'titan'], ['titan', 'ifrit', 'garuda']];
 const NAME = { garuda: '迦樓羅', ifrit: '伊弗利特', titan: '泰坦' };
 /** 四對以太球（座標取自攻略 F03）。orb：對應 P4 第幾顆以太炸彈；team：第一個去撞的人。 */
