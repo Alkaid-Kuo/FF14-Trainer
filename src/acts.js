@@ -9,8 +9,9 @@ const RE = {
   earth: /Landslide|Buster|Geocrush|Land|Bomb Boulder|Burst|岩石|地裂|大地|石牢|花崗/,
   beam: /誘導射線|青磷|吸附|激光|擴散射線|光柱|魔導炮|薩比克/, rain: /Rain|羽毛雨/, tornado: /Whirlwind|大龍[捲卷]風/, cross: /十字/,
 };
-/** 只是提示（岩石落下的黑環、激光的裂紋），不是判定範圍：結束時沒有特效也沒有聲音。 */
-const isCue = (f) => f.tint === 'drop' || f.tint === 'crack';
+/** 只是提示（岩石落下的黑環、激光的裂紋、究極神兵縮成的光球、狂暴時抓人的光球），不是判定範圍：結束時沒有特效也沒有聲音。 */
+const CUE_TINT = new Set(['drop', 'crack', 'warp', 'cage']);
+const isCue = (f) => CUE_TINT.has(f.tint);
 const element = (f) => { const L = f.label || ''; return RE.fire.test(L) ? 'fire' : RE.wind.test(L) ? 'wind' : RE.earth.test(L) || f.tint === 'earth' ? 'earth' : 'magic'; };
 const WHO = { garuda: '迦樓羅', ifrit: '伊弗利特', titan: '泰坦', ultima: '究極神兵', lahabrea: '拉哈布雷亞' };
 // 讀條名稱 → 動作。null：施放的不是本體（台風眼、飛翎雨、中高壓由看不見的分身放），本體不做動作；大地粉碎時泰坦跳到空中，由模擬端控制高度

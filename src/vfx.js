@@ -236,6 +236,26 @@ function crackCue(f) {
   const g = new T.Group(), m = new T.Mesh(geo, mt); m.rotation.x = -PI / 2; m.position.y = 0.09; g.add(m); g.renderOrder = 2;
   return { obj: g, set: (t) => { mt.uniforms.uP.value = t; } };
 }
+/** 究極神兵縮成光球、光球再出現（影片核對第 4 節）：白光球，外面一層紫藍電光。t：0～1。 */
+function warpCue(f) {
+  const g = new T.Group(), core = ball('white'), glow = ball('spirit'), grow = f.label === '光球出現'; core.position.y = glow.position.y = 3.6; g.add(glow, core);
+  return { obj: g, set: (t) => {
+    const s = grow ? 0.4 + 2.8 * t : t < 0.75 ? f.r - (f.r - 1.1) * Math.pow(t / 0.75, 0.6) : 1.1 * (1 - (t - 0.75) / 0.25);
+    core.scale.setScalar(Math.max(0.01, s)); glow.scale.setScalar(Math.max(0.01, s * (1.35 + 0.12 * Math.sin(t * 60))));
+  } };
+}
+/** 狂暴時把人抓到半空的光球：先是白光球，約 1 秒後變成橘色的格狀球殼（影片核對第 4 節）。t：0～1，結束時被光束打爆。 */
+function cageCue(f) {
+  const g = new T.Group(), white = ball('white'), shell = new T.Mesh(new T.IcosahedronGeometry(1, 2), new T.MeshBasicMaterial({ color: 0xffa04a, wireframe: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false }));
+  const skin = new T.Mesh(new T.SphereGeometry(0.98, 28, 18), new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false }));
+  const beam = new T.Mesh(new T.CylinderGeometry(0.1, 0.1, 9, 12, 1, true), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false })); beam.position.y = 4.5;
+  g.add(white, skin, shell, beam); for (const o of [white, skin, shell]) o.position.y = 3.4; g.renderOrder = 4;
+  return { obj: g, set: (t) => {
+    const k = Math.max(0, Math.min(1, (t - 0.3) / 0.12)); white.visible = k < 1; white.scale.setScalar(Math.max(0.01, f.r * Math.min(1, t * 9) * (1 - k * 0.5)));
+    shell.visible = skin.visible = k > 0; shell.scale.setScalar(f.r); skin.scale.setScalar(f.r); shell.rotation.y = t * 3; shell.material.opacity = 0.75 * k; skin.material.opacity = 0.16 * k; beam.material.opacity = 0.5 * k;
+  } };
+}
+const CUES = { drop: dropCue, crack: crackCue, warp: warpCue, cage: cageCue };
 /** 俯衝時罩在頭前面的火焰彈頭：半個拉長的球殼，開口朝後。 */
 const SHELL = (() => { const g = new T.SphereGeometry(1, 40, 20, 0, PI * 2, 0, PI * 0.56); g.rotateX(PI / 2); g.scale(2.5, 2.4, 5.2); g.userData.shared = true; return g; })();
 function comet(el) {
@@ -285,5 +305,5 @@ function moat(r0, r1, warn) {
   const m = new T.Mesh(new T.RingGeometry(r0, r1, 128, 1), mt); m.rotation.x = -PI / 2; return m;
 }
 
-root.UWU_VFX = { TIME, EL, NOISE, SHAPE, SHAPE_VERT, shapeUniforms, shapeGeo, scorch, column, spikes, debris, lance, breath, dropCue, crackCue, comet, ball, wave, roar, moat, funnel };
+root.UWU_VFX = { TIME, EL, NOISE, SHAPE, SHAPE_VERT, shapeUniforms, shapeGeo, scorch, column, spikes, debris, lance, breath, cue: (f) => CUES[f.tint](f), comet, ball, wave, roar, moat, funnel };
 })(window);

@@ -27,6 +27,7 @@ const K = {
   PLAN_R: 17.2, PLAN_MARGIN: 1.3,
   // P4C 爆擊之究極幻想
   EYE_IN: 12, WOL_R: 6, CRUSH_R: 4, CRUSH_NEED: 6, MESO_R: 3, PASS_HALF: 1.0, WIND_R: 14,
+  AETHER0: 40,                                // 撞球之前的以太槽（影片在 P5 開頭看到 44～45，扣掉撞球的 4～5 人推回來）
   ORB: [3.2, -5.0], ORB_TOUCH: 1.4, ORB_SOAK: 2.2, ORB_BLAST: 6.0, ORB_LIFE: 5.5,
   PLUME_C_R: 8, DIFF_HALF: PI / 3, DIFF_LEN: 18, VULCAN_KB: 15,
   // P4D 亂擊之究極幻想
@@ -91,7 +92,7 @@ function setup(S) {
   s.ultima = S.actor('ultima', '究極神兵', 0, -9.2, 0);
   s.ultima.visible = false; s.ultima.targetable = false;
   s.bits = []; s.laha = null; s.garuda = null; s.ifrit = null; s.titan = null; s.clones = [];
-  s.charges = 0; s.woken = false; s.aether = 0;
+  s.charges = 0; s.woken = false; s.aether = K.AETHER0; s.soaks = [0, 0, 0, 0];      // soaks：每顆以太炸彈撞了幾人，帶到 P5 決定以太球多久融合
   s.orbs = []; s.feathers = []; s.featherOn = false; s.steer = []; s.meso = {}; s.mesoBy = {}; s.mesoLog = []; s.songs = [null, null]; s.gw = [null, null];
   s.searWho = null; s.gaolWho = null; s.pillarWho = null;
   for (const k of [OT, H1, H2, D4]) S.chars[k].thermal = 1;   // P1 遺留的低氣壓（擋中高壓用）
@@ -516,12 +517,12 @@ function build(S) {
   meso('m1', tb(111), tb(117), AN.meso[0], [D4, H2, H1, D3, D1, D2], '第一次（D4）');
   steer(tb(114.05), tb(117), (S2) => (S2.s.meso.m1 ? S2.s.meso.m1.by : null), mesoSpot('m1', 10));
   // 以太炸彈：究極神兵左腳前，OT 撞掉（tick 判定）
-  const orb = (t) => at(t, () => {
+  const orb = (t, idx) => at(t, () => {
     const a = S.actor('orb', '以太炸彈', K.ORB[0], K.ORB[1], 0); a.targetable = false;
-    s.orbs.push({ a, t0: t, until: t + K.ORB_LIFE, popped: false });
+    s.orbs.push({ a, idx, t0: t, until: t + K.ORB_LIFE, popped: false });
     S.log('究極神兵在左腳前放置以太炸彈：OT 去撞掉（其他人離遠一點）', -1, true);
   });
-  [114, 120, 127, 133].forEach((t) => orb(tb(t)));
+  [114, 120, 127, 133].forEach((t, i) => orb(tb(t), i));
   // 伊弗利特：灼熱咆哮（覺醒）點名 1 名補師，每 6 秒一次大範圍（半徑 14）
   at(tb(118), () => {
     s.searWho = S.pickAlive(AN.sear, [H1, H2, D4, D3, D1, D2]);
@@ -1068,9 +1069,9 @@ function popOrb(S, o, by) {
   S.addFx({ kind: 'circle', x: p.x, z: p.z, r: K.ORB_BLAST, t0: S.t, t1: S.t + 0.4, label: '以太炸彈爆炸', tint: 'meso', harmless: true });
   S.sound('boom');
   by.stats.orbPops = (by.stats.orbPops || 0) + 1;
-  // 每有一人撞球，以太槽 +1（帶到 P5：槽數越多，以太球越晚融合）；究極神兵會向撞球的人連一條紫線
+  // 每有一人撞球，以太槽 +1，P5 對應的那對以太球也會晚一點融合；究極神兵會向撞球的人連一條紫線
   const soak = S.alive().filter((c) => dist(c.pos, p) <= K.ORB_SOAK);
-  S.s.aether += soak.length;
+  S.s.aether += soak.length; S.s.soaks[o.idx] = soak.length;
   S.tethers.push({ kind: 'aether', t0: S.t, t1: S.t + 2.5, ends: () => soak.filter((c) => c.alive).map((c) => [S.s.ultima.pos, c.pos]) });
   for (const c of S.alive()) {
     if (dist(c.pos, p) > K.ORB_BLAST) continue;
@@ -1078,7 +1079,7 @@ function popOrb(S, o, by) {
     S.damage(c, 30, '以太炸彈爆炸（離撞球的人太近）');
     c.stats.orbHits = (c.stats.orbHits || 0) + 1;
   }
-  S.log(`${by.key} 撞掉以太炸彈（以太槽 ${S.s.aether}）`, by.slot);
+  S.log(`${by.key} 撞掉以太炸彈（${soak.length} 人，以太槽 ${S.s.aether}）`, by.slot);
 }
 /** 羽毛雨離開位置：以攻略位置為準，但自動與鎖定位置拉開距離。 */
 function repel(p, spots, minD) {

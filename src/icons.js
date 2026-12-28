@@ -176,6 +176,25 @@ function zoneDisc() {
     ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
   });
 }
+/** 狂暴的大法陣：外圈藍色水波，中間黑底白紋（影片核對第 4 節）。小圓另外畫。 */
+function sigil() {
+  return make('sigil', 1024, 1024, (ctx) => {
+    ctx.translate(512, 512);
+    const ring = (r, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke(); };
+    const water = ctx.createRadialGradient(0, 0, 390, 0, 0, 508); water.addColorStop(0, 'rgba(30,110,230,0.95)'); water.addColorStop(0.55, 'rgba(60,170,255,0.8)'); water.addColorStop(1, 'rgba(60,160,255,0)');
+    ctx.fillStyle = water; ctx.beginPath(); ctx.arc(0, 0, 508, 0, Math.PI * 2); ctx.fill();
+    for (let k = 0; k < 7; k++) {      // 水波：半徑微微起伏的亮線
+      ctx.beginPath(); for (let i = 0; i <= 240; i++) { const a = i / 240 * Math.PI * 2, r = 398 + k * 15 + Math.sin(a * (9 + k * 2) + k * 1.7) * 5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      ctx.strokeStyle = `rgba(200,235,255,${0.75 - k * 0.09})`; ctx.lineWidth = 3; ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(8,8,14,0.93)'; ctx.beginPath(); ctx.arc(0, 0, 392, 0, Math.PI * 2); ctx.fill();
+    ring(388, 8, '#ffffff'); ring(372, 3, '#dfe6ff'); ring(262, 4, '#ffffff'); ring(150, 6, '#ffffff'); ring(136, 2, '#dfe6ff');
+    ctx.strokeStyle = 'rgba(240,244,255,0.9)'; ctx.lineWidth = 3;
+    for (const step of [2, 3]) { ctx.beginPath(); for (let i = 0; i <= 7; i++) { const a = -Math.PI / 2 + i * step * 2 * Math.PI / 7; ctx.lineTo(Math.cos(a) * 262, Math.sin(a) * 262); } ctx.stroke(); }
+    for (let i = 0; i < 56; i++) { const a = i / 56 * Math.PI * 2, r1 = i % 2 ? 352 : 336; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 370, Math.sin(a) * 370); ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.stroke(); }
+    for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; ctx.beginPath(); ctx.arc(Math.cos(a) * 316, Math.sin(a) * 316, 13, 0, Math.PI * 2); ctx.stroke(); }
+  });
+}
 /** 場地標點 A/B/C/D/1（FF14 風格：發光外圈＋字）。 */
 function waymark(letter, color) {
   return make('wm-' + letter, 256, 256, (ctx) => {
@@ -297,7 +316,7 @@ function goldRing() {
 
 // ------------------------------------------------------------------ 預警色（2D／3D 共用；四個階段的地面都要看得清楚）
 //   紅色系＝不能站（danger 一般、fire 灼熱、earth 岩石；偏緋紅，才不會跟 P3 的橘色地面混在一起），黃＝分攤、綠＝擋線、紫＝中高壓連線、藍＝羽毛雨
-const TINT = { danger: 0xf40046, fire: 0xff1670, earth: 0xe0004e, share: 0xffd92e, line: 0x3fe8a0, meso: 0xc47bff, rain: 0x8fd0ff, good: 0x5ab4ff, drop: 0x0a0608, crack: 0xffe9a8 };
+const TINT = { danger: 0xf40046, fire: 0xff1670, earth: 0xe0004e, share: 0xffd92e, line: 0x3fe8a0, meso: 0xc47bff, rain: 0x8fd0ff, good: 0x5ab4ff, drop: 0x0a0608, crack: 0xffe9a8, warp: 0x9fb4ff, cage: 0xffa04a };
 
-root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, zoneDisc, waymark, targetRing, RING_R, ground, barrier, fireWall, goldRing, TINT };
+root.UWU_ICONS = { marker, stackRing, chevrons, softDot, feather, zoneDisc, sigil, waymark, targetRing, RING_R, ground, barrier, fireWall, goldRing, TINT };
 })(window);

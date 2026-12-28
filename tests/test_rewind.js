@@ -62,7 +62,7 @@ for (let seed = 1; seed <= N; seed++) {
     check(`完整體驗 種子 ${seed} 第 ${ci + 1} 階段 AI 通過`, run.sim.status === 'cleared', run.sim.failure);
     if (ci === CHAIN.length - 1) break;
     const prev = run.sim;
-    run.tape.next({ startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0, dead: [], lb: prev.lb, aether: prev.aether, carry: prev.chars.map((c) => { const o = {}; for (const k of Object.keys(c.cd)) if (c.cd[k] > prev.t) o[k] = c.cd[k] - prev.t; return o; }) });
+    run.tape.next({ startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0, dead: [], lb: prev.lb, aether: prev.aetherCarry, carry: prev.chars.map((c) => { const o = {}; for (const k of Object.keys(c.cd)) if (c.cd[k] > prev.t) o[k] = c.cd[k] - prev.t; return o; }) });
     run.sim = run.tape.play(run.tape.seg, Infinity).sim; run.sim.setPlayerAuto(true); run.tape.op('auto', true);
   }
   for (const ci of CHAIN.keys()) { const r = run.tape.seek(ci, marks[ci][0]); check(`完整體驗 種子 ${seed} 倒回第 ${ci + 1} 階段`, sig(r.sim) === marks[ci][1] && r.tape.segs.length === ci + 1); }

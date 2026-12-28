@@ -565,7 +565,7 @@ function guestTick(now, dt) {
   if (!mir) return;
   mir.frame(now, dt);
   const me = mir.pc;
-  if (mir.teleport) { mir.teleport = false; snapMe(); }
+  if (mir.teleport || mir.statuses.some((x) => x.slot === me.slot && x.id === 'lifted')) { mir.teleport = false; snapMe(); }   // 復活、狂暴時被抓走：照房主的位置
   const mine = !N.spectate && me.alive && !me.auto;
   if (!mine || S.phase !== 'running') { N.acc = 0; if (mine) { me.prev.x = me.pos.x; me.prev.z = me.pos.z; me.walk = 0; } return; }
   N.acc = Math.min(0.25, N.acc + dt);
@@ -698,7 +698,7 @@ function advanceChain() {
   // 位置、倒地者、極限技量表、技能冷卻、以太槽都延續到下一階段
   const extra = {
     startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0,
-    dead: prev.chars.filter((c) => !c.alive).map((c) => c.slot), lb: prev.lb, aether: prev.aether,
+    dead: prev.chars.filter((c) => !c.alive).map((c) => c.slot), lb: prev.lb, aether: prev.aetherCarry,
     carry: prev.chars.map((c) => { const o = {}; for (const k of Object.keys(c.cd)) if (c.cd[k] > prev.t) o[k] = c.cd[k] - prev.t; return o; }),
   };
   if (S.tape) S.tape.next(extra);
@@ -1218,13 +1218,13 @@ function updateHud() {
     hud.charge = chk;
   }
 
-  // 以太槽：P4 累積撞球數；P5 顯示槽數，究極神兵回到北側後改成充能進度，另外顯示他剩下的血量
+  // 以太槽 0～100：P4 每一人撞球 +1、P5 吸收蠻神與倒地會增加，最後每秒增加；P5 另外顯示究極神兵剩下的血量
   if (PH().aether) {
-    const g = sim.gauge, u = PH().aether === 'gauge' ? sim.actors.find((a) => a.look === 'ultima') : null, hp = u ? Math.ceil(u.hp * 100) : -1, key = `${sim.aether}|${g === null ? '' : Math.floor(g * 100)}|${hp}`;
+    const g = sim.gauge, u = PH().aether === 'gauge' ? sim.actors.find((a) => a.look === 'ultima') : null, hp = u ? Math.ceil(u.hp * 100) : -1, n = Math.floor(sim.aether + 1e-6), key = `${n}|${g === null}|${hp}`;
     if (key !== hud.aether) {
       hud.aether = key;
-      $('ae-n').textContent = g === null ? sim.aether + ' 格' : Math.floor(g * 100) + '%';
-      $('ae-g').style.transform = `scaleX(${g === null ? Math.min(1, sim.aether / 8) : g})`; $('aether').classList.toggle('hot', g !== null);
+      $('ae-n').textContent = n + '／100';
+      $('ae-g').style.transform = `scaleX(${n / 100})`; $('aether').classList.toggle('hot', g !== null);
       $('ae-boss').hidden = !u;
       if (u) { $('ae-hp').textContent = hp + '%'; $('ae-h').style.transform = `scaleX(${u.hp})`; }
     }

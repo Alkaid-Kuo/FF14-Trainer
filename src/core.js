@@ -209,7 +209,7 @@ class Sim {
     this.tankSwap = null;              // 倒地過的坦克：另一位坦克接手拉怪，直到下一次走位時他已起身
     this.guides = ROLES.map(() => ({ cur: null, next: null }));   // 每個職位各自的教學指引（連線時每人看自己的）
     this.s = {};                       // 階段自訂狀態
-    this.carryAether = opts.aether === undefined ? null : opts.aether;   // 上一階段帶來的以太槽（null＝單獨練這個階段）
+    this.carryAether = opts.aether === undefined ? null : opts.aether;   // P4 帶來的以太槽 { gauge, soaks }（null＝單獨練這個階段）
     this.roll = this.phase.roll(this.seed);
 
     const start = opts.startPos || this.phase.start(this.roll);
@@ -625,8 +625,10 @@ class Sim {
 
   get charges() { return this.s.charges || 0; }
   get woken() { return !!this.s.woken; }
-  /** 以太槽：P4 撞以太炸彈累積的格數；gauge 是 P5 結尾的充能進度（0～1，還沒開始是 null）。 */
+  /** 以太槽（0～100）；gauge 是 P5 結尾開始充能後的進度（0～1，還沒開始是 null）。 */
   get aether() { return this.s.aether || 0; }
+  /** 帶到下一階段的以太槽：數值與 P4 每顆以太炸彈撞了幾人（只有 P4 有，其他階段是 null）。 */
+  get aetherCarry() { return this.s.soaks === undefined ? null : { gauge: this.s.aether, soaks: this.s.soaks.slice() }; }
   get gauge() { return this.s.gauge === undefined ? null : this.s.gauge; }
   /** 結算檢查（slot 省略＝本機玩家）。 */
   objectives(slot) { return this.phase.objectives(this, slot === undefined ? this.playerSlot : slot); }

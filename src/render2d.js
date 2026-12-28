@@ -92,7 +92,7 @@ class Renderer2D {
     if (root.UWU_ACTS.isCue(f)) return;
     const L = f.label || '';
     const fire = RE.fire.test(L), wind = !fire && RE.wind.test(L);
-    const col = fire ? [255, 140, 50] : wind ? [210, 248, 255] : /激光/.test(L) ? [255, 200, 60] : (TINTS[f.tint] || TINTS.danger);
+    const col = fire ? [255, 140, 50] : wind ? [210, 248, 255] : /激光/.test(L) ? [255, 200, 60] : /以太球/.test(L) ? [92, 240, 176] : (TINTS[f.tint] || TINTS.danger);
     const area = f.kind === 'circle' ? PI * f.r * f.r : f.kind === 'ring' ? PI * (f.r * f.r - f.inner * f.inner) : f.kind === 'cone' ? f.half * f.len * f.len : f.len * f.w;
     const n = Math.min(120, 10 + area * 0.25);
     for (let i = 0; i < n; i++) {
@@ -167,6 +167,11 @@ class Renderer2D {
         ctx.fillStyle = g; ctx.strokeStyle = `rgba(200,120,200,${0.9 * fade})`; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(X(z.x), Z(z.z), z.r * scale, 0, PI * 2); ctx.fill(); ctx.stroke();
         if (!mini && z.label) { ctx.fillStyle = `rgba(240,200,240,${fade})`; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(z.label, X(z.x), Z(z.z) - z.r * scale - 4); }
+        continue;
+      }
+      if (z.style === 'sigil') {
+        const up = Math.min(1, (t - z.t0) / 1.6), R = z.r * 1.95 * scale; ctx.save(); ctx.globalAlpha = up; ctx.translate(X(z.x), Z(z.z)); ctx.rotate(tsec * -0.12); ctx.drawImage(IC.sigil(), -R, -R, R * 2, R * 2); ctx.restore();
+        for (let i = 0; i < 8; i++) { const q = root.UWU_P5.seat(i, i === 7); ctx.fillStyle = i === z.lit ? 'rgba(255,255,255,0.95)' : `rgba(170,210,255,${0.45 * up})`; ctx.strokeStyle = `rgba(230,240,255,${0.9 * up})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X(q.x), Z(q.z), 1.3 * scale, 0, PI * 2); ctx.fill(); ctx.stroke(); }
         continue;
       }
       const on = z.active !== false;
@@ -317,6 +322,13 @@ class Renderer2D {
       ctx.fillStyle = `rgba(255,255,255,${Math.max(0, 0.9 - p * 2)})`; ctx.beginPath(); ctx.arc(0, 0, f.r * 0.4 * scale, 0, PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(255,242,220,0.6)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, r, 0, PI * 2); ctx.stroke();
       ctx.strokeStyle = 'rgba(10,6,8,0.95)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r, 0, PI * 2); ctx.stroke();
+      ctx.restore(); return;
+    }
+    if (f.tint === 'warp' || f.tint === 'cage') {      // 光球：究極神兵縮成的、或抓著人的
+      const cage = f.tint === 'cage', r = scale * (cage ? f.r : f.label === '光球出現' ? 0.4 + 2.8 * p : Math.max(0.05, f.r * (1 - p))), g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.3), hot = cage && p > 0.35;
+      g.addColorStop(0, hot ? 'rgba(255,190,110,0.35)' : 'rgba(255,255,255,0.95)'); g.addColorStop(0.7, hot ? 'rgba(255,150,60,0.3)' : 'rgba(170,190,255,0.7)'); g.addColorStop(1, 'rgba(120,120,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 1.3, 0, PI * 2); ctx.fill();
+      if (hot) { ctx.strokeStyle = 'rgba(255,170,80,0.95)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, r, 0, PI * 2); ctx.stroke(); }
       ctx.restore(); return;
     }
     ctx.rotate(PI / 2 - f.rot);
@@ -487,6 +499,13 @@ class Renderer2D {
         ctx.fillStyle = `rgba(255,80,60,${0.6 + 0.4 * Math.abs(Math.sin(tsec * 6))})`; ctx.beginPath(); ctx.arc(0, r * 0.3, r * 0.28, 0, PI * 2); ctx.fill();
         ctx.restore();
         this.hpBar(ctx, px, pz - r * 1.6, r * 2.2, a.hp);
+        break;
+      }
+      case 'darkorb': {      // 先是紫色泡泡，再變成黑球紫邊
+        const r = 0.9 * scale, k = a.hp;
+        ctx.fillStyle = `rgba(170,100,255,${0.4 * (1 - k * 0.6)})`; ctx.beginPath(); ctx.arc(px, pz, r * 1.25, 0, PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(8,4,14,${k})`; ctx.strokeStyle = 'rgba(190,110,255,0.95)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(px, pz, r, 0, PI * 2); ctx.fill(); ctx.stroke();
+        label(a.name, r);
         break;
       }
       case 'orb': {

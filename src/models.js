@@ -39,6 +39,16 @@ function shard() {
   o.position.y = 1.3; o.castShadow = true; float.add(o); group.add(float);
   return { group, float, mats, kind: 'shard' };
 }
+/** P5 以太球：先是紫色半透明的泡泡，之後變成黑球、紫色邊（ripe：0～1）。 */
+function darkorb() {
+  const basic = (o) => new T.MeshBasicMaterial(Object.assign({ transparent: true, depthWrite: false }, o));
+  const mats = { bubble: glowMat(0xa060ff, 0.9, { transparent: true, opacity: 0.4, depthWrite: false }), core: basic({ color: 0x07030c, depthWrite: true }), rim: basic({ color: 0xb45cff, side: T.BackSide, blending: T.AdditiveBlending, toneMapped: false }) };
+  const group = new T.Group(), float = new T.Group(), ball = new T.SphereGeometry(1, 32, 20); group.add(float);
+  const core = new T.Mesh(ball, mats.core), rim = new T.Mesh(ball, mats.rim), bubble = new T.Mesh(ball, mats.bubble); core.scale.setScalar(0.86); rim.scale.setScalar(1.02); bubble.scale.setScalar(0.95);
+  float.add(core, rim, bubble); float.position.y = 1.4;
+  const ripe = (k) => { mats.core.opacity = k; core.visible = k > 0.02; mats.rim.opacity = k; mats.bubble.opacity = 0.42 * (1 - k * 0.92); };
+  return { group, float, mats, ripe, kind: 'darkorb' };
+}
 /** 以太炸彈：浮空的紫色能量球（外殼半透明）。 */
 function orb() {
   const mats = { core: glowMat(0xc27aff, 2.6, { transparent: true, opacity: 0.95 }), shell: glowMat(0x8a4ad8, 0.9, { transparent: true, opacity: 0.3, depthWrite: false }) };
@@ -49,5 +59,5 @@ function orb() {
   return { group, float, mats, kind: 'orb' };
 }
 
-root.UWU_MODELS = { hook, RIM, setFade, shard, orb };
+root.UWU_MODELS = { hook, RIM, setFade, shard, orb, darkorb };
 })(window);

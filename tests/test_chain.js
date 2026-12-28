@@ -8,11 +8,11 @@ for (let slot = 0; slot < 8; slot++) {
     let prev = null, ok = true;
     for (const ph of CHAIN) {
       const o = { phase: ph, seed: seed * 31 + slot * 7 + CHAIN.indexOf(ph), playerSlot: slot, autoPlayer: true, variant: ph === 'p3' ? 'regular' : null };
-      if (prev) Object.assign(o, { startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0, lb: prev.lb, aether: prev.aether });
+      if (prev) Object.assign(o, { startPos: prev.chars.map((c) => [c.pos.x, c.pos.z]), preRoll: 0, lb: prev.lb, aether: prev.aetherCarry });
       const s = new U.Sim(o);
       while (s.status === 'running') s.step(1 / 60);
       if (s.status !== 'cleared') { ok = false; console.log('FAIL', U.ROLES[slot].key, seed, ph, s.failure.t.toFixed(1), s.failure.cause); break; }
-      if (ph === 'p4' && s.aether !== 4) { ok = false; console.log('FAIL', U.ROLES[slot].key, seed, '以太槽應該是 4（OT 撞 4 顆），實際', s.aether); }
+      if (ph === 'p4' && (s.s.soaks.join() !== '1,1,1,1' || s.aether !== 44)) { ok = false; console.log('FAIL', U.ROLES[slot].key, seed, '四顆以太炸彈應該都是 OT 撞、以太槽 44，實際', s.s.soaks, s.aether); }
       prev = s;
     }
     runs++; if (!ok) bad++;

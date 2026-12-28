@@ -172,7 +172,7 @@ const MAIN_BOSS = new Set(['garuda', 'ifrit', 'titan', 'ultima']);
 const BOSSES = new Set(['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'ultima', 'lahabrea']), FLYERS = new Set(['garuda', 'sister']);   // 出現與消失有過場的；其中會往上飛走、從天上降下的
 const CINE_ACT = { garuda: 'blast', ifrit: 'howl', titan: 'slide', ultima: 'ultima' };
 const OCCLUDE_R = { garuda: 1.6, sister: 1.2, ifrit: 2.0, ifrit_clone: 1.7, titan: 3.0, ultima: 2.8 };   // 會擋住自己時淡出的半徑
-const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.6, lahabrea: 0.8, bit: 0.5, orb: 0.8, feather: 0.7 };
+const BLOB_R = { garuda: 1.7, sister: 1.2, ifrit: 2.6, ifrit_clone: 2.2, titan: 3.2, bomb: 1.0, gaol: 1.3, spiny: 0.6, plume: 0.4, nail: 1.2, shard: 0.4, ultima: 3.6, lahabrea: 0.8, bit: 0.5, orb: 0.8, darkorb: 0.8, feather: 0.7 };
 /** 準備畫面展示用：動作、鏡頭方向、距離、看的高度。 */
 const CINE = { garuda: { anim: 'Garuda', yaw: 0.35, dist: 15, y: 4.6 }, ifrit: { anim: 'Ifrit', yaw: 0.5, dist: 15.5, y: 4.0 }, titan: { anim: 'Titan', yaw: 0.35, dist: 17, y: 4.6 }, ultima: { anim: 'Ultima', yaw: 0.45, dist: 20, y: 5.6 },
   trio: { yaw: 0.08, dist: 23, y: 5.2, parts: [['titan', 0.4, -4.2, 0], ['garuda', -6.0, 0.6, 0.3], ['ifrit', 6.2, 1.0, -0.35]] } };   // P5：三神站在一起，輪流做動作
@@ -293,7 +293,7 @@ class Renderer3D {
       編好的暫存物件保留（隱藏）到下一次預熱，材質沒被釋放，著色器才會留在快取裡。 */
   prewarm() {
     const old = this.warm;
-    const made = ['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'bomb', 'gaol', 'spiny', 'plume', 'nail', 'shard', 'orb', 'feather', 'ultima', 'lahabrea', 'bit'].map((look) => this.makeActor({ look, name: look, tint: '#e0b25a', blue: false }));
+    const made = ['garuda', 'sister', 'ifrit', 'ifrit_clone', 'titan', 'bomb', 'gaol', 'spiny', 'plume', 'nail', 'shard', 'orb', 'darkorb', 'feather', 'ultima', 'lahabrea', 'bit'].map((look) => this.makeActor({ look, name: look, tint: '#e0b25a', blue: false }));
     made.push(this.makeActor({ look: 'ifrit_clone', name: 'b', blue: true }));
     const fakes = [
       { kind: 'circle', r: 3, tint: 'danger' }, { kind: 'circle', r: 3, tint: 'share' }, { kind: 'rect', len: 10, w: 4, tint: 'line' },
@@ -451,6 +451,7 @@ class Renderer3D {
       case 'lahabrea': m = MD.lahabrea(); break;
       case 'bit': m = MD.bit(); break;
       case 'orb': m = MD.orb(); break;
+      case 'darkorb': m = MD.darkorb(); break;
       case 'feather': m = MD.plume(0xc8f59a, 0x3a9a2a); m.float.scale.setScalar(1.9); break;
       default: m = MD.shard(); break;
     }
@@ -519,6 +520,14 @@ class Renderer3D {
     this.scene.add(group);
     return group;
   }
+  /** 狂暴的大法陣：外圈 7 個發光小圓，正中央一個；z.lit＝正在處決的那個（7 是中央）。 */
+  makeSigil(z) {
+    const group = new T.Group(), R = z.r * 1.95, flat = (geo, o, y) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial(Object.assign({ transparent: true, depthWrite: false, toneMapped: false }, o))); m.rotation.x = -PI / 2; m.position.y = y; return m; };
+    const disc = flat(new T.CircleGeometry(R, 96), { map: canvasTex(IC.sigil()) }, 0.05); disc.renderOrder = 1; group.add(disc);
+    const seats = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const p = root.UWU_P5.seat(i, i === 7), m = flat(new T.CircleGeometry(1.35, 40), { map: this.texZone, color: 0xbfe0ff, blending: T.AdditiveBlending }, 0.07); m.position.x = p.x; m.position.z = p.z; m.renderOrder = 2; group.add(m); return m; });
+    group.userData = { disc, seats }; this.scene.add(group);
+    return group;
+  }
   /** 場地縮小：外圈危險區（預告＝半透明紅色，生效＝亮黃綠色熔岩＋新的紫色電網；不閃爍）。 */
   updateShrink(sk, t) {
     if (!sk || t < sk.warn) { if (this.shrinkObj) this.shrinkObj.visible = false; return; }
@@ -560,6 +569,11 @@ class Renderer3D {
     for (const [a, info] of this.actorObjs) for (const k in RAID) { const r = info.acts[k]; if (r && r.a >= 0 && Math.abs(r.rel) < 0.75 && (!best || Math.abs(r.rel) < Math.abs(best.rel))) best = { rel: r.rel, k, x: a.pos.x, z: a.pos.z }; }
     if (best) RAID[best.k].call(this, best.x, best.z, power);
   }
+  /** 究極神兵全身發光（回到北側後、以太槽充滿時）：紫紅閃光＋白光柱。 */
+  surgeFx(sim, power) {
+    const u = sim.actors.find((a) => a.look === 'ultima');
+    this.play(VF.column('white', u.pos.x, u.pos.z, 4.2, 17), 1.2); this.play(VF.wave('magic', u.pos.x, u.pos.z, 1.5, 26, 8), 1.1); this.flashUp(0.9 * power);
+  }
   /** 畫面瞬間變亮再退掉（k：0～1）。 */
   flashUp(k) { this.flash = Math.max(this.flash || 0, k); }
   /** 某個動作進行到距離判定 when 秒時回傳 true（每次出招只有一次）。 */
@@ -599,7 +613,7 @@ class Renderer3D {
   // ---------------------------------------------------------------- 預警圈
   buildFx(f) {
     if (AC.isCue(f)) {
-      const c = f.tint === 'drop' ? VF.dropCue(f) : VF.crackCue(f); c.obj.position.set(f.x, 0, f.z); if (f.kind === 'rect') c.obj.rotation.y = f.rot - PI / 2;
+      const c = VF.cue(f); c.obj.position.set(f.x, 0, f.z); if (f.kind === 'rect') c.obj.rotation.y = f.rot - PI / 2;
       c.obj.userData = { cue: c }; this.scene.add(c.obj); return c.obj;
     }
     const tint = /Searing/.test(f.label) ? TINT.fire : (TINT[f.tint] || TINT.danger);
@@ -694,8 +708,8 @@ class Renderer3D {
     const L = f.label || '';
     const area = f.kind === 'circle' ? PI * f.r * f.r : f.kind === 'ring' ? PI * (f.r * f.r - f.inner * f.inner) : f.kind === 'cone' ? f.half * f.len * f.len : f.len * f.w;
     const n = Math.min(220, 18 + area * 0.5);
-    const gold = /激光/.test(L), beam = !gold && RE.beam.test(L), el = gold ? 'gold' : beam ? 'beam' : elementOf(f), fire = el === 'fire', wind = el === 'wind', rain = RE.rain.test(L);
-    const col = new T.Color(fire ? 0xff7a2a : wind ? 0xbff6ff : rain ? 0xbfe4ff : el === 'earth' ? 0xc8702c : gold ? 0xffc83c : beam ? 0x7fe6ff : (TINT[f.tint] || TINT.danger));
+    const gold = /激光/.test(L), beam = !gold && RE.beam.test(L), el = gold ? 'gold' : beam ? 'beam' : /以太球/.test(L) ? 'gale' : elementOf(f), fire = el === 'fire', wind = el === 'wind', rain = RE.rain.test(L);
+    const col = new T.Color(fire ? 0xff7a2a : wind ? 0xbff6ff : rain ? 0xbfe4ff : el === 'earth' ? 0xc8702c : gold ? 0xffc83c : beam ? 0x7fe6ff : el === 'gale' ? 0x5cf0b0 : (TINT[f.tint] || TINT.danger));
     const col2 = new T.Color(fire ? 0xffd27a : el === 'earth' ? 0x8a6a4c : 0xffffff);
     for (let i = 0; i < n; i++) {
       const [x, z] = this.samplePoint(f);
@@ -1136,6 +1150,9 @@ class Renderer3D {
         m.float.position.y = 1.4 + Math.sin(tsec * 2.2 + a.pos.x) * 0.15; m.float.rotation.y = tsec * 1.2;
         m.mats.core.emissiveIntensity = 2.0 + Math.sin(tsec * 6) * 0.8;
         if (dts > 0 && Math.random() < 0.3) this.sparks.spawn(a.pos.x + (Math.random() - 0.5) * 1.2, 1.0 + Math.random() * 0.8, a.pos.z + (Math.random() - 0.5) * 1.2, 0, 1.0, 0, 0.6, new T.Color(0xc27aff), -0.3, 0.8);
+      } else if (m.kind === 'darkorb') {
+        m.ripe(a.hp); m.float.position.y = 1.4 + Math.sin(tsec * 2.2 + a.pos.x) * 0.12; m.float.scale.setScalar(1 + 0.04 * Math.sin(tsec * 7 + a.pos.z));
+        if (dts > 0 && Math.random() < 0.3) this.sparks.spawn(a.pos.x + (Math.random() - 0.5) * 1.6, 0.8 + Math.random() * 1.2, a.pos.z + (Math.random() - 0.5) * 1.6, 0, 0.9, 0, 0.6, new T.Color(0xa050ff), -0.3, 0.8);
       } else if (m.kind === 'bit') {
         m.float.position.y = 2.0 + Math.sin(tsec * 2.4 + a.pos.x) * 0.25; m.float.rotation.y = tsec * 1.5;
         m.mat.emissiveIntensity = 2.5 + Math.abs(Math.sin(tsec * 6)) * 5 * a.hp;
@@ -1157,12 +1174,17 @@ class Renderer3D {
       if (z.t0 !== undefined && t < z.t0) continue;
       zseen.add(z);
       let ob = this.zoneObjs.get(z);
-      if (!ob) { ob = z.style === 'sludge' ? this.makeSludge(z) : this.makeBubble(z); this.zoneObjs.set(z, ob); }
+      if (!ob) { ob = z.style === 'sludge' ? this.makeSludge(z) : z.style === 'sigil' ? this.makeSigil(z) : this.makeBubble(z); this.zoneObjs.set(z, ob); }
       ob.position.set(z.x, 0, z.z);
       if (z.style === 'sludge') {
         const fade = Math.max(0, Math.min(1, (z.t1 - t) / 0.8)) * Math.min(1, (t - z.t0) / 0.5);
         ob.userData.disc.material.opacity = 0.94 * fade; ob.userData.rim.material.opacity = 0.9 * fade;
         if (dts > 0 && Math.random() < 0.35 * fade) { const an = Math.random() * PI * 2, r = Math.random() * z.r * 0.9; this.glows.spawn(z.x + Math.cos(an) * r, 0.15, z.z + Math.sin(an) * r, 0, 0.6, 0, 0.6, new T.Color(0x8a5a8a), 0, 0.6); }
+        continue;
+      }
+      if (z.style === 'sigil') {
+        const up = Math.max(0, Math.min(1, (t - z.t0) / 1.6)), u = ob.userData; u.disc.scale.setScalar(0.35 + 0.65 * (1 - Math.pow(1 - up, 3))); u.disc.rotation.z = tsec * 0.12; u.disc.material.opacity = 0.95 * up;
+        u.seats.forEach((m, i) => { m.material.opacity = up * (i === z.lit ? 1 : 0.72 + 0.14 * Math.sin(tsec * 2.4 + i)); m.scale.setScalar(i === z.lit ? 1.3 : 1); });
         continue;
       }
       const a = z.active === false ? 0.3 : 1;
@@ -1192,7 +1214,9 @@ class Renderer3D {
       if (live.has(id)) continue;
       if (!sim.fx.some((f) => f.id === id)) { this.scene.remove(obj); disposeTree(obj); this.fxMap.delete(id); } else obj.visible = false;
     }
-    for (const sf of sim.screenFx) if (!this.screenSeen.has(sf)) { this.screenSeen.add(sf); this.shake = Math.max(this.shake, 0.2 * sf.power); if (sf.type === 'raidwide') this.raidFx(sim, sf.power); }
+    for (const sf of sim.screenFx) if (!this.screenSeen.has(sf)) { this.screenSeen.add(sf); this.shake = Math.max(this.shake, 0.2 * sf.power); if (sf.type === 'raidwide') this.raidFx(sim, sf.power); else if (sf.type === 'surge') this.surgeFx(sim, sf.power); }
+    const full = sim.gauge !== null && sim.gauge >= 1 ? 1 : 0, gm = this.goldRing.material;      // 以太槽充滿：場邊的金色刻紋變成亮青色
+    if (this.goldRing.visible && gm.userData.full !== full) { gm.userData.full = full; if (full) { gm.color.setRGB(0.2, 1, 6); gm.emissive.setRGB(0.08, 1.5, 11);      /* 貼圖是金色，藍色要加很多才會變青 */ } else { gm.color.setHex(0xffffff); gm.emissive.setHex(0xffb84a); } gm.emissiveIntensity = full ? 0.95 : 0.45; }
 
     // 龍捲
     for (const [key, tn] of this.tornados) {

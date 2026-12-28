@@ -8,7 +8,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const pick = (o, keys) => { const r = {}; for (const k of keys) if (o[k] !== undefined && typeof o[k] !== 'function') r[k] = o[k]; return r; };
 const FX_KEYS = ['id', 'kind', 'x', 'z', 'rot', 'r', 'inner', 'half', 'len', 'w', 't0', 't1', 'tint', 'label', 'assistFrom', 'bare', 'hidden'];
-const ZONE_KEYS = ['x', 'z', 'r', 'label', 'style', 'active', 't0', 't1'];
+const ZONE_KEYS = ['x', 'z', 'r', 'label', 'style', 'active', 't0', 't1', 'lit'];
 const PREV_KEYS = ['x', 'z', 'r', 't0', 't1', 'kb', 'owner'];
 
 // ---------------------------------------------------------------- 連線
@@ -42,7 +42,7 @@ class Replicator {
     for (const a of S.actors) posRef.set(a.pos, 'a' + a.id);
     const ref = (p) => posRef.get(p) || [r2(p.x), r2(p.z)];
     const m = {
-      t: r3(S.t), st: S.status, fail: S.failure, er: S.edgeR, sh: S.shrink, s: [S.charges, S.woken ? 1 : 0, S.aether, S.gauge === null ? -1 : r3(S.gauge)],
+      t: r3(S.t), st: S.status, fail: S.failure, er: S.edgeR, sh: S.shrink, s: [S.charges, S.woken ? 1 : 0, r3(S.aether), S.gauge === null ? -1 : r3(S.gauge)],
       ch: S.chars.map((c) => {
         const kb = c.kb && S.t < c.kb.until ? c.kb : null;
         const flags = (c.alive ? 1 : 0) | (c.planned ? 2 : 0) | (c.raise ? 4 : 0) | (c.fell ? 8 : 0) | (c.searing ? 16 : 0) | (c.auto && !c.remote ? 32 : 0);
