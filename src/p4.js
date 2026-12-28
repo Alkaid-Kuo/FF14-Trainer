@@ -24,7 +24,7 @@ const K = {
   STICKY_R: 2, STICKY_BOOM_R: 4, LASER_R: 4, VENT_R: 14,
   WHEEL_R: 8.7, WHEEL_IN2: 7, WHEEL_OUT2: 20, LANE_HALF: 9, CROSS_HALF: 5,
   LS_W: 6, LS_LEN: 40, PLUME_R: 8, ERUPT_R: 8, RAIN_R: 3, BOMB_R: 6.3, IMPACT_R: 4.3, DROP_T: 0.6, CLONE_WHEEL_R: 8.36, FETTER_D: 14,
-  PLAN_R: 17.2, PLAN_MARGIN: 1.3,
+  PLAN_R: 18.7, PLAN_MARGIN: 1.3, CUT: 33,     // CUT：省略掉的過場動畫秒數（技能冷卻照扣）
   // P4C 爆擊之究極幻想
   EYE_IN: 12, WOL_R: 6, CRUSH_R: 4, CRUSH_NEED: 6, MESO_R: 3, PASS_HALF: 1.0, WIND_R: 14,
   AETHER0: 40,                                // 撞球之前的以太槽（影片在 P5 開頭看到 44～45，扣掉撞球的 4～5 人推回來）
@@ -43,6 +43,8 @@ const LB_TASKS = [
   { kind: 'tank', slot: OT, from: 48.0, ai: 48.3, by: 56.5, what: '0:48～0:56 坦克 LB3（終極堡壘）：扛下究極' },
   { kind: 'tank', slot: OT, from: B + 231, ai: B + 232, by: B + 236.2, what: '3:51～3:56 坦克 LB3（終極堡壘）：扛下第二次究極' },
 ];
+/** 追擊的十字火焰要開的團隊減傷：[職位, 技能]。 */
+const GUARD = [[H1, 'pmit'], [H2, 'pmit'], [D3, 'troub']];
 /** 極限技槽（攻略）：[時間, 格數]。 */
 const LB_SET = [[0, 3], [21, 0], [25, 3], [36, 0], [38, 3], [46, 0], [48, 3]];
 const W1 = [0, PI / 4, -PI / 4, 3 * PI / 4, -3 * PI / 4], W2 = [PI / 8, -PI / 8, PI / 2, -PI / 2, PI];
@@ -156,7 +158,7 @@ function build(S) {
       else S.kill(c, '究極：沒有坦克 LB3 的減傷（OT 要在 0:48～0:56 使用）', { force: true });
     }
   });
-  at(57.4, () => { show(ult, false); S.log('（究極之後的過場動畫 0:57～1:34 省略）'); });
+  at(57.4, () => { show(ult, false); for (const c of S.chars) for (const k of Object.keys(c.cd)) c.cd[k] -= K.CUT; S.log('（究極之後的過場動畫 0:57～1:34 省略，技能冷卻照扣）'); });
   at(60.0, () => { for (const c of S.alive()) c.hp = 100; });
   // AI 照攻略的時間用極限技（負責的人倒地時，由同種類的 AI 代替）
   for (const task of LB_TASKS) {
@@ -218,7 +220,7 @@ function build(S) {
     s.titan = S.actor('titan', '泰坦', ti.x, ti.z, 0); s.titan.targetable = false;
     ult.pos.x = u.x; ult.pos.z = u.z;
     for (const a of [s.garuda, s.ifrit, s.titan, ult]) face(a, { x: 0, z: 0 });
-    S.log('迦樓羅、伊弗利特、泰坦、究極神兵出現在場地周圍：先找迦樓羅，去離她遠、沒有泰坦的正點', -1, true);
+    S.log('迦樓羅、伊弗利特、泰坦、究極神兵出現在場地周圍：先找迦樓羅，去她對角、沒有泰坦的正點', -1, true);
   });
   const plan = () => s.plan || (s.plan = predationPlan(S));
   // 迦樓羅：邪輪旋風（覺醒）第 1 段圓形、第 2 段大環形（無預警）
@@ -226,16 +228,29 @@ function build(S) {
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, r: K.WHEEL_R }), killMsg: '被邪輪旋風第 1 段（迦樓羅腳下）擊中' });
   S.hazard({ t0: tb(38), omen: tb(39.85), assistFrom: tb(38), tRes: tb(40), kind: 'ring', label: '邪輪旋風第 2 段（環形，無預警）', bare: true,
     geom: () => ({ x: s.garuda.pos.x, z: s.garuda.pos.z, inner: K.WHEEL_IN2, r: K.WHEEL_OUT2 }), killMsg: '被邪輪旋風第 2 段（環形）擊中：要站在離迦樓羅很遠的場邊' });
-  // 伊弗利特：深紅旋風（覺醒）俯衝＋十字火焰（減傷足夠，不致死）
+  // 掛在自己人身上的減傷才擋得住十字火焰（這時敵人不能選中，雪仇、牽制、昏亂掛不上去）：H1、H2 群減、D3 團減全開
+  at(tb(27.5), () => S.log(`${GUARD.map(([k]) => ROLES[k].key).join('、')}：0:26～0:40 之間開團隊減傷，要蓋到十字火焰（約 0:40）`, -1, true));
+  for (let t = 33; t < 40; t += 0.5) at(tb(t), () => { for (const [k, id] of GUARD) { const c = S.chars[k]; if (c.alive && c.auto) { S.aiFree(c); S.useSkill(k, id); } } });      // AI：一起開；剛被救起來的人馬上補開
+  const crossFire = (hit) => {
+    const on = GUARD.filter(([k, id]) => S.chars[k].stats.used[id] && S.t <= S.chars[k].cd[id] - U.SKILLS[id].cd + U.SKILLS[id].dur);
+    const miss = GUARD.filter((g) => S.chars[g[0]].alive && !on.includes(g)), ok = !miss.length && on.length >= 2;
+    for (const [k] of on) S.chars[k].stats.crossMit = 1;
+    S.recordRaid('十字火焰', 30); S.log(ok ? '全隊減傷全開：硬扛十字火焰' : '減傷不夠：只有坦克扛得住十字火焰');
+    if (!ok) { const who = miss.map(([k]) => ROLES[k].key).join('、'), cause = `十字火焰：減傷不夠，只有坦克扛得住（${who ? who + ' 沒開團隊減傷' : '開減傷的人倒地太多'}）`; if (hit.some((c) => !isTank(c.slot))) S.mistake(miss.length ? miss[0][0] : -1, cause); for (const c of hit) if (!isTank(c.slot)) S.kill(c, cause); }
+    for (const c of hit) if (c.alive) S.damage(c, ok ? 30 : 80, '十字火焰', true);
+  };
+  // 伊弗利特：深紅旋風（覺醒）俯衝（要躲）＋十字火焰（照團隊打法開減傷硬扛，影片核對第 7 節）
   S.hazard({ t0: tb(35), tRes: tb(38), kind: 'rect', label: '深紅旋風（覺醒）', bare: true, castBy: ['伊弗利特', '深紅旋風（覺醒）', 3.0],
     geom: () => ({ x: s.ifrit.pos.x, z: s.ifrit.pos.z, rot: Math.atan2(-s.ifrit.pos.x, -s.ifrit.pos.z), w: K.LANE_HALF * 2, len: 44 }), killMsg: '被深紅旋風（俯衝線）擊中' });
   at(tb(37.9), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.moveTo(o.x, o.z, 180); });
   at(tb(38.2), () => { const o = atBearing(R.pi + 180, 20.2); s.ifrit.pos.x = o.x; s.ifrit.pos.z = o.z; s.ifrit.goal = null; show(s.ifrit, false); });   // 衝到對面就消失
+  const crossHit = [];
   for (const off of [-45, 45]) {
-    S.hazard({ t0: tb(38), omen: tb(39.5), assistFrom: tb(38), tRes: tb(40), kind: 'rect', label: '十字火焰（減傷足夠，不致死）', bare: true, noKill: true, tint: 'line',
+    S.hazard({ t0: tb(38), omen: tb(39.5), assistFrom: tb(38), tRes: tb(40), kind: 'rect', label: '十字火焰（開減傷硬扛）', bare: true, noKill: true, tint: 'line',
       geom: () => { const e = atBearing(R.pi + 180 + off, 20); return { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: K.CROSS_HALF * 2, len: 44, harmless: true }; },
-      onResolve: (list) => { for (const c of list) S.damage(c, 30, '十字火焰', true); } });
+      onResolve: (list) => { crossHit.push(...list); } });
   }
+  at(tb(40), () => crossFire([...new Set(crossHit)]));      // 兩條一起算，站在交叉點也只吃一次
   // 泰坦：地裂（覺醒）兩波
   let lsBase = 0;
   at(tb(34), () => {
@@ -848,14 +863,15 @@ function build(S) {
   MV(tb(17.3), 'pred0', '追擊之究極幻想：全員 1 號位', () => fp('P4B-F06'), {
     def: '全員回 1 號位。究極神兵消失後，迦樓羅（場中偏斜點）、伊弗利特（場外斜點）、泰坦（正點兩側）、究極神兵（場外斜點）會出現。',
   }, 'P4B-F06', { spread: true });
-  const pred1Tip = { def: '找迦樓羅的位置，去離她遠、沒有泰坦的正點附近；躲開泰坦的地裂與伊弗利特的俯衝線。' };
-  MV(tb(30), 'pred1', '追擊：先找迦樓羅，去第 1 輪的安全點', () => all(plan().p1), pred1Tip, 'P4B-F07', { spread: true, preview: false });
-  MV(tb(34.1), 'pred1', '追擊：躲第 1 輪', () => all(plan().p1), pred1Tip, 'P4B-F07', { spread: true, preview: false, jitter: false });
-  MV(tb(38.15), 'pred2', '追擊：躲第 2 輪', () => { const p = plan().p2; return all(p); }, {
-    def: '第 1 輪結束立刻移動：躲開地裂第二波（線與線之間）、究極神兵周圍的青磷放射；離迦樓羅要很遠（環形）。',
+  const guard = '現在開團隊減傷（要蓋到 0:40 的十字火焰，三個人都要開）。', pred1 = '找迦樓羅，去她對角那側、沒有泰坦的正點靠場邊；先躲伊弗利特本體那一衝和泰坦的地裂，移動越少越好。';
+  const pred1Tip = { H1: pred1 + guard, H2: pred1 + guard, D3: pred1 + guard, def: pred1 };
+  MV(tb(30), 'pred1', '追擊：迦樓羅對角、沒有泰坦的正點', () => all(plan().p1), pred1Tip, 'P4B-F07', { spread: true, preview: false });
+  MV(tb(34.1), 'pred1', '追擊：躲本體那一衝和地裂', () => all(plan().p1), pred1Tip, 'P4B-F07', { spread: true, preview: false, jitter: false });
+  MV(tb(38.15), 'pred2', '追擊：回正點場邊，硬扛十字火焰', () => all(plan().p2), {
+    def: '本體衝過去就馬上回正點、靠場邊站好，開著減傷吃十字火焰。究極神兵在旁邊就站離他遠的那半邊；不要往場中走，會被迦樓羅的第二段打到。',
   }, 'P4B-F09', { spread: true, preview: false, jitter: false });
   MV(tb(43.05), 'b-rain', '飛翎雨：回 1 號位附近', (S2) => fp('P4B-F12').map((p) => repel(p, S2.s.rain || [], K.RAIN_R + 1.0)), {
-    def: '迦樓羅上天：腳下會被鎖定飛翎雨，立刻往 1 號位移動。',
+    def: '吃完十字火焰在原地等，聽到迦樓羅的鳥叫（飛翎雨鎖定腳下）才往 1 號位移動。',
   }, 'P4B-F12', { preview: false });
   MV(tb(45.6), 'b-f13', '究極神兵回到場中：D3 去 D、D4 去 B', () => fp('P4B-F13'), {
     D3: '去 D 點（場地西邊緣）：之後地火噴發會點你，沿場邊往 C 跑。', D4: '去 B 點（場地東邊緣）：之後地火噴發會點你，沿場邊往 C 跑。',
@@ -1094,30 +1110,23 @@ function repel(p, spots, minD) {
   }
   return [x, z];
 }
-/** 追擊之究極幻想：第 1 輪站 p1、第 2 輪站 p2（兩點走得到）。依召喚獸的位置算（攻略：去離迦樓羅遠、沒有泰坦的正點）。 */
+/** 追擊之究極幻想的站位：迦樓羅對角那側的兩個正點，去沒有泰坦的那個（都沒有就選旁邊沒有究極神兵的，再不然選順時針那個）。
+    p2＝正點場邊，站著吃十字火焰（究極神兵在旁邊就偏向另外半邊）；p1＝離 p2 最近、躲得掉第 1 輪（伊弗利特本體、地裂、邪輪旋風）的點。 */
 function predationPlan(S) {
-  const R = S.roll, M = K.PLAN_MARGIN;
+  const R = S.roll, M = K.PLAN_MARGIN, near = (a, b, d) => Math.abs(U.angDiff(a * PI / 180, b * PI / 180)) < d * PI / 180;
   const g = atBearing(R.pg, 5.5), i = atBearing(R.pi, 20.2), ti = atBearing(R.pt, 19.7), u = atBearing(R.pu, 20.6);
-  const lane = { x: i.x, z: i.z, rot: Math.atan2(-i.x, -i.z) };
-  const base = Math.atan2(-ti.x, -ti.z);
+  const lane = { x: i.x, z: i.z, rot: Math.atan2(-i.x, -i.z) }, base = Math.atan2(-ti.x, -ti.z);
   const onLine = (p, offs) => offs.some((d) => inRect(p, ti, base + d, K.LS_W / 2 + M, K.LS_LEN));
-  const bad1 = (p) => Math.hypot(p.x - g.x, p.z - g.z) <= K.WHEEL_R + M || inRect(p, lane, lane.rot, K.LANE_HALF + M, 44) || onLine(p, W1);
-  const bad2 = (p) => { const dg = Math.hypot(p.x - g.x, p.z - g.z); return (dg >= K.WHEEL_IN2 - M && dg <= K.WHEEL_OUT2 + M) || onLine(p, W2) || Math.hypot(p.x - u.x, p.z - u.z) <= K.VENT_R + M; };
+  const bad1 = (p) => dist(p, g) <= K.WHEEL_R + M || inRect(p, lane, lane.rot, K.LANE_HALF + M, 44) || onLine(p, W1);
+  const bad2 = (p) => { const d = dist(p, g); return (d >= K.WHEEL_IN2 - M && d <= K.WHEEL_OUT2 + M) || onLine(p, W2) || dist(p, u) <= K.VENT_R + M; };
+  const free = [R.pg + 225, R.pg + 135].filter((b) => !near(b, R.pt, 45)), card = free.find((b) => !near(b, R.pu, 50)) || free[0];
+  const e = atBearing(card, 1), side = near(card, R.pu, 50) ? (near(card + 45, R.pu, 5) ? -1.2 : 1.2) : 0, tan = atBearing(card + 90, 1);
+  const want = { x: e.x * 17.6 + tan.x * side, z: e.z * 17.6 + tan.z * side }, inCross = (p) => Math.abs(p.x * tan.x + p.z * tan.z) <= K.CROSS_HALF - 0.6;
   const pts = [];
-  for (let x = -K.PLAN_R; x <= K.PLAN_R; x += 0.8) for (let z = -K.PLAN_R; z <= K.PLAN_R; z += 0.8) if (Math.hypot(x, z) <= K.PLAN_R) pts.push({ x, z });
-  const s1 = pts.filter((p) => !bad1(p)), s2 = pts.filter((p) => !bad2(p));
-  const reach = U.C.NPC_SPEED * 1.4;
-  let best = null, bc = Infinity;
-  for (const p of s1) {
-    for (const q of s2) {
-      const d = Math.hypot(p.x - q.x, p.z - q.z);
-      if (d > reach) continue;
-      const cost = d + 0.15 * Math.hypot(p.x, p.z);
-      if (cost < bc) { bc = cost; best = [p, q]; }
-    }
-  }
-  if (!best) { const p = s2[0] || { x: 0, z: 0 }; best = [s1[0] || p, p]; }   // 沒有完美解（不應發生）：至少躲第 2 輪
-  return { p1: [best[0].x, best[0].z], p2: [best[1].x, best[1].z] };
+  for (let x = -K.PLAN_R; x <= K.PLAN_R; x += 0.4) for (let z = -K.PLAN_R; z <= K.PLAN_R; z += 0.4) if (Math.hypot(x, z) <= K.PLAN_R) pts.push({ x, z });
+  const best = (to, ok) => pts.filter(ok).reduce((a, p) => (dist(p, to) < dist(a, to) ? p : a));
+  const p2 = best(want, (p) => !bad2(p) && inCross(p)), p1 = best(p2, (p) => !bad1(p));
+  return { p1: [p1.x, p1.z], p2: [p2.x, p2.z], card: U.norm360(card) };
 }
 
 function tick(S, dt) {
@@ -1186,6 +1195,7 @@ function objectives(S, slot) {
     if (slot === OT) out.push({ ok: !st.laserHits, text: '誘導射線：遠離人群單吃（沒有波及隊友）' });
   }
   if (S.t >= tb(65) && (slot === D3 || slot === D4)) out.push({ ok: !st.eruptHits, text: '地火噴發：沿場邊跑，沒有炸到隊友' });
+  if (S.t >= tb(40.1) && GUARD.some(([k]) => k === slot)) out.push({ ok: !!st.crossMit, text: '追擊：團隊減傷蓋到十字火焰' });
   const s = S.s;
   if (S.t >= tb(134) && slot === OT) out.push({ ok: (st.orbPops || 0) >= 4, text: '以太炸彈：4 個都由你撞掉' });
   for (const m of s.mesoLog) if (m.slot === slot) out.push({ ok: m.ok, text: `中高壓${m.label}：用低氣壓擋線` });
@@ -1230,8 +1240,8 @@ const CUES = [
   [tb(6), '吸附以太炸彈（MT）：馬上離開人群，0:17 爆炸'],
   [tb(9), '誘導射線（OT）：遠離人群'],
   [tb(20), '追擊之究極幻想：全員 1 號位'],
-  [tb(29), '四召喚獸出現：找迦樓羅，去離她遠、沒有泰坦的正點'],
-  [tb(38), '第 1 輪結束：躲地裂第二波、青磷放射'],
+  [tb(29), '四召喚獸出現：去迦樓羅對角、沒有泰坦的正點；H1、H2、D3 開團隊減傷'],
+  [tb(38), '躲完本體那一衝：回正點場邊，硬扛十字火焰'],
   [tb(43), '迦樓羅上天：飛翎雨，回 1 號位'],
   [tb(46), 'D3 去 D、D4 去 B'],
   [tb(56), '地火噴發 ×4：D3／D4 沿場邊往 C 跑'],
@@ -1292,8 +1302,8 @@ PHASES.p4 = {
   roll, setup, build, tick, objectives,
   /** 輪到這個職位用極限技（技能列的 LB 會閃）。 */
   lbDue: (S, slot) => LB_TASKS.some((x) => x.slot === slot && S.t >= x.from && S.t <= x.by && S.lb >= 3),
-  /** 補師的群體減傷留給火神爆裂（2:49、3:01），AI 不拿去減魔導核爆。 */
-  mitReserve: (S, slot, id) => id === 'pmit' && S.t >= tb(110) && S.t < tb(182),
+  /** 群減、團減留給追擊的十字火焰，補師的群減之後再留給火神爆裂（2:49、3:01），AI 不拿去減魔導核爆。 */
+  mitReserve: (S, slot, id) => (id === 'pmit' && S.t >= tb(110) && S.t < tb(182)) || (GUARD.some((g) => g[1] === id) && S.t < tb(33)),
   start: () => all([0, 0]).map((p, i) => [Math.cos(i * 0.8) * 1.2, Math.sin(i * 0.8) * 1.2]),
   rollSummary: (r) => {
     const D8 = (b) => ['A（北）', '東北', 'B（東）', '東南', 'C（南）', '西南', 'D（西）', '西北'][Math.round(U.norm360(b) / 45) % 8];
@@ -1305,5 +1315,5 @@ PHASES.p4 = {
     ];
   },
 };
-root.UWU_P4 = { K, predationPlan, LB_TASKS };
+root.UWU_P4 = { K, predationPlan, LB_TASKS, GUARD };
 })(typeof window !== 'undefined' ? window : globalThis);
