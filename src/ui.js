@@ -187,12 +187,12 @@ function buildAudioSettings() {
   $('b-test-sfx').addEventListener('click', () => { sfx.unlock(); setTimeout(() => sfx.play('markMe'), 30); });
 }
 
-// 場地標點：沒自訂過就用各階段的攻略預設（換階段自動切換）；自訂過就整場共用，存在瀏覽器
+// 場地標點：五個階段共用一組，換階段不會變；沒自訂過就用攻略預設，自訂過就存在瀏覽器
 const WM_KEYS = ['A', 'B', 'C', 'D', '1', '2', '3', '4'];
 const WM_STORE = 'uwu-trainer-waymarks';
-const wm = { list: [], ver: 0, tool: null, custom: false, pid: null };   // tool：要放的標點、'del'（移除）或 null；custom：有人自訂過
-/** 攻略預設標點：A～D、1，加上這個階段攻略用到的數字標點（P2 有 2；P4、P5 有 2、3、4）。 */
-const wmDefault = (pid) => WAYMARKS.map((w) => ({ k: w.k, x: w.x, z: w.z })).concat(Object.entries(PHASES[pid].waymarks || {}).map(([k, p]) => ({ k, x: p[0], z: p[1] })));
+const wm = { list: [], ver: 0, tool: null };   // tool：要放的標點、'del'（移除）或 null
+/** 攻略預設標點：A～D、1～4。 */
+const wmDefault = () => WAYMARKS.map((w) => ({ k: w.k, x: w.x, z: w.z }));
 /** 存過的自訂標點；沒存過回傳 null。 */
 function loadWaymarks() {
   let o = null;
@@ -200,24 +200,14 @@ function loadWaymarks() {
   if (!o || typeof o !== 'object') return null;
   return WM_KEYS.filter((k) => Array.isArray(o[k]) && o[k].length === 2 && o[k].every(Number.isFinite)).map((k) => ({ k, x: o[k][0], z: o[k][1] }));
 }
-/** 改標點並告訴全隊。custom：自訂（存起來，之後換階段不再切換）；否則回到攻略預設（清掉存檔）。 */
+/** 改標點並告訴全隊。custom：自訂（存起來）；否則回到攻略預設（清掉存檔）。 */
 function setWaymarks(list, custom) {
-  wm.custom = custom;
   applyWaymarks(list);
   if (custom) { const o = {}; for (const w of list) o[w.k] = [w.x, w.z]; saveSetting(WM_STORE, o); }
   else { try { localStorage.removeItem(WM_STORE); } catch (_) { /* 存不了也沒關係 */ } }
-  if (netOn() && N.link) N.link.send({ t: 'wm', to: 'all', list, custom });   // 標點全隊共用
+  if (netOn() && N.link) N.link.send({ t: 'wm', to: 'all', list });   // 標點全隊共用
 }
 function applyWaymarks(list) { wm.list = list; wm.ver++; }
-/** 換階段：沒自訂過標點時切換到這個階段的攻略預設（隊員跟著房主的設定）。 */
-function syncPhaseWaymarks() {
-  const pid = curPid();
-  if (pid === wm.pid) return;
-  wm.pid = pid;
-  if (wm.custom || isGuest()) return;
-  applyWaymarks(wmDefault(pid));
-  if (isHost()) sendCfg();
-}
 function setWmTool(t) {
   wm.tool = t;
   document.querySelectorAll('.wmrow button').forEach((b) => b.classList.toggle('on', b.dataset.wm === t));
@@ -251,10 +241,10 @@ function buildWaymarks() {
     row.appendChild(b);
   }
   $('wm-open').addEventListener('click', () => openWaymarks(!$('wmbar').classList.contains('open')));
-  $('wm-reset').addEventListener('click', () => { setWmTool(null); setWaymarks(wmDefault(curPid()), false); });
+  $('wm-reset').addEventListener('click', () => { setWmTool(null); setWaymarks(wmDefault(), false); });
   $('wm-clear').addEventListener('click', () => { setWmTool(null); setWaymarks([], true); });
   const saved = loadWaymarks();
-  wm.custom = !!saved; wm.pid = curPid(); wm.list = saved || wmDefault(wm.pid); wm.ver++;
+  applyWaymarks(saved || wmDefault());
 }
 
 const HERO = { p1: 'Garuda', p2: 'Ifrit', p3: 'Titan', p4: 'Ultima Weapon', p5: 'Primal Roulette', full: 'Phase 1 - 5' };
@@ -379,7 +369,7 @@ function onNetMessage(m) {
   if (m.t === 'welcome') { N.me = m.id; return; }
   if (m.t === 'roomfull') { $('net-msg').textContent = '房間已滿（最多 10 人）。'; return; }
   if (m.t === 'roster') { onRoster(m); return; }
-  if (m.t === 'wm') { wm.custom = !!m.custom; applyWaymarks(m.list); return; }
+  if (m.t === 'wm') { applyWaymarks(m.list); return; }
   if (isHost()) hostMessage(m);
   else if (isGuest()) guestMessage(m);
 }
@@ -1426,7 +1416,6 @@ function tick(now) {
     audioTick();
     if (S.sim.status !== 'running') { S.phase = 'ended'; syncUi(); showResult(); }
   } else if (au.live) audioTick();   // 剛暫停：讓還在響的聲音淡出
-  syncPhaseWaymarks();
   if (isHost()) netHostTick(now);
   const sim = S.sim;
   const alpha = isGuest() ? Math.min(1, N.acc / STEP) : S.phase === 'running' && sim.status === 'running' ? Math.min(1, S.acc / STEP) : 1;

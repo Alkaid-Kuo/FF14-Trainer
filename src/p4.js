@@ -19,6 +19,7 @@ const FR = U.FRAMES;
 
 const B = 61;                 // P4B 的 0:00 在本階段的秒數
 const tb = (s) => B + s;
+const mark = (k) => { const w = U.WAYMARKS.find((q) => q.k === k); return [w.x, w.z]; };
 const K = {
   END: B + 241.5,
   MISSILE_R: 10, MISSILE_D: 17, BITS_BOOM: 23, DARK_END: 48, CASTER_LB_HIT: 4, MELEE_LB_HIT: 5,
@@ -35,7 +36,7 @@ const K = {
   ERUPT_D_R: 8, SONG_HALF: 2.5, SONG_LEN: 40, GW_R: 8, GSONG_HALF: PI * 75 / 180, GSONG_LEN: 21.7,
   FEATHER_R: 17, FEATHER_HIT: 2.5, FEATHER_EDGE: 15.0, FEATHER_BOOM: 8, FEATHER_SPEED: 30, SPIN0: B + 205, SPIN1: B + 220,
   PILLAR_R: 3, MLASER_W: 7.8, GAOL_TOL: 3,
-  M2: [-12.7, -13.2], M3: [-5.9, -5.9], M4: [8, 7.5],   // 主攻略的標點（石牢在 4）
+  M3: mark('3'), M4: mark('4'),                         // 場地標點（石牢在 4）
   STICKY_NEED: 6,                                       // 吸附式炸彈分攤人數（活著的人不到 6 個就全部）
 };
 /** P4A 的極限技：誰負責、什麼種類、什麼時候（from～by 之間按），AI 在 ai 秒使用。 */
@@ -1328,7 +1329,6 @@ const ROLE_DESC = [
 PHASES.p4 = {
   id: 'p4', name: 'P4 究極神兵', short: '究極神兵', preRoll: -3, end: K.END, maxCharges: 0, chargeLabel: '', aether: 'count',
   bossLook: ['bit', 'lahabrea', 'ultima'], bossR: 4, activeTank: (S) => S.s.tank,
-  waymarks: { 2: K.M2, 3: K.M3, 4: K.M4 },   // 主攻略的標點
   checkpoints: CHECKPOINTS, cues: CUES, roleDesc: ROLE_DESC,
   roll, setup, build, tick, objectives,
   /** 輪到這個職位用極限技（技能列的 LB 會閃）。 */

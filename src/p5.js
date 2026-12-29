@@ -442,7 +442,7 @@ const ROLE_DESC = [
 PHASES.p5 = {
   id: 'p5', name: 'P5 三神過場秀', short: '三神', preRoll: -3, end: END, maxCharges: 0, chargeLabel: '', aether: 'gauge',
   bossLook: ['ultima'], bossR: 4, activeTank: () => MT,
-  waymarks: { 2: [-12.7, -13.2], 3: [-5.9, -5.9], 4: [8, 7.5] }, checkpoints: CHECKPOINTS, cues: CUES, roleDesc: ROLE_DESC,
+  checkpoints: CHECKPOINTS, cues: CUES, roleDesc: ROLE_DESC,
   roll, setup, build, tick, objectives,
   /** 處決中：不判全員倒地，演到最後一個人為止。 */
   holdWipe: (S) => !!S.s.exec,
