@@ -249,7 +249,7 @@ function build(S) {
   at(tb(27.5), () => S.log(`${GUARD.map(([k]) => ROLES[k].key).join('、')}：0:26～0:40 之間開團隊減傷，要蓋到十字火焰（約 0:40）`, -1, true));
   for (let t = 33; t < 40; t += 0.5) at(tb(t), () => { for (const [k, id] of GUARD) { const c = S.chars[k]; if (c.alive && c.auto) { S.aiFree(c); S.useSkill(k, id); } } });      // AI：一起開；剛被救起來的人馬上補開
   const crossFire = (hit) => {
-    const on = GUARD.filter(([k, id]) => S.chars[k].stats.used[id] && S.t <= S.chars[k].cd[id] - U.SKILLS[id].cd + U.SKILLS[id].dur);
+    const on = GUARD.filter(([k, id]) => S.chars[k].stats.used[id] && S.t <= S.chars[k].cd[id] - U.cdOf(k, id) + U.SKILLS[id].dur);
     const miss = GUARD.filter((g) => S.chars[g[0]].alive && !on.includes(g)), ok = !miss.length && on.length >= 2;
     for (const [k] of on) S.chars[k].stats.crossMit = 1;
     S.recordRaid('十字火焰', 30); S.log(ok ? '全隊減傷全開：硬扛十字火焰' : '減傷不夠：只有坦克扛得住十字火焰');

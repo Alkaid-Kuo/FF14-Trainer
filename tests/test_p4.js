@@ -12,3 +12,4 @@ for (let slot = 0; slot < 8; slot++) {
 }
 console.log('runs', runs, 'bad', bad, 'ms', Date.now() - t0);
 console.log(Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 12));
+process.exitCode = bad ? 1 : 0;

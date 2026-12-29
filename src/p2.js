@@ -1,5 +1,6 @@
 /* P2 伊弗利特（覺醒前＋覺醒後）。站位圖：攻略 P2A-F01~F13、P2B-F01~F24；換坦時機照主攻略（docs/影片核對.md 第 5 節）；時間點參考第三方 log 資料（毫秒級），
    與攻略 mm:ss 相差 1~3 秒。職位對應：戰=MT 騎=OT 白=H1 學=H2 龍=D1 忍=D2 詩=D3 召=D4。
+   檔案最後是「四連衝重練」（PHASES.p2d）：只練火楔到四連衝，一輪約 25 秒。
    隨機：伊弗利特開場方位、光輝炎柱的邊緣圓位置、火獄之楔的方向（8 種旋轉：楔 1 在正點或斜點）、灼熱咆哮補師、烈焰碎擊目標、
    分身深紅旋風出現的兩個正點、覺醒深紅旋風各自出現在楔子方向或對面、覺醒本體。 */
 (function (root) {
@@ -13,10 +14,11 @@ const IDX = { MT: 0, OT: 1, H1: 2, H2: 3, D1: 4, D2: 5, D3: 6, D4: 7 };
 
 const K = {
   EDGE_R: 19.5, LANE_HALF: 9, LANE_LEN: 44, CROSS_HALF: 5, PLUME_R: 8, ERUPT_R: 8, WIND_R: 14, CRUSH_R: 4, CRUSH_NEED: 6,
-  INC_HALF: PI / 3, INC_LEN: 15, NAIL_R: 10, END: 167.5, CHARGES: 4, SAFE_R: 17.5, RUN_R: 17.4,
+  HELL_CAST: 2.7, HELL_LAG: 3.2, INC_HALF: PI / 3, INC_LEN: 15, NAIL_R: 10, END: 167.5, CHARGES: 4, SAFE_R: 17.5, RUN_R: 17.4,
 };
 const DIR8 = ['A（北）', '東北', 'B（東）', '東南', 'C（南）', '西南', 'D（西）', '西北'];
-const DASH = { hit: [126.41, 127.83, 129.22, 130.64], cast: [123.43, 124.85, 126.24, 127.66], cross: 2.15 };
+const NAIL_KILLS = [57.66, 62.55, 66.03, 69.46];   // 火楔 1～4 被打掉的時間
+const DASH = { appear: 122.53, hit: [126.41, 127.83, 129.22, 130.64], cast: [123.43, 124.85, 126.24, 127.66], cross: 2.15 };
 
 /** 換坦：第一次烈焰焚燒最後一段（33.6）打完馬上換 MT，之後都是 MT 拉（主攻略）。攻略圖畫的是 OT 拉到 1:38，這段的兩位坦克對調。 */
 const SWAP_T = 34.2, SWAPPED = /^P2A-F(0[6-9]|1\d)$|^P2B-F(0\d|10)$/;
@@ -67,31 +69,117 @@ function runPlan(R) {
   return { m2, s0, arc, end: norm360(s0 - arc) };
 }
 
+// ---------------------------------------------------------------- 共用的機制與走位（整段 P2 和四連衝重練都用）
+/** 某方位的場地邊緣（Boss 出現、衝刺的起點）。 */
+const ESPOT = (b) => atBearing(b, K.EDGE_R);
+/** 俯衝線：從方位 bearing 的場邊衝到對面。 */
+function laneFx(S, bearing, tCast, tRes, half, label, tankDmg) {
+  const e = ESPOT(bearing);
+  return S.hazard({
+    t0: tCast, tRes, kind: 'rect', label, bare: true, tankSafe: true, tankDmg: tankDmg || 80,
+    geom: { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: half * 2, len: K.LANE_LEN },
+    killMsg: `被 ${label}（俯衝線）擊中：非坦克不能站在俯衝路徑上`,
+  });
+}
+/** 灼熱咆哮的一跳：以被點名的補師為中心。 */
+function searingPulse(S, slotFn, t) {
+  S.hazard({
+    t0: t - 0.7, omen: t - 0.7, tRes: t, kind: 'circle', label: 'Searing Wind（灼熱咆哮）', bare: true, tint: 'meso', noKill: true,
+    geom: () => { const h = S.chars[slotFn()]; return { x: h.pos.x, z: h.pos.z, r: K.WIND_R }; },
+    follow: (f) => { const h = S.chars[slotFn()]; f.x = h.pos.x; f.z = h.pos.z; },
+    onResolve: (list) => {
+      const h = S.chars[slotFn()];
+      if (!h.alive) return;
+      for (const c of list) {
+        if (c === h) continue;
+        // 非坦克吃不住傷害（屍體被擊飛）；坦克受傷並被擊退，撞到場地邊緣一樣會死
+        if (isTank(c.slot)) { S.damage(c, 45, 'Searing Wind'); S.knock(c, h.pos, 8, 0.6); }
+        else { S.kill(c, '被灼熱咆哮波及（太靠近持有熱風的補師，半徑 ' + K.WIND_R + '）'); S.knock(c, h.pos, 13, 0.9); }
+      }
+    },
+  });
+}
+/** 灼熱咆哮：點一名補師，持續 dur 秒，在 pulses 各跳一次。 */
+function howl(S, slotFn, tCast, tOn, dur, pulses) {
+  let who = slotFn();
+  const cur = () => who, pick = () => { who = S.pickAlive(who, [H1, H2, D1, D2, D3, D4]); };   // 預定的補師倒地 → 點下一個活著的人
+  S.at(tCast, () => { pick(); S.cast('伊弗利特', 'Inferno Howl（灼熱咆哮）', tCast, 1.7); });
+  S.aim(() => S.s.ifrit, tCast, tOn + 0.3, () => S.chars[who].pos, U.C.TURN_REST);   // 對著被點名的補師咆哮
+  S.at(tOn, () => {
+    pick();
+    const h = S.chars[who]; h.searing = true; S.addStatus(h.slot, 'searing', dur); S.log(`${h.key} 被點名灼熱咆哮：遠離人群`, h.slot);
+  });
+  S.at(tOn + dur, () => { S.chars[who].searing = false; });
+  for (const p of pulses) searingPulse(S, cur, p);
+}
+/** 覺醒深紅旋風 ×4＋十字火焰。off：整段提前或延後幾秒（四連衝重練的時間軸比較短）。 */
+function quadDash(S, off) {
+  const R = S.roll, s = S.s;
+  // 依擊殺火楔的順序出現在 4 個楔子方向（或對面，範圍一樣），各自衝到對面
+  const dashFrom4 = R.nails.map((b, i) => norm360(b + (R.dashFlip[i] ? 180 : 0)));
+  S.at(DASH.appear + off, () => {
+    s.clones = dashFrom4.map((b, i) => {
+      const e = ESPOT(b); const a = S.actor('ifrit_clone', i === R.body ? '伊弗利特（本體）' : '伊弗利特分身', e.x, e.z, Math.atan2(-e.x, -e.z));
+      a.blue = i === R.body; return a;
+    });
+    S.log('4 個深紅旋風出現：身上帶藍色火焰的是本體', -1, true);
+  });
+  dashFrom4.forEach((b, i) => {
+    laneFx(S, b, DASH.cast[i] + off, DASH.hit[i] + off, K.LANE_HALF, '深紅旋風');
+    S.at(DASH.hit[i] - 0.15 + off, () => { const o = ESPOT(norm360(b + 180)); if (s.clones[i]) s.clones[i].moveTo(o.x, o.z, 180); });
+    S.at(DASH.hit[i] + 0.15 + off, () => { if (s.clones[i]) S.despawn(s.clones[i]); });
+  });
+  {
+    const tc = DASH.hit[R.body] + DASH.cross + off, bb = R.nails[R.body];
+    for (const side of [-45, 45]) laneFx(S, norm360(bb + side), tc - 1.0, tc, K.CROSS_HALF, '十字火焰（覺醒）', 70);
+  }
+}
+/** 旋轉後的攻略畫面（人群方位隨火獄之楔 1 而轉）；補師依灼熱咆哮順序對調。 */
+function rf(S2, id, ov, deg) {
+  const a = fp(id);
+  if (SWAPPED.test(id)) { const t = a[MT]; a[MT] = a[OT]; a[OT] = t; }
+  if (ov) for (const k of Object.keys(ov)) a[k in IDX ? IDX[k] : +k] = ov[k];
+  if (S2.roll.howl1 === H1) { const t = a[H1]; a[H1] = a[H2]; a[H2] = t; }
+  return a.map((p) => rot(p, deg === undefined ? S2.roll.rho : deg));
+}
+/** 四連衝的起跑點站位（攻略圖的 D3 站在圈外，改用前一張）。 */
+function startSpots(S2) { const a = rf(S2, 'P2B-F12'); a[D3] = rf(S2, 'P2B-F10')[D3]; return a; }
+/** 登記一次走位：tip 依職位寫（見 tipf）。 */
+const mover = (S) => (t, id, title, spots, tip, frame, opt) => S.move(t, id, title, spots, Object.assign({ tip: tipf(tip), frame }, opt || {}));
+const arcPos = (bearing, r) => { const p = atBearing(norm360(bearing), r); return [p.x, p.z]; };
+/** 四連衝的跑位：從起跑點逆時針跑到終點；身上有灼熱咆哮的補師在正對面跟著跑。 */
+function runMoves(S, off) {
+  const MV = mover(S);
+  MV(126.5 + off, 'run1', '深紅旋風：開始逆時針跑', (S2) => {
+    const p = runPlan(S2.roll);
+    const crowd = arcPos(p.s0 - 0.4 * p.arc, K.RUN_R), opp = arcPos(p.s0 + 180 - 0.4 * p.arc, K.RUN_R);
+    return ROLES.map((r) => (r.slot === S2.roll.howl1 ? opp : crowd));
+  }, {
+    def: '看藍色火焰的本體在正點還是斜點：終點要和本體同類型，從起跑點逆時針跑到最近的同類型點（起跑點與本體同類型跑 90°，開疾跑直線跑；不同類型跑 45°）。口訣：起跑在火楔 1 的順時針下一格，本體在正跑到正，本體在斜跑到斜。',
+  }, 'P2B-F14', { jitter: false });
+  MV(127.5 + off, 'run2', '深紅旋風：到終點', (S2) => {
+    const p = runPlan(S2.roll);
+    const crowd = arcPos(p.end, K.RUN_R), opp = arcPos(p.end + 180, K.RUN_R);
+    return ROLES.map((r) => (r.slot === S2.roll.howl1 ? opp : crowd));
+  }, { def: '在終點停下，不要進入十字火焰（以本體方向偏 45° 的兩條線，各寬 10）。' }, 'P2B-F15', { jitter: false });
+}
+
 function setup(S) {
   const R = S.roll, s = S.s;
   const edge = atBearing(R.openerBearing, K.EDGE_R);
   const a = S.actor('ifrit', '伊弗利特', edge.x, edge.z, Math.atan2(-edge.x, -edge.z));
   a.visible = false;
   s.ifrit = a; s.tank = OT; s.nails = []; s.clones = []; s.charges = 0; s.woken = false;
+  s.hell = [];   // 兩次地獄之火炎：判定時群減有沒有蓋到
 }
 
 function build(S) {
   const R = S.roll, s = S.s, at = (t, fn) => S.at(t, fn);
   const ifrit = s.ifrit;
   const plan = runPlan(R);
-  const ESPOT = (b) => atBearing(b, K.EDGE_R);
   const HW1 = R.howl1, HW2 = R.howl2;
 
   // ---------------------------------------------------------------- 機制
-  const laneFx = (bearing, tCast, tRes, half, label, tankDmg) => {
-    const e = ESPOT(bearing);
-    return S.hazard({
-      t0: tCast, tRes, kind: 'rect', label, bare: true, tankSafe: true, tankDmg: tankDmg || 80,
-      geom: { x: e.x, z: e.z, rot: Math.atan2(-e.x, -e.z), w: half * 2, len: K.LANE_LEN },
-      killMsg: `被 ${label}（俯衝線）擊中：非坦克不能站在俯衝路徑上`,
-    });
-  };
-
   // 扇形的對象在讀條開始時就鎖定（讀條中坦克倒地也不會轉向別人）
   const incinerate = (t) => { let tg = null; S.aim(() => ifrit, t - 1.2, t + 0.3, () => tg.pos); return S.hazard({
     t0: t - 1.2, omen: t - 1.2, tRes: t, kind: 'cone', label: 'Incinerate（烈焰焚燒）', bare: true, castBare: true, tankSafe: true, tankDmg: 40, buster: true,
@@ -100,36 +188,6 @@ function build(S) {
     castBy: ['伊弗利特', 'Incinerate', 1.2],
     killMsg: '被 Incinerate（伊弗利特正面扇形）擊中：非坦克不能站正面',
   }); };
-
-  const searingPulse = (slotFn, t) => {
-    S.hazard({
-      t0: t - 0.7, omen: t - 0.7, tRes: t, kind: 'circle', label: 'Searing Wind（灼熱咆哮）', bare: true, tint: 'meso', noKill: true,
-      geom: () => { const h = S.chars[slotFn()]; return { x: h.pos.x, z: h.pos.z, r: K.WIND_R }; },
-      follow: (f) => { const h = S.chars[slotFn()]; f.x = h.pos.x; f.z = h.pos.z; },
-      onResolve: (list) => {
-        const h = S.chars[slotFn()];
-        if (!h.alive) return;
-        for (const c of list) {
-          if (c === h) continue;
-          // 非坦克吃不住傷害（屍體被擊飛）；坦克受傷並被擊退，撞到場地邊緣一樣會死
-          if (isTank(c.slot)) { S.damage(c, 45, 'Searing Wind'); S.knock(c, h.pos, 8, 0.6); }
-          else { S.kill(c, '被灼熱咆哮波及（太靠近持有熱風的補師，半徑 ' + K.WIND_R + '）'); S.knock(c, h.pos, 13, 0.9); }
-        }
-      },
-    });
-  };
-  const howl = (slotFn, tCast, tOn, dur, pulses) => {
-    let who = slotFn();
-    const cur = () => who, pick = () => { who = S.pickAlive(who, [H1, H2, D1, D2, D3, D4]); };   // 預定的補師倒地 → 點下一個活著的人
-    at(tCast, () => { pick(); S.cast('伊弗利特', 'Inferno Howl（灼熱咆哮）', tCast, 1.7); });
-    S.aim(() => ifrit, tCast, tOn + 0.3, () => S.chars[who].pos, U.C.TURN_REST);   // 對著被點名的補師咆哮
-    at(tOn, () => {
-      pick();
-      const h = S.chars[who]; h.searing = true; S.addStatus(h.slot, 'searing', dur); S.log(`${h.key} 被點名灼熱咆哮：遠離人群`, h.slot);
-    });
-    at(tOn + dur, () => { S.chars[who].searing = false; });
-    for (const p of pulses) searingPulse(cur, p);
-  };
 
   // 地火噴發：以「距離伊弗利特最遠的 2 名無熱風玩家」為落點，連續 4 輪
   const eruptions = (tStart, casts, resolves) => {
@@ -192,6 +250,42 @@ function build(S) {
     });
   };
 
+  // 地獄之火炎：讀條結束那一刻就判定補師的群體減傷有沒有蓋到，約 3.2 秒後才扣血（實況影片量到的）。沒蓋到只有坦克扛得住。
+  // 由 H2 開；H2 倒地或冷卻中時 H1 補開
+  const hellfire = (tCast) => {
+    const snap = tCast + K.HELL_CAST, shielded = () => S.alive().some((c) => S.hasStatus(c.slot, 'pmit'));
+    const duty = () => [H2, H1].find((k) => S.chars[k].alive);
+    let ok = false, who;
+    at(tCast, () => {
+      S.cast('伊弗利特', 'Hellfire（地獄之火炎）', tCast, K.HELL_CAST);
+      if (duty() !== undefined) S.log(`${ROLES[duty()].key}：讀條結束前要開群體減傷，沒蓋到全隊會倒地`, -1, true);
+    });
+    for (let t = snap - 3; t < snap; t += 0.5) at(t, () => {
+      if (shielded()) return;
+      for (const k of [H2, H1]) {
+        const c = S.chars[k];
+        if (!c.alive) continue;
+        if (!c.auto) return;   // 真人負責：自己開
+        S.aiFree(c);
+        if (S.useSkill(k, 'pmit').why === undefined) return;
+      }
+    });
+    at(snap, () => {
+      ok = shielded(); who = duty(); s.hell.push(ok);
+      S.log(ok ? '地獄之火炎判定：群體減傷有蓋到' : '地獄之火炎已經判定：沒有群體減傷，現在才開來不及', -1, true);
+    });
+    at(snap + 0.3, () => S.screenFx.push({ t: S.t, type: 'raidwide', power: 1 }));
+    at(snap + K.HELL_LAG, () => {
+      S.log('Hellfire 全體攻擊'); S.recordRaid('Hellfire', 65, ok);
+      if (!ok) {
+        const cause = `地獄之火炎：讀條結束時沒有群體減傷，只有坦克扛得住（${who === undefined ? '兩位補師都倒地' : `${ROLES[who].key} 沒開或開太晚`}）`;
+        S.mistake(who === undefined ? -1 : who, cause);
+        for (const c of S.alive()) if (!isTank(c.slot)) S.kill(c, cause);
+      }
+      for (const c of S.alive()) S.damage(c, isTank(c.slot) ? (ok ? 25 : 80) : 65, 'Hellfire');
+    });
+  };
+
   // ---------------------------------------------------------------- 時間軸：覺醒前
   at(2.93, () => { ifrit.visible = true; });
   S.aim(() => ifrit, 2.93, 9.2, 'hold');   // 從出現到衝完都朝正前方（場地中心），不看坦克
@@ -219,8 +313,7 @@ function build(S) {
   at(10.15, () => { ifrit.pos.x = 0; ifrit.pos.z = 0; ifrit.rot = 0; });
   at(10.24, () => { ifrit.visible = true; });
   at(12.29, () => { ifrit.targetable = true; });
-  at(12.38, () => { S.cast('伊弗利特', 'Hellfire（地獄之火炎）', 12.38, 2.7); S.expect('raid', 15.37); });
-  at(15.37, () => S.raidwide('Hellfire', 65, 25));
+  hellfire(12.38);
   at(23.56, () => S.raidwide('Vulcan Burst（火神爆裂，擊退視為已用群盾擋下）', 15));
   incinerate(26.38); incinerate(29.50); incinerate(33.60);
   at(SWAP_T, () => { s.tank = MT; S.log('換坦：MT 挑釁，OT 退避'); });
@@ -230,7 +323,7 @@ function build(S) {
     s.nails = R.nails.map((bn, i) => {
       const p = atBearing(bn, K.NAIL_R);
       const a = S.actor('nail', `火楔${i + 1}`, p.x, p.z, 0);
-      a.hits = 0; a.badge = 0; a.order = i; return a;
+      a.hits = 0; a.badge = 0; a.killAt = NAIL_KILLS[i]; return a;
     });
     S.log('4 個火獄之楔出現：被地火噴發命中 2 次以上再擊殺才會充能', -1, true);
   });
@@ -240,10 +333,9 @@ function build(S) {
     S.addStatus(OT, 'fetters', 66.8 - 45.76); S.addStatus(R.fettersDps, 'fetters', 66.8 - 45.76);
     S.log('火獄之鎖：OT 與隨機 1 名 DPS 連線，距離越遠傷害越高');
   });
-  howl(() => HW1, 46.03, 47.99, 18.9, [53.96, 59.97, 65.99]);
+  howl(S, () => HW1, 46.03, 47.99, 18.9, [53.96, 59.97, 65.99]);
   eruptions(51.16, [51.16, 53.12, 55.12, 57.12], [54.14, 56.10, 58.10, 60.10]);
-  const kills = [57.66, 62.55, 66.03, 69.46];
-  kills.forEach((tk, i) => {
+  NAIL_KILLS.forEach((tk, i) => {
     at(tk, () => {
       const n = s.nails[i]; if (!n || n.dead) return;
       S.despawn(n);
@@ -260,43 +352,25 @@ function build(S) {
   // ---------------------------------------------------------------- 時間軸：覺醒後
   at(75.25, () => { ifrit.pos.x = 0; ifrit.pos.z = 0; ifrit.rot = 0; });
   at(75.30, () => { ifrit.visible = true; ifrit.targetable = true; });
-  at(75.38, () => { S.cast('伊弗利特', 'Hellfire（地獄之火炎）', 75.38, 2.7); S.expect('raid', 78.37); });
-  at(78.37, () => S.raidwide('Hellfire', 65, 25));
+  hellfire(75.38);
   at(79.5, () => { const p = rot([-9.7, 9.4], R.rotB); ifrit.moveTo(p[0], p[1], 4); });
-  howl(() => HW2, 84.74, 86.70, 30.9, [92.68, 98.69, 104.70, 110.72, 116.74]);
+  howl(S, () => HW2, 84.74, 86.70, 30.9, [92.68, 98.69, 104.70, 110.72, 116.74]);
   eruptions(89.87, [89.87, 91.83, 93.83, 95.84], [92.85, 94.81, 96.81, 98.82]);
   // 分身深紅旋風：2 隻分身出現在場邊相鄰的兩個正點，各自衝到對面（合起來是十字）
   const cloneB = [R.clonePair, norm360(R.clonePair + 90)];
   at(96.0, () => {
     s.clones = cloneB.map((b) => { const e = ESPOT(b); const a = S.actor('ifrit_clone', '伊弗利特分身', e.x, e.z, Math.atan2(-e.x, -e.z)); return a; });
   });
-  for (const b of cloneB) laneFx(b, 96.91, 99.89, K.LANE_HALF, 'Crimson Cyclone（分身）');
+  for (const b of cloneB) laneFx(S, b, 96.91, 99.89, K.LANE_HALF, 'Crimson Cyclone（分身）');
   at(99.75, () => s.clones.forEach((a, i) => { const o = ESPOT(norm360(cloneB[i] + 180)); a.moveTo(o.x, o.z, 180); }));
   at(100.05, () => { s.clones.forEach((a) => S.despawn(a)); s.clones = []; });   // 衝到對面就消失
-  howl(() => HW1, 102.84, 104.79, 30.9, [110.77, 116.78, 122.80, 128.82, 134.83]);
+  howl(S, () => HW1, 102.84, 104.79, 30.9, [110.77, 116.78, 122.80, 128.82, 134.83]);
   crush(R.crush[0], 109.88, 115.0);
 
   // 覺醒深紅旋風 ×4 ＋ 十字
   at(119.02, () => { ifrit.targetable = false; });
   at(120.3, () => { ifrit.visible = false; });
-  // 依擊殺火楔的順序出現在 4 個楔子方向（或對面，範圍一樣），各自衝到對面
-  const dashFrom4 = R.nails.map((b, i) => norm360(b + (R.dashFlip[i] ? 180 : 0)));
-  at(122.53, () => {
-    s.clones = dashFrom4.map((b, i) => {
-      const e = ESPOT(b); const a = S.actor('ifrit_clone', i === R.body ? '伊弗利特（本體）' : '伊弗利特分身', e.x, e.z, Math.atan2(-e.x, -e.z));
-      a.blue = i === R.body; return a;
-    });
-    S.log('4 個深紅旋風出現：身上帶藍色火焰的是本體', -1, true);
-  });
-  dashFrom4.forEach((b, i) => {
-    laneFx(b, DASH.cast[i], DASH.hit[i], K.LANE_HALF, '深紅旋風');
-    at(DASH.hit[i] - 0.15, () => { const o = ESPOT(norm360(b + 180)); if (s.clones[i]) s.clones[i].moveTo(o.x, o.z, 180); });
-    at(DASH.hit[i] + 0.15, () => { if (s.clones[i]) S.despawn(s.clones[i]); });
-  });
-  {
-    const tc = DASH.hit[R.body] + DASH.cross, bb = R.nails[R.body];
-    for (const off of [-45, 45]) laneFx(norm360(bb + off), tc - 1.0, tc, K.CROSS_HALF, '十字火焰（覺醒）', 70);
-  }
+  quadDash(S, 0);
   at(134.0, () => { ifrit.pos.x = 0; ifrit.pos.z = 0; ifrit.rot = 0; });
   at(134.05, () => { ifrit.visible = true; });
   at(134.83, () => { ifrit.targetable = true; s.tank = MT; });
@@ -309,16 +383,7 @@ function build(S) {
   at(K.END, () => S.finishWith(s.woken, `伊弗利特沒有覺醒（充能 ${s.charges}/${K.CHARGES}）：火獄之楔被地火噴發命中不足 2 次`));
 
   // ---------------------------------------------------------------- 走位
-  const MV = (t, id, title, spots, tip, frame, opt) => S.move(t, id, title, spots, Object.assign({ tip: tipf(tip), frame }, opt || {}));
-  /** 旋轉後的攻略畫面（人群方位隨火獄之楔 1 而轉）；補師依灼熱咆哮順序對調。 */
-  const rf = (S2, id, ov, deg) => {
-    const a = fp(id);
-    if (SWAPPED.test(id)) { const t = a[MT]; a[MT] = a[OT]; a[OT] = t; }
-    if (ov) for (const k of Object.keys(ov)) a[k in IDX ? IDX[k] : +k] = ov[k];
-    if (S2.roll.howl1 === H1) { const t = a[H1]; a[H1] = a[H2]; a[H2] = t; }
-    return a.map((p) => rot(p, deg === undefined ? S2.roll.rho : deg));
-  };
-  const hw1 = () => R.howl1, hw2 = () => R.howl2;
+  const MV = mover(S);
   /** 1:24～1:55 用：以「火楔 1、2 中間的斜點」旋轉攻略圖（楔 1 在斜點時與 rho 差 45°）。 */
   const rfB = (S2, id, ov) => rf(S2, id, ov, S2.roll.rotB);
 
@@ -335,7 +400,8 @@ function build(S) {
   MV(9.3, 'center1', '回 1 號位集合', () => { const a = fp('P2A-F04'); a[MT] = [0.2, 0.3]; return a; }, { def: '全員回 1 號位集合。' }, 'P2A-F04');
   MV(12.3, 'tank1', 'OT 拉住伊弗利特（面向 C）', () => fp('P2A-F05'), {
     OT: '拉住伊弗利特，讓他面向 C（南），你站在他正前方。烈焰焚燒 ×3 打你，第 2 下開始要無敵。',
-    def: '站在伊弗利特背後（北側），不要進他正面扇形。地獄之火炎全體攻擊。',
+    H2: '站在伊弗利特背後（北側）。地獄之火炎讀條結束前（0:15）開群體減傷：讀條結束那一刻就判定，扣血要再等 3 秒，看到扣血才開已經太晚。',
+    def: '站在伊弗利特背後（北側），不要進他正面扇形。地獄之火炎全體攻擊（H2 開群體減傷）。',
   }, 'P2A-F05');
   const tankS = () => { const a = fp('P2A-F05'), t = a[MT]; a[MT] = a[OT]; a[OT] = t; return a; };
   MV(34.3, 'swap', '換坦：MT 拉住伊弗利特', tankS, {
@@ -380,7 +446,9 @@ function build(S) {
     D3: '放完最後一圈後回到人群。', D4: '放完最後一圈後回到人群。', def: '擊殺火楔 1、2（被命中 2 次以上才算覺醒層數）。',
   }, 'P2A-F11');
   MV(59.5, 'er6', '集合擊殺火楔', (S2) => { const a = rf(S2, 'P2A-F12'); a[S2.roll.howl1] = null; return a; }, { def: '在 1 號位附近，DPS 依序擊殺火楔 3、4。' }, 'P2A-F12');
-  MV(71.5, 'tank2', '覺醒前結束：回 1 號位', tankS, { def: '伊弗利特消失後回 1 號位；MT 準備再拉。' }, 'P2A-F13');
+  MV(71.5, 'tank2', '覺醒前結束：回 1 號位', tankS, {
+    H2: '伊弗利特消失後回 1 號位。他一回來就是第二次地獄之火炎：讀條結束前（1:18）開群體減傷。', def: '伊弗利特消失後回 1 號位；MT 準備再拉。',
+  }, 'P2A-F13');
   MV(79.5, 'corner', 'MT 把伊弗利特拉向最近的斜點', (S2) => {
     const a = rfB(S2, 'P2B-F02'), c = rfB(S2, 'P2B-F03');
     a[D3] = c[D3]; a[D4] = c[D4];
@@ -414,28 +482,10 @@ function build(S) {
   MV(105.0, 'hw1b', '灼熱咆哮③：補師去另一個正點', (S2) => { const a = Array(8).fill(null); a[S2.roll.howl1] = rfB(S2, 'P2B-F09')[S2.roll.howl1]; return a; }, {
     H: '被點名灼熱咆哮③的補師：去離人群最遠的另一個正點邊緣。烈焰碎擊時至少 6 人要在人群裡分攤。', def: '留在原位，分攤烈焰碎擊（至少 6 人，不含補師）。',
   }, 'P2B-F09', { preview: false });
-  MV(117.0, 'predash', '深紅旋風起跑點', (S2) => {
-    const a = rf(S2, 'P2B-F12'), f10 = rf(S2, 'P2B-F10');
-    a[D3] = f10[D3];
-    return a;
-  }, {
+  MV(117.0, 'predash', '深紅旋風起跑點', startSpots, {
     def: '起跑點是火楔 1 順時針的下一個正/斜點；身上有灼熱咆哮的補師站在人群正對面。',
   }, 'P2B-F12');
-  const arcPos = (bearing, r) => { const p = atBearing(norm360(bearing), r); return [p.x, p.z]; };
-  MV(126.5, 'run1', '深紅旋風：開始逆時針跑', (S2) => {
-    const p = runPlan(S2.roll);
-    const a = rf(S2, 'P2B-F12');
-    a[D3] = rf(S2, 'P2B-F10')[D3];
-    const crowd = arcPos(p.s0 - 0.4 * p.arc, K.RUN_R), opp = arcPos(p.s0 + 180 - 0.4 * p.arc, K.RUN_R);
-    return a.map((q, i) => (i === S2.roll.howl1 ? opp : crowd));
-  }, {
-    def: '看藍色火焰的本體在正點還是斜點：終點要和本體同類型，從起跑點逆時針跑到最近的同類型點（起跑點與本體同類型跑 90°，開疾跑直線跑；不同類型跑 45°）。口訣：起跑在火楔 1 的順時針下一格，本體在正跑到正，本體在斜跑到斜。',
-  }, 'P2B-F14', { jitter: false });
-  MV(127.5, 'run2', '深紅旋風：到終點', (S2) => {
-    const p = runPlan(S2.roll);
-    const crowd = arcPos(p.end, K.RUN_R), opp = arcPos(p.end + 180, K.RUN_R);
-    return ROLES.map((r) => (r.slot === S2.roll.howl1 ? opp : crowd));
-  }, { def: '在終點停下，不要進入十字火焰（以本體方向偏 45° 的兩條線，各寬 10）。' }, 'P2B-F15', { jitter: false });
+  runMoves(S, 0);
   const endRot = (S2) => runPlan(S2.roll).end - 180;
   MV(133.0, 'pull3', 'MT 把伊弗利特拉向就近正點', (S2) => {
     const a = rf(S2, 'P2B-F18', null, endRot(S2));
@@ -468,7 +518,7 @@ function tick(S, dt) {
   if (ifrit && !ifrit.dead && ifrit.visible) S.faceTank(ifrit);
   for (const n of s.nails || []) {
     if (n.dead) continue;
-    if (n.drainFrom !== undefined) { const i = n.order, kill = [57.66, 62.55, 66.03, 69.46][i]; n.hp = Math.max(0.02, Math.min(1, (kill - S.t) / (kill - 45))); }
+    if (n.drainFrom !== undefined) { n.hp = Math.max(0.02, Math.min(1, (n.killAt - S.t) / (n.killAt - n.drainFrom))); }
   }
   // 火獄之鎖：距離過遠會受傷（不致死）
   const th = S.tethers.find((t) => t.kind === 'fetters');
@@ -485,6 +535,7 @@ function objectives(S, slot) {
   const c = S.chars[slot], st = c.stats, k = c.slot, s = S.s, out = [];
   out.push({ ok: c.alive, text: '全程存活' });
   if (k === D3 || k === D4) out.push({ ok: (st.nailHits || 0) >= 4, text: `地火噴發的 4 個圓蓋到火獄之楔（${st.nailHits || 0}/4 次命中）` });
+  if (k === H2 && s.hell.length) out.push({ ok: s.hell.every(Boolean), text: `地獄之火炎：讀條結束前群體減傷蓋到全隊（${s.hell.filter(Boolean).length}/${s.hell.length}）` });
   out.push({ ok: !st.crushMiss, text: '烈焰碎擊：站進分攤圈' });
   out.push({ ok: !!s.woken, text: `伊弗利特覺醒（充能 ${s.charges || 0}/${K.CHARGES}）` });
   return out;
@@ -504,7 +555,7 @@ const CHECKPOINTS = [
 const CUES = [
   [5.1, '深紅旋風（俯衝線）＋光輝炎柱：往垂直於俯衝線一側的邊緣安全點'],
   [10.2, '全員 1 號位集合'],
-  [12.4, '地獄之火炎全體攻擊（OT 拉住伊弗利特面向 C）'],
+  [12.4, '地獄之火炎：H2 在讀條結束前開群減（OT 拉住伊弗利特面向 C）'],
   [23.6, '火神爆裂（擊退，群盾可擋）'],
   [26.4, '烈焰焚燒 ×3：只有 OT 站正面（開無敵）'],
   [34.2, '最後一段烈焰焚燒打完：MT 馬上挑釁換坦'],
@@ -513,7 +564,7 @@ const CUES = [
   [51.2, '地火噴發（4 連）：D3/D4 在邊緣依序把圓覆蓋到火楔 1,2 再 3,4'],
   [57.7, '依序擊殺火楔（被命中 2 次以上才充能）'],
   [71.0, '伊弗利特消失，覺醒前結束'],
-  [75.4, '地獄之火炎'],
+  [75.4, '地獄之火炎：H2 在讀條結束前開群減'],
   [79.5, 'MT 把伊弗利特拉向火楔 1、2 中間的斜點；D3/D4 去離人群最遠的正點'],
   [84.7, '灼熱咆哮 ②（30 秒）點另一名補師：去人群對面'],
   [89.9, '地火噴發 ②：D3/D4 沿邊緣朝伊弗利特前進'],
@@ -531,7 +582,7 @@ const ROLE_DESC = [
   '開場站伊弗利特背後；第一次烈焰焚燒最後一段（0:34）打完馬上挑釁，之後都由你拉：先拉到火楔 3、4 中間並負責火楔 4，覺醒後拉向火楔 1、2 中間的斜點；133 秒左右把伊弗利特拉向就近的正點，承受烈焰焚燒 ×3（死斗）。',
   '開場拉住伊弗利特面向 C，承受烈焰焚燒 ×3（無敵），打完讓 MT 接手；之後負責火楔 3，會被連火獄之鎖，其餘跟人群。',
   '可能被點灼熱咆哮：去火楔 1、2 中間的場邊（①）、人群對面（②）、另一個正點（③）。其餘跟人群。',
-  '可能被點灼熱咆哮：去火楔 1、2 中間的場邊（①）、人群對面（②）、另一個正點（③）。其餘跟人群。',
+  '地獄之火炎（0:12、1:15）讀條結束前開群體減傷，沒蓋到全隊會倒地。可能被點灼熱咆哮：去火楔 1、2 中間的場邊（①）、人群對面（②）、另一個正點（③）。其餘跟人群。',
   '站火楔 1 與伊弗利特之間，負責打掉火楔 1（需被命中 2 次）。',
   '站火楔 2 與伊弗利特之間，負責打掉火楔 2（需被命中 2 次）。',
   '離伊弗利特最遠的人之一：地火噴發的圓要蓋火楔 1、3（覺醒後從場邊移動放圈）。',
@@ -551,6 +602,102 @@ PHASES.p2 = {
     `火獄之鎖：OT 與 ${ROLES[r.fettersDps].key}　覺醒深紅旋風為第 ${r.body + 1} 個`,
   ],
 };
-root.UWU_P2 = { K, runPlan };
+
+// ================================================================ 四連衝重練（P2 的練法之一）
+/* 只練「火楔出現 → 找起跑點 → 四連衝」：一輪約 25 秒，打完由 ui.js 換一組隨機接著來（loop）。
+   一半的機率看不到火楔 1（倒地或鏡頭沒轉到時的情況）：伊弗利特站在火楔 3、4 中間，他正對面往右手邊第一個正／斜點就是起跑點。
+   隊友晚一點才走，自己要先判斷；分身出現那一刻檢查有沒有站到起跑點。 */
+const Q = {
+  END: 23.6, OFF: 12 - DASH.appear,          // 分身在 0:12 出現
+  NAILS: 1.0, KILLS: [4.0, 5.0, 6.0, 7.0],   // 火楔出現、依序被打掉
+  HOWL: [5.6, 7.55], GONE: 8.5,              // 灼熱咆哮的讀條與生效；伊弗利特消失
+  GO: 7.8, GO_HOWL: 9.5, GO_ALL: 11.5,       // 走向起跑點：真人的指引、AI 的熱風補師、其他 AI
+  START_DEG: 20, START_R: 12,                // 算站到起跑點：方位差幾度以內、離中心多遠以上
+};
+const CHECK_T = DASH.appear + Q.OFF;
+const angOff = (a, b) => Math.abs(norm360(a - b + 180) - 180);
+const bearingOf = (p) => norm360(Math.atan2(p.x, -p.z) * 180 / PI);
+/** 這個職位的起跑方位：人群在起跑點，身上有灼熱咆哮的補師在正對面。 */
+const startOf = (R, slot) => norm360(runPlan(R).s0 + (slot === R.howl1 ? 180 : 0));
+const kindOf = (bearing) => (bearing % 90 ? '斜點' : '正點');
+
+function setupQ(S) {
+  const s = S.s;
+  s.ifrit = S.actor('ifrit', '伊弗利特', 0, 0, 0);
+  s.tank = MT; s.nails = []; s.clones = []; s.charges = 0; s.woken = true;
+}
+
+function buildQ(S) {
+  const R = S.roll, s = S.s, ifrit = s.ifrit, at = (t, fn) => S.at(t, fn);
+  at(Q.NAILS, () => {
+    R.nails.forEach((b, i) => {
+      if (i === 0 && R.hide1) return;
+      const p = atBearing(b, K.NAIL_R), a = S.actor('nail', `火楔${i + 1}`, p.x, p.z, 0);
+      a.hits = 0; a.badge = 0; a.killAt = Q.KILLS[i]; a.drainFrom = Q.NAILS + 0.5; s.nails.push(a);
+    });
+    S.log(R.hide1 ? '這一輪沒看到火楔 1：自己推出起跑點' : '火獄之楔出現：記住火楔 1 在哪');
+  });
+  at(Q.NAILS + 0.4, () => { const p = rot([5.5, -2.4], R.rho); ifrit.moveTo(p[0], p[1], 4); });
+  at(Q.KILLS[3], () => S.log('火楔依序打掉了'));
+  for (const t of Q.KILLS) at(t, () => { for (const n of s.nails) if (!n.dead && S.t >= n.killAt) S.despawn(n); });
+  howl(S, () => R.howl1, Q.HOWL[0], Q.HOWL[1], Q.END, [122.80, 128.82].map((t) => t + Q.OFF));
+  at(Q.GONE - 0.2, () => { ifrit.targetable = false; });
+  at(Q.GONE, () => { ifrit.visible = false; });
+  quadDash(S, Q.OFF);
+  at(CHECK_T, () => {
+    for (const c of S.chars) c.stats.start = c.alive && angOff(bearingOf(c.pos), startOf(R, c.slot)) <= Q.START_DEG && Math.hypot(c.pos.x, c.pos.z) >= Q.START_R;
+  });
+  at(Q.END, () => S.finishWith(true, ''));
+
+  const MV = mover(S), human = (S2, i) => S2.humans.has(i);
+  const pick = (who) => (S2) => startSpots(S2).map((p, i) => (who(S2, i) ? p : null));
+  MV(0.2, 'watch', '在場中看火楔', () => all([0, 0.5]), {
+    def: '記住火楔 1 在哪一點：起跑點是它順時針的下一格。沒看到火楔 1 的話，看伊弗利特站在哪裡（火楔 3、4 中間）。',
+  }, 'P2A-F06', { spread: true, preview: false });
+  MV(Q.NAILS + 0.5, 'mt', 'MT 拉住伊弗利特', (S2) => only([[MT, rf(S2, 'P2A-F06')[MT]]]), { MT: '把伊弗利特拉到火楔 3、4 中間。' }, 'P2A-F06', { preview: false });
+  MV(7.2, 'mt2', '伊弗利特要消失了：回場中', () => only([[MT, [0, 0]]]), { MT: '回場中，準備去起跑點。' }, 'P2A-F06', { preview: false });
+  const goTip = {
+    def: (R.hide1 ? '沒看到火楔 1：伊弗利特站在火楔 3、4 中間，他正對面往右手邊第一個正／斜點就是起跑點。' : '起跑點是火楔 1 順時針的下一個正／斜點。')
+      + '人群正對面站的是有灼熱咆哮的補師，不能去。',
+  };
+  goTip[ROLES[R.howl1].key] = '你身上有灼熱咆哮：先找出人群的起跑點，站到它的正對面，之後跟人群同時、同方向跑。';
+  MV(Q.GO, 'predash', '深紅旋風起跑點', pick(human), goTip, 'P2B-F12', { preview: false });
+  MV(Q.GO_HOWL, 'predash', '深紅旋風起跑點', pick((S2, i) => human(S2, i) || i === R.howl1), goTip, 'P2B-F12', { preview: false });
+  MV(Q.GO_ALL, 'predash', '深紅旋風起跑點', pick(() => true), goTip, 'P2B-F12', { preview: false });
+  runMoves(S, Q.OFF);
+}
+
+function objectivesQ(S, slot) {
+  const c = S.chars[slot], R = S.roll, out = [{ ok: c.alive, text: '躲過四連衝與十字火焰' }];
+  if (c.stats.start !== undefined) out.push({ ok: c.stats.start, text: `分身出現時已經站在起跑點：${DIR8[startOf(R, slot) / 45]}${slot === R.howl1 ? '（灼熱咆哮：人群正對面）' : ''}` });
+  return out;
+}
+
+const ROLE_DESC_Q = '反覆練「火楔 → 四連衝」：一輪約 25 秒，打完自動換一組。有一半的機率看不到火楔 1，要靠伊弗利特的位置找出起跑點；隊友會晚一點才走。';
+PHASES.p2d = {
+  id: 'p2d', name: 'P2 四連衝', short: '四連衝', preRoll: -2, end: Q.END, maxCharges: 0, chargeLabel: '', scene: 'p2', loop: true,
+  bossLook: 'ifrit', bossR: 3.5, activeTank: (S) => S.s.tank,
+  checkpoints: [{ t: 0, name: '火楔出現' }, { t: 11.9, name: '已站好起跑點，只練跑' }],
+  cues: [
+    [Q.NAILS, '火獄之楔出現：記住火楔 1'],
+    [Q.HOWL[0], '灼熱咆哮點補師：被點名者等一下站人群正對面'],
+    [Q.GONE, '伊弗利特消失：去起跑點（火楔 1 順時針的下一格）'],
+    [CHECK_T, '深紅旋風 ×4＋覺醒十字：看藍色火焰的本體在正點還是斜點'],
+    [DASH.hit[0] + Q.OFF, '逆時針跑到和本體同類型的最近一點就停下，不要進十字火焰'],
+  ],
+  roleDesc: ROLES.map((r) => (r.kind === 'healer' ? ROLE_DESC_Q + '被點灼熱咆哮時站人群的正對面。' : ROLE_DESC_Q)),
+  roll: (seed) => Object.assign(roll(seed), { hide1: mulberry32(seed ^ 0x5bd1e995)() < 0.5 }),
+  setup: setupQ, build: buildQ, tick, objectives: objectivesQ,
+  start: () => all([0, 0]).map((p, i) => [Math.cos(i * 0.8) * 1.2, Math.sin(i * 0.8) * 1.2]),
+  rollSummary: (r) => {
+    const p = runPlan(r), body = r.nails[r.body];
+    return [
+      `火楔 1：${DIR8[r.b / 45]}（${kindOf(r.b)}）${r.hide1 ? '，這一輪看不到' : ''}　伊弗利特在火楔 3、4 中間（${DIR8[r.nails[3] / 45]}～${DIR8[r.nails[2] / 45]}）`,
+      `起跑點：${DIR8[p.s0 / 45]}　本體：第 ${r.body + 1} 個，在${kindOf(body)}　→ 逆時針跑 ${p.arc}° 到 ${DIR8[p.end / 45]}`,
+      `灼熱咆哮：${ROLES[r.howl1].key}（站人群正對面）`,
+    ];
+  },
+};
+root.UWU_P2 = { K, Q, runPlan, startOf };
 
 })(typeof window !== 'undefined' ? window : globalThis);

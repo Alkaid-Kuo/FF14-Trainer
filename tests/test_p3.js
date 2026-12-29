@@ -21,5 +21,6 @@ for (const v of variants) {
     }
   }
   console.log(v, 'runs', total, 'bad', bad, 'ms', Date.now() - t0, 'charges', ch);
+  if (bad) process.exitCode = 1;
   console.log(Object.entries(causes).sort((a, b) => b[1] - a[1]).slice(0, 12));
 }

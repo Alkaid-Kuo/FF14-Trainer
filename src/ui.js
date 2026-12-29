@@ -1,7 +1,7 @@
 /* UI 控制。畫面流程：準備畫面（選階段、職位、起始點）→ 戰鬥（全螢幕，Esc 開選單：暫停、倒回、改設定）→ 結算。 */
 (function () {
 'use strict';
-const { Sim, C, ROLES, zh, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget, Tape } = window.UWU;
+const { Sim, C, ROLES, zh, PHASES, STATUS_DEF, WAYMARKS, WM_COLOR, SKILLS, LOADOUT, GCD, skillCheck, bossOf, bossList, hitboxR, meleeReach, raiseTarget, cdOf, Tape } = window.UWU;
 const ART = window.UWU_ART;
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
@@ -14,6 +14,7 @@ const S = {
   phase: 'ready', hold: 0,                     // hold > 0：繼續前的倒數（此時 phase 是 paused）
   seed: 0, sim: null, tape: null,              // tape：這一局的操作紀錄（倒回用，見 tape.js）
   keys: new Set(), acc: 0, dismissed: false, p3v: 'regular',
+  p2v: 'full', streak: 0,                      // P2 練法：full 整段／dash 四連衝重練；streak：重練連續站對幾輪
   ci: 0, offset: 0, chainLog: [],
   death: { solo: 'stop', net: 'continue' },   // 有人倒地時：單人預設立即重來、連線預設繼續打
   target: null, btarget: null, held: null,    // 隊友目標（復活用：點隊伍列表或角色）、Boss 目標（Tab／點擊；actor id）、按住的技能鍵
@@ -22,10 +23,12 @@ const deathMode = () => (netOn() ? S.death.net : S.death.solo);
 let r2d = null, r3d = null;
 const sfx = new window.Sfx();
 const stage = $('stage');
-const chain = () => (S.pid === 'full' ? FULL_CHAIN : [S.pid]);
+const chain = () => (S.pid === 'full' ? FULL_CHAIN : [S.pid === 'p2' && S.p2v === 'dash' ? 'p2d' : S.pid]);
 const curPid = () => chain()[S.ci];
 const PH = () => PHASES[curPid()];
 const fullMode = () => S.pid === 'full';
+/** 場景、亂數沿用哪個階段（四連衝重練用 P2 的）。 */
+const sceneOf = (pid) => PHASES[pid].scene || pid;
 
 function randSeed() { return (Math.random() * 4294967296) >>> 0; }
 const fmtTime = (t) => {
@@ -44,7 +47,7 @@ function splitAt(at) {
   return { ci, t: Math.min(at - chainAt(ci), PHASES[chain()[ci]].end - 1) };
 }
 /** 每個階段用不同但固定的隨機種子（同一組隨機重來時結果一樣）。 */
-const phaseSeed = (pid) => (S.seed + Math.imul(PHASE_ORDER.indexOf(pid), 0x9E3779B1)) >>> 0;
+const seedFor = (seed, pid) => (seed + Math.imul(PHASE_ORDER.indexOf(sceneOf(pid)), 0x9E3779B1)) >>> 0;
 
 // ------------------------------------------------------------------ 準備畫面
 /** 同名的分段選擇可能出現在好幾個地方（準備畫面、頂列、選單），點任何一個都一起更新。 */
@@ -104,6 +107,9 @@ function buildLobby() {
   const p3v = loadSetting(P3V_STORE, { v: 'regular' });
   S.p3v = p3v.v === 'suicide' ? 'suicide' : 'regular';
   seg('p3v', (v) => { S.p3v = v; saveSetting(P3V_STORE, { v }); newRun(S.seed); });
+  const p2v = loadSetting(P2V_STORE, { v: 'full' });
+  S.p2v = p2v.v === 'dash' ? 'dash' : 'full'; rebuildCp();
+  seg('p2v', (v) => { S.p2v = v; S.cp = 0; saveSetting(P2V_STORE, { v }); rebuildCp(); newRun(S.seed); });
   const dm = loadSetting(DEATH_STORE, S.death);
   S.death = { solo: dm.solo === 'continue' ? 'continue' : 'stop', net: dm.net === 'stop' ? 'stop' : 'continue' };
   seg('death', (v) => {
@@ -125,6 +131,7 @@ function buildLobby() {
 function savePrefs() { saveSetting(PREF_STORE, { pid: S.pid, role: S.role, view: S.view, mode: S.mode, party: S.party }); }
 
 const PREF_STORE = 'uwu-trainer-prefs';
+const P2V_STORE = 'uwu-trainer-p2v';
 const P3V_STORE = 'uwu-trainer-p3v';
 const DEATH_STORE = 'uwu-trainer-death';
 // 3D 鏡頭限制：預設為 FF14 近似值，可調整並存在瀏覽器
@@ -255,14 +262,14 @@ function syncUi() {
   stage.dataset.screen = S.screen; stage.dataset.view = S.view; stage.dataset.phase = S.phase; stage.dataset.assist = S.mode === 'guide' ? '1' : '0';
   stage.classList.toggle('can-giveup', S.sim !== null && S.sim.keepGoing && !isGuest() && fighting());
   if (was !== S.screen) { if (S.screen === 'lobby') closeMenu(true); resizeAll(); }
-  setSeg('phase', S.pid); setSeg('mode', S.mode); setSeg('party', S.party); setSeg('view', S.view); setSeg('speed', S.speed); setSeg('death', deathMode()); setSeg('p3v', S.p3v);
+  setSeg('phase', S.pid); setSeg('mode', S.mode); setSeg('party', S.party); setSeg('view', S.view); setSeg('speed', S.speed); setSeg('death', deathMode()); setSeg('p3v', S.p3v); setSeg('p2v', S.p2v);
   document.querySelectorAll('.role').forEach((b) => { const on = +b.dataset.slot === S.role; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   document.title = '絕神兵練習器・' + (fullMode() ? '完整體驗' : PH().name);
 
   // 準備畫面
-  $('lobby').classList.toggle('p3', S.pid === 'p3' || fullMode());
+  $('lobby').classList.toggle('p2', S.pid === 'p2'); $('lobby').classList.toggle('p3', S.pid === 'p3' || fullMode());
   $('hero-no').textContent = fullMode() ? '' : name[0]; $('hero-nm').textContent = fullMode() ? '完整體驗' : name[1]; $('hero-en').textContent = HERO[S.pid];
-  const pid0 = fullMode() ? chain()[cpList()[S.cp].ci] : S.pid, rd = PHASES[pid0].roleDescFor ? PHASES[pid0].roleDescFor(S.p3v) : PHASES[pid0].roleDesc;
+  const pid0 = chain()[cpList()[S.cp].ci], rd = PHASES[pid0].roleDescFor ? PHASES[pid0].roleDescFor(S.p3v) : PHASES[pid0].roleDesc;
   $('roledesc').textContent = (fullMode() ? phaseTag(pid0) + '：' : '') + rd[S.role];
   const cps = cpList();
   document.querySelectorAll('#cp button').forEach((b) => { const on = +b.dataset.cp === S.cp; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
@@ -275,7 +282,7 @@ function syncUi() {
   $('l-demo').style.display = netOn() ? 'none' : ''; $('b-new').disabled = lock;
   $('l-resume').classList.toggle('show', S.screen === 'lobby' && fighting() && !lock);
   if (fighting()) $('l-resume').querySelector('span').textContent = `繼續剛才的 ${mmss(S.offset + S.sim.t)}`;
-  document.querySelectorAll('[data-seg="phase"] button, [data-seg="p3v"] button, [data-seg="death"] button, #cp button').forEach((b) => { b.disabled = lock; });
+  document.querySelectorAll('[data-seg="phase"] button, [data-seg="p3v"] button, [data-seg="p2v"] button, [data-seg="death"] button, #cp button').forEach((b) => { b.disabled = lock; });
   $('l-net').querySelector('span').textContent = N.role === 'host' || N.role === 'guest' ? `房號 ${N.room}（${N.members.length} 人）` : '和朋友連線';
 
   // 頂列
@@ -389,7 +396,7 @@ function becomeHost() {
   N.role = 'host'; N.rep = new NET.Replicator(); N.mirror = null; N.lastSim = null;
   if (fromGuest && N.cfg) {
     // 接手房主：沿用原本的設定，從目前時間附近的檢查點重新開始
-    S.pid = N.cfg.pid; S.p3v = N.cfg.p3v; S.seed = N.cfg.seed;
+    S.pid = N.cfg.pid; S.p3v = N.cfg.p3v; S.p2v = N.cfg.p2v; S.seed = N.cfg.seed;
     rebuildCp();
     const t = mir ? mir.t : 0, ci = N.cfg.ci;
     let best = 0;
@@ -439,7 +446,7 @@ function hostRosterChanged() {
   sendCfg();
   if (fresh.length) { sendTick(); for (const id of fresh) sendFull(id); }
 }
-const cfgMsg = () => ({ t: 'cfg', pid: S.pid, ci: S.ci, cp: S.cp, seed: S.seed, p3v: S.p3v, death: deathMode(), roles: N.roles, wm: wm.list });
+const cfgMsg = () => ({ t: 'cfg', pid: S.pid, ci: S.ci, cp: S.cp, seed: S.seed, p3v: S.p3v, p2v: S.p2v, death: deathMode(), roles: N.roles, wm: wm.list });
 function sendCfg() { N.link.send(cfgMsg()); }
 function sendFull(to) {
   const m = { t: 'full', ep: N.ep, ph: S.phase, hold: Math.ceil(S.hold), off: S.offset, pid: curPid(), ci: S.ci, variant: S.sim.variant, cfg: cfgMsg(), snap: N.rep.snapshot(S.sim, true) };
@@ -526,7 +533,7 @@ function applyCfg(c) {
   N.cfg = c; N.roles = c.roles;
   const mine = N.roles[N.me];
   const roleChanged = mine !== undefined && mine !== S.role;
-  S.pid = c.pid; S.ci = c.ci; S.cp = c.cp; S.seed = c.seed; S.p3v = c.p3v; S.death.net = c.death;
+  S.pid = c.pid; S.ci = c.ci; S.cp = c.cp; S.seed = c.seed; S.p3v = c.p3v; S.p2v = c.p2v; S.death.net = c.death;
   if (mine !== undefined) S.role = mine;
   if (JSON.stringify(c.wm) !== JSON.stringify(wm.list)) applyWaymarks(c.wm);
   rebuildCp();
@@ -649,15 +656,15 @@ function syncRoleButtons() {
 
 // ------------------------------------------------------------------ run control
 function makeSim(pid, extra) {
-  return new Sim(Object.assign({ phase: pid, seed: phaseSeed(pid), playerSlot: S.role, stopOnDeath: true, onDeath: deathMode(), variant: pid === 'p3' ? S.p3v : null,
+  return new Sim(Object.assign({ phase: pid, seed: seedFor(S.seed, pid), playerSlot: S.role, stopOnDeath: true, onDeath: deathMode(), variant: pid === 'p3' ? S.p3v : null,
     remote: isHost() ? remoteSlots() : [] }, extra || {}));
 }
 /** 這一局的設定（倒回時照著重建模擬）。 */
-const tapeOpts = () => { const seeds = S.seed, p3v = S.p3v; return { chain: chain(), role: S.role, death: deathMode(), seedOf: (pid) => (seeds + Math.imul(PHASE_ORDER.indexOf(pid), 0x9E3779B1)) >>> 0, variant: (pid) => (pid === 'p3' ? p3v : null) }; };
+const tapeOpts = () => { const seeds = S.seed, p3v = S.p3v; return { chain: chain(), role: S.role, death: deathMode(), seedOf: (pid) => seedFor(seeds, pid), variant: (pid) => (pid === 'p3' ? p3v : null) }; };
 /** 建立新的一局，停在起始點還沒開始。 */
 function newRun(seed) {
   if (isGuest()) return;
-  S.seed = seed >>> 0;
+  S.seed = seed >>> 0; S.streak = 0;
   const cp = cpList()[S.cp];
   S.ci = cp.ci; S.chainLog = []; S.offset = chainAt(cp.ci);
   if (netOn()) { S.tape = null; S.sim = makeSim(curPid()); if (cp.t > 0) S.sim.fastForward(cp.t); }
@@ -728,6 +735,17 @@ function resumeFight() { sfx.unlock(); S.screen = 'fight'; countIn(); syncUi(); 
 function restart(seed) {
   if (!hostOk()) return;
   sfx.unlock(); closeMenu(true); newRun(seed); begin();
+}
+/** 連續重練（四連衝）：打完一輪不看結算，說一句這輪的結果，換一組隨機馬上接著打。 */
+function nextRound() {
+  const sim = S.sim, auto = sim.pc.auto, miss = (slot) => sim.objectives(slot).find((o) => !o.ok), mine = miss(S.role);
+  const say = (m) => (m ? `上一輪沒做到──${m.text}` : '上一輪全對');
+  const streak = auto ? S.streak : mine ? 0 : S.streak + 1;
+  if (isHost()) for (const id of Object.keys(N.roles)) if (id !== N.me) N.link.send({ t: 'deny', to: id, msg: say(miss(N.roles[id])) });   // 隊員各看各的（deny＝跳提示）
+  restart(randSeed()); S.streak = streak;
+  if (auto) { toggleDemo(); return; }
+  toast(say(mine) + (mine ? '' : `，連續 ${streak} 輪`));
+  sfx.play(mine ? 'fail' : 'charge');
 }
 /** 暫停／繼續（Space）。還沒開始就開始。 */
 function startPause() {
@@ -897,7 +915,7 @@ function buildHotbar() {
     const b = document.createElement('button');
     b.className = 'sk' + (sk.gcd ? ' gcd' : '') + (sk.lb ? ' lbk' : '');
     b.innerHTML = `<span class="ic">${ART.skill(id)}<i class="cd"></i><span class="ct"></span></span><span class="kb">${i + 1}</span><span class="sn">${sk.short}</span>`;
-    b.title = `${sk.name}（${i + 1}）：${sk.tip}`;
+    b.title = `${sk.name}（${i + 1}）：${sk.tip}` + (sk.cd ? `；冷卻 ${cdOf(S.role, id)} 秒` : '');
     b.addEventListener('click', () => { trySkill(id, true); });
     box.appendChild(b);
     hot.slots.push({ id, el: b, cd: b.querySelector('.cd'), ct: b.querySelector('.ct'), key: '' });
@@ -1125,7 +1143,7 @@ function updateHotbar(sim) {
     const sk = SKILLS[sl.id];
     let p = 0, txt = '';
     if (sk.gcd) { const rem = pc.gcdUntil - t; if (rem > 0 && run) p = Math.min(1, rem / GCD); }
-    else if (!sk.lb && pc.cd[sl.id] !== undefined) { const rem = pc.cd[sl.id] - t; if (rem > 0) { p = rem / sk.cd; txt = String(Math.ceil(rem)); } }
+    else if (!sk.lb && pc.cd[sl.id] !== undefined) { const rem = pc.cd[sl.id] - t; if (rem > 0) { p = rem / cdOf(pc.slot, sl.id); txt = String(Math.ceil(rem)); } }
     const off = !!(!run || blocked || (sk.lb && sim.lb < 1) || (sk.melee && far) || (sk.gcd && !sk.raise && !b) || (sk.raise && !raiseTarget(sim, pc, S.target)));
     // 選中的倒地隊友救得到：復活鍵亮綠框（按下去就是救他）
     const aim = !!(sk.raise && S.target !== null && !off && raiseTarget(sim, pc, S.target) === sim.chars[S.target]);
@@ -1345,15 +1363,16 @@ function showCard(html, btns) {
 function showResult() {
   const sim = S.sim, ok = sim.status === 'cleared', full = fullMode();
   sfx.play(ok ? 'clear' : 'fail');
+  const loop = !!PH().loop;   // 連續重練：一輪很短，直接重打，不用倒回或找起始點
   const r = { ok, full, total: S.offset + sim.t, phaseName: sim.phase.name, pid: curPid(), fail: sim.failure, recs: S.chainLog.map((x) => x[S.role]).concat([phaseRecord(sim, S.role)]) };
   if (isHost()) sendEnd(r);
   let retry = -1;   // 失敗時：最近的起始點（和這次的起點不同才有意義）
   if (!ok && sim.failure) cpList().forEach((c, i) => { if (c.ci === S.ci && c.t <= sim.failure.t - 1) retry = i; });
-  if (retry === S.cp) retry = -1;
+  if (retry === S.cp || loop) retry = -1;
   const nextId = ok && !full ? PHASE_ORDER[PHASE_ORDER.indexOf(S.pid) + 1] : undefined;
   // 主按鈕只有一個：失敗＝倒回 10 秒（連線不能倒回，改成最近的起始點），通過＝下一階段
   const list = [];
-  if (!ok && !netOn()) list.push(['r-rw', '倒回 10 秒再試', () => rewind(10)]);
+  if (!ok && !netOn() && !loop) list.push(['r-rw', '倒回 10 秒再試', () => rewind(10)]);
   if (retry >= 0) list.push(['r-cp', `從 ${mmss(cpList()[retry].t)} ${cpList()[retry].name} 重打`, () => { S.cp = retry; restart(S.seed); }]);
   if (nextId) list.push(['r-next', `下一階段：${PHASES[nextId].name}`, () => { S.pid = nextId; S.cp = 0; rebuildCp(); savePrefs(); restart(randSeed()); }]);
   list.push(['r-again', '同一組再打一次', () => restart(S.seed)], ['r-new', '換一組隨機', () => restart(randSeed())]);
@@ -1414,14 +1433,15 @@ function tick(now) {
       if (sim.status !== 'running') break;
     }
     audioTick();
-    if (S.sim.status !== 'running') { S.phase = 'ended'; syncUi(); showResult(); }
+    if (S.sim.status === 'cleared' && PH().loop) nextRound();
+    else if (S.sim.status !== 'running') { S.phase = 'ended'; syncUi(); showResult(); }
   } else if (au.live) audioTick();   // 剛暫停：讓還在響的聲音淡出
   if (isHost()) netHostTick(now);
   const sim = S.sim;
   const alpha = isGuest() ? Math.min(1, N.acc / STEP) : S.phase === 'running' && sim.status === 'running' ? Math.min(1, S.acc / STEP) : 1;
   if (S.screen === 'lobby') { if (r3d) { const pid = fullMode() ? chain()[cpList()[S.cp].ci] : S.pid; r3d.renderCine({ pid, look: LOOK[pid], now }); } return; }
   const sheet = menu.open ? menu.sheet : 0, side = stage.clientWidth < 1000 ? 0 : 296;
-  const o = { assist: S.mode === 'guide', solo: S.party === 'solo', mini: S.view === 'both', pid: curPid(), now, alpha, wm, btarget: S.btarget, atarget: S.target, lift: sheet,
+  const o = { assist: S.mode === 'guide', solo: S.party === 'solo', mini: S.view === 'both', pid: sceneOf(curPid()), now, alpha, wm, btarget: S.btarget, atarget: S.target, lift: sheet,
     pad: menu.open ? { l: 0, r: 0, t: 14, b: sheet + 10 } : { l: side, r: side, t: 52, b: 118 } };   // 2D 場地：避開左右欄、頂列與技能列
   if (S.view !== '3d') r2d.draw(sim, o);
   if (S.view !== '2d') r3d.render(sim, o);

@@ -24,7 +24,8 @@ const CAST = {
   p4: [/自爆|死亡宣告|冥暗/, /究極/, /魔導核爆/, /誘導射線/, /召喚/, /邪輪旋風/, /深紅旋風/, /地裂/, /青磷放射/, /地火噴發/, /光輝炎柱/, /寒風之嘯/, /大地之重/, /灼熱咆哮/, /花崗岩衝擊/, /寒風之歌（覺醒）/, /光柱/, /魔科學激光/],
   p5: [/以太波動/, /召喚/, /大地之重/, /Earthen Fury/, /地火噴發/, /Hellfire/, /深紅旋風/, /邪輪旋風/, /Aerial Blast/],
 };
-for (const pid of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+OMEN.p2d = OMEN.p2; CAST.p2d = CAST.p2;   // 四連衝重練和 P2 同一套
+for (const pid of ['p1', 'p2', 'p2d', 'p3', 'p4', 'p5']) {
   const seen = new Map(), casts = new Map(), wrong = new Set(), late = new Set(); let front = 0, lines = 0;
   for (let seed = 1; seed <= N; seed++) {
     const s = new U.Sim({ phase: pid, seed, playerSlot: 4, autoPlayer: true, stopOnDeath: false });

@@ -1,6 +1,6 @@
 /* 技能：每個職位的技能列（GCD、讀條、冷卻、衝刺、防擊退、減傷、復活、極限技），以及 AI 隊友用技能
    （自動復活、接受復活、團隊減傷、坦克減傷、補師 LB3、補師／D4 的攻擊讀條）。
-   減傷只檢查使用時機（傷害不致死）；防擊退真的會擋掉擊退；衝刺真的加速。 */
+   減傷只檢查使用時機（傷害不致死；例外：P2 地獄之火炎、P4 十字火焰沒有團隊減傷會倒地）；防擊退真的會擋掉擊退；衝刺真的加速。 */
 (function (root) {
 'use strict';
 const U = root.UWU;
@@ -34,6 +34,8 @@ const SKILLS = {
   lb: { name: '極限技', short: 'LB', lb: true, tip: '坦克：全隊減傷；補師：LB3 全員復活；DPS：大量傷害（量表每 50 秒一格）' },
 };
 const SKILL_IDS = Object.keys(SKILLS);
+/** 冷卻秒數。H2（盾補）的群減照賢者的堅角清汁，30 秒一次；其他人照技能表。 */
+const cdOf = (slot, id) => (slot === H2 && id === 'pmit' ? 30 : SKILLS[id].cd);
 const TANK_KIT = ['atk', 'mit', 'inv', 'reprisal', 'arms', 'sprint', 'lb'];
 const HEAL_KIT = ['spell', 'raise', 'swift', 'pmit', 'sure', 'sprint', 'lb'];
 const MELEE_KIT = ['atk', 'feint', 'arms', 'sprint', 'lb'];
@@ -135,7 +137,7 @@ P.useSkill = function (slot, id, tg, bt) {
     else this.skillDone(c, id, tgs, GCD);
     return {};
   }
-  c.cd[id] = this.t + sk.cd;
+  c.cd[id] = this.t + cdOf(slot, id);
   c.stats.used[id] = (c.stats.used[id] || 0) + 1;
   if (sk.self) this.addStatus(slot, sk.self, sk.dur);
   if (sk.party) for (const o of this.chars) if (o.alive) this.addStatus(o.slot, sk.party, sk.dur);
@@ -288,6 +290,6 @@ P.skillSummary = function (slot) {
   };
 };
 
-U.SKILLS = SKILLS; U.SKILL_IDS = SKILL_IDS; U.LOADOUT = LOADOUT; U.RAISERS = RAISERS; U.GCD = GCD; U.LB_KIND = LB_KIND; U.LB_NAME = LB_NAME;
+U.SKILLS = SKILLS; U.cdOf = cdOf; U.SKILL_IDS = SKILL_IDS; U.LOADOUT = LOADOUT; U.RAISERS = RAISERS; U.GCD = GCD; U.LB_KIND = LB_KIND; U.LB_NAME = LB_NAME;
 U.skillCheck = skillCheck; U.bossOf = bossOf; U.bossList = bossList; U.hitboxR = hitboxR; U.meleeReach = meleeReach; U.castTime = castTime; U.raiseTarget = raiseTarget;
 })(typeof window !== 'undefined' ? window : globalThis);

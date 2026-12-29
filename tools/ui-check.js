@@ -50,6 +50,16 @@ let bad = 0; const ok = (n, v, x) => { if (!v) bad++; if (!v || process.env.V) c
     // 起始點
     await p.click('#b-back'); await p.click('#seg-phase [data-v=p3]'); await p.click('#cp [data-cp="4"]'); s = await st(p); ok('選起始點', s.cp === 4 && s.t > 30, s); await p.click('#b-start'); s = await st(p); ok('從中途開始先倒數', s.hold > 2.9 && s.scr === 'fight', s);
     ok('P3 打法選項', await p.evaluate(() => { __uwu.toLobby(); return getComputedStyle(document.querySelector('.seg.p3v')).display !== 'none'; })); await p.click('[data-seg="p3v"] [data-v="suicide"]'); ok('切換自殺流', await p.evaluate(() => __uwu.S.sim.variant === 'suicide'));
+    // P2 四連衝連續重練
+    ok('其他階段看不到 P2 練法', !(await p.isVisible('.seg.p2v'))); await p.click('#seg-phase [data-v=p2]'); await p.click('#roles [data-slot="3"]'); await p.click('[data-seg="p2v"] [data-v="dash"]');
+    ok('P2 練法：四連衝連續重練', await p.evaluate(() => __uwu.S.sim.pid === 'p2d' || __uwu.S.sim.phase.id === 'p2d') && (await p.$$('#cp [data-cp]')).length === 2, await st(p));
+    await p.click('#b-start'); s = await st(p); const seeds = [s.seed], auto = (v) => p.evaluate((v) => { const U = __uwu; U.S.sim.setPlayerAuto(v); U.S.tape.op('auto', v); }, v), toast = () => p.$eval('#toast', (e) => e.textContent);
+    ok('重練開始', s.scr === 'fight' && s.ph === 'running' && s.t < 0, s); await auto(true); await run(p, 23.3); await auto(false); await run(p, 3); s = await st(p); ok('打完一輪不看結算，換一組接著打', s.ph === 'running' && !s.card && s.t < 2 && s.seed !== seeds[0] && !s.auto && /全對，連續 1 輪/.test(await toast()), [s, await toast()]);
+    await auto(true); await run(p, 23.3); await auto(false); await run(p, 2.5); ok('第二輪：連續 2 輪', /全對，連續 2 輪/.test(await toast()), await toast());
+    await run(p, 23); s = await st(p); ok('站著不動會失敗，結算可以同一組再打', s.ph === 'ended' && s.card && await p.isVisible('#r-again') && (await p.$('#r-rw')) === null && await p.$eval('#r-again', (e) => e.classList.contains('primary')), s);
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/drill_result.png' }); await sleep(700); await p.keyboard.press('Space'); const s2 = await st(p); ok('Space＝同一組再打一次', s2.seed === s.seed && s2.ph === 'running' && s2.t < 0, s2);
+    await run(p, 12); await p.keyboard.press('Escape'); await p.evaluate(() => __uwu.menuGo(6)); await run(p, 0.1); s = await st(p); ok('重練也能倒回', s.menu && near(s.t, 6), s); await p.click('#m-back');
+    await p.click('#l-demo'); await run(p, 27); s = await st(p); ok('AI 示範也會接下一輪', s.auto && s.ph === 'running' && s.t < 3, s); await p.click('#b-back'); await p.click('[data-seg="p2v"] [data-v="full"]'); ok('切回整段', await p.evaluate(() => __uwu.S.sim.phase.id === 'p2') && (await p.$$('#cp [data-cp]')).length > 5); await p.click('#seg-phase [data-v=p3]');
     const pref = await p.evaluate(() => localStorage.getItem('uwu-trainer-prefs')); ok('偏好有存', /"pid":"p3"/.test(pref) && /"view":"2d"/.test(pref), pref);
   } else if (part === 'kb') {
     const p = await page(H, 1280, 640, true);
@@ -80,6 +90,10 @@ let bad = 0; const ok = (n, v, x) => { if (!v) bad++; if (!v || process.env.V) c
           over('.pm .st, .nx span, .cast .nm b, .sn', `${pid} ${v}`);
           if (sim.status !== 'running') U.S.phase = 'running';
         }
+        U.toLobby(); document.querySelector('#seg-phase [data-v=p2]').click(); document.querySelector('[data-seg="p2v"] [data-v="dash"]').click();
+        for (let r = 0; r < 8; r++) { document.querySelector(`#roles [data-slot="${r}"]`).click(); hit(['.lh', '.hero', '#seg-phase', '#roles', '#roledesc', '.opts', '.st p', '#cp', '.lf'], `準備 四連衝 ${r}`); } over('#lobby button, #lobby .seg', '準備 四連衝');
+        for (const v of ['2d', '3d', 'both']) { U.S.role = 3; U.setView(v); U.restart(7); U.toggleDemo(); await fr(); U.r2d.resize(); const sim = U.S.sim; for (let n = 0; sim.t < 21; n++) { sim.fastForward(sim.t + 0.7); U.tick(performance.now() + 3e6 + n * 60); hit(['#bar', '#left', '#feed', '#mid', '#mapring', '#charge', '#aether', '#wmbar', '#keys', '#slots', '#mycast', '.hb-row', '#mystatus'], `四連衝 ${v}`); } over('.pm .st, .nx span, .cast .nm b, .sn', `四連衝 ${v}`); }
+        U.toLobby(); document.querySelector('[data-seg="p2v"] [data-v="full"]').click();
         return [...new Set(out)];
       });
       ok(`${w}×${h} 沒有重疊`, r.length === 0, r.slice(0, 14));
@@ -101,11 +115,14 @@ let bad = 0; const ok = (n, v, x) => { if (!v) bad++; if (!v || process.env.V) c
     await a.click('#b-back'); await sleep(500); s = await ss(); ok('房主回準備畫面，隊員跟著回', s[0].scr === 'lobby' && s[1].scr === 'lobby', s);
     await a.evaluate(() => __uwu.S.death); await a.click('#lobby [data-seg="death"] [data-v="stop"]'); await a.click('#b-start'); await sleep(3600); await a.evaluate(() => { const c = __uwu.S.sim.pc; c.pos.x = 30; c.prev.x = 30; }); await sleep(900); s = await ss(); ok('失敗：兩邊都看到結算', s[0].card && s[1].card, s); ok('房主沒有倒回 10 秒', (await a.$('#r-rw')) === null && (await a.$('#card .btn.primary')) !== null);
     await a.click('#r-again'); await sleep(3700); s = await ss(); ok('重打：兩邊同步', s.every((x) => x.ph === 'running' && x.scr === 'fight' && !x.card), s);
+    // 四連衝重練：隊員跟著換練法、一輪打完一起接下一輪
+    await a.click('#b-back'); await sleep(400); await a.click('#seg-phase [data-v=p2]'); await a.click('[data-seg="p2v"] [data-v="dash"]'); await sleep(600); ok('隊員跟著換成四連衝重練', await g.evaluate(() => __uwu.S.p2v === 'dash' && __uwu.S.sim.phase.id === 'p2d'));
+    await a.click('#b-start'); await sleep(1200); const sa = (await st(a)).seed; await a.evaluate(() => __uwu.S.sim.fastForward(23.2)); await sleep(1800); s = await ss(); ok('一輪打完：兩邊一起接下一輪', s.every((x) => x.ph === 'running' && !x.card && x.seed !== sa && x.t < 3) && s[0].seed === s[1].seed, [sa, s]); ok('隊員看到自己上一輪的結果', /上一輪/.test(await g.$eval('#toast', (e) => e.textContent)));
     await a.close(); await sleep(900); s = await st(g); ok('房主離開：隊員接手成為房主、回準備畫面', (await g.evaluate(() => __uwu.N.role)) === 'host' && s.scr === 'lobby', s); await g.click('#b-start'); await sleep(400); ok('接手後可以開始', (await st(g)).scr === 'fight', await st(g));
     await g.click('#b-back'); await g.click('#l-net'); await g.click('#net-leave'); await sleep(500); ok('離開後回到單機', await g.evaluate(() => __uwu.N.role === 'off' && __uwu.S.tape !== null && __uwu.S.screen === 'lobby')); sv.kill();
   } else if (part === 'themes') {
     const p = await page(H, 720, 405);
-    for (const [ph, ts] of [['p1', [40, 150]], ['p2', [12, 118]], ['p3', [50, 140]], ['p4', [22, 130, 235]], ['p5', [7.6, 57, 100]]]) for (const t of ts) {
+    for (const [ph, ts] of [['p1', [40, 150]], ['p2', [12, 16.3, 118]], ['p3', [50, 140]], ['p4', [22, 130, 235]], ['p5', [7.6, 57, 100]]]) for (const t of ts) {
       const c = await p.evaluate(async ([ph, t]) => { const U = __uwu; U.toLobby(); document.querySelector(`#seg-phase [data-v="${ph}"]`).click(); U.setView('both'); U.newRun(11); await new Promise((f) => setTimeout(f, 500)); const cine = U.r3d.cine.look; U.S.sim.setPlayerAuto(true); U.S.sim.fastForward(t); U.startPause(); U.S.sim.setPlayerAuto(true); await new Promise((f) => setTimeout(f, 900)); return { cine, th: U.r3d.themeId, ph: U.S.phase, calls: U.r3d.perfInfo().calls, back: U.r3d.wall.visible && U.r3d.wmGroup.visible && !U.r3d.cine.hidden && !U.r3d.cine.infos[0].m.group.visible }; }, [ph, t]);
       ok(`${ph} ${t}s 畫面`, c.th === ph && c.ph === 'running' && c.back, c);
     }

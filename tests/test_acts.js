@@ -5,6 +5,7 @@ const AC = require(src('acts.js'));
 const WANT = {
   p1: { garuda: ['slash', 'wheel', 'song', 'blast', 'flap'], sister: ['song'] },
   p2: { ifrit: ['dash', 'breath', 'howl', 'quake', 'hellfire'], ifrit_clone: ['dash'] },
+  p2d: { ifrit: ['howl'], ifrit_clone: ['dash'] },
   p3: { titan: ['slide', 'slide2', 'stomp', 'weight', 'upheaval', 'fury', 'punch'] },
   p4: { ultima: ['laser', 'beam', 'ultima', 'summon', 'thrust', 'slam', 'cast'], lahabrea: ['cast'], garuda: ['wheel'], sister: ['wheel'], ifrit: ['dash'], titan: ['slide', 'stomp'] },
   p5: { ultima: ['ultima', 'thrust', 'summon'], garuda: ['wheel', 'blast'], ifrit: ['quake', 'hellfire'], ifrit_clone: ['dash'], titan: ['weight', 'fury'] },

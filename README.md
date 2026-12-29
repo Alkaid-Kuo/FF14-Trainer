@@ -20,7 +20,7 @@ FF14 絕神兵（P1 迦樓羅、P2 伊弗利特、P3 泰坦、P4 究極神兵、
 | `server/` | 連線伺服器：Cloudflare Worker＋Durable Object（`worker.js`）、自架用的 Node 版（`node-server.js`）；`public/` 是網頁本體 |
 | `wrangler.jsonc` | Cloudflare 部署設定 |
 | `Dockerfile`、`deploy/k8s/` | 自架 k8s 的 image 與部署設定 |
-| `tests/` | 模擬回歸測試（`node tests/test_p3.js 300`、`test_p4.js`、`test_p5.js`；完整體驗 `test_chain.js`；繼續打模式的隨機擊殺壓力測試 `test_continue.js`；Boss 朝向 `test_facing.js`；招式動作與音效對照 `test_acts.js`；分工照主攻略 `test_roles.js`；實戰模式只顯示原版有的預警與讀條 `test_bare.js`；倒回後與原本那一局逐格比對 `test_rewind.js`；自架伺服器 `test_server.js`） |
+| `tests/` | 模擬回歸測試（`node tests/test_p3.js 300`、`test_p4.js`、`test_p5.js`；完整體驗 `test_chain.js`；繼續打模式的隨機擊殺壓力測試 `test_continue.js`；Boss 朝向 `test_facing.js`；P2 地獄之火炎的減傷與四連衝重練 `test_p2new.js`；招式動作與音效對照 `test_acts.js`；分工照主攻略 `test_roles.js`；實戰模式只顯示原版有的預警與讀條 `test_bare.js`；倒回後與原本那一局逐格比對 `test_rewind.js`；自架伺服器 `test_server.js`） |
 | `docs/` | `原版出招紀錄.md`（每招秒數、範圍、來源）、`P5規格.md` |
 | `tools/` | 瀏覽器檢查與截圖工具，用法見 `CLAUDE.md` |
 | `gen/` | 從攻略擷取站位用的腳本（P1～P3 用 frames.json，P4／P5 用攻略的 Markdown：`extract_md.py`＋`merge_md.py`） |
@@ -108,6 +108,7 @@ kubectl -n ff14-trainer set image deploy/ff14-trainer ff14-trainer=<registry>/ff
 ## 操作
 
 - 準備畫面：選階段、職位、起始點與打法，按 `Space` 開始；也可以看 AI 示範。
+- P2 可以選「四連衝連續重練」：只打火楔到四連衝，一輪約 25 秒，過了自動換一組接著練；約一半的回合看不到火楔 1，要自己找出起跑點。
 - 戰鬥中按 `Esc` 開選單：遊戲會暫停，可以拖時間軸倒回到任意時間（場上會即時顯示那一刻）、換職位、改設定。按繼續後倒數 3 秒接著打。
 - 倒回的是自己打的那一局：模擬沒有亂數與時鐘，同一組隨機加上同樣的操作重跑，結果完全相同，所以只要記錄操作（`src/tape.js`）。還沒打到的時間由 AI 代打。
 - 失敗時主按鈕是「倒回 10 秒再試」。
@@ -144,7 +145,7 @@ kubectl -n ff14-trainer set image deploy/ff14-trainer ff14-trainer=<registry>/ff
 - 原版沒有的提示：`addFx`／`hazard` 加 `bare: true`＝原版沒有地面預警，`cast` 第 5 個參數或 `castBare: true`＝原版沒有讀條列。實戰模式不顯示，教學模式照畫；動作、音效、隊友 AI 仍然讀得到，所以不要把 fx 或 cast 拿掉。
 - 預警顏色：紅＝不能站、黃＝分攤、綠＝擋線、紫＝中高壓連線、藍＝羽毛雨；場地外圈的紫色電網碰到會死。
 - 復活：點左邊隊伍列表或場上的角色選目標（綠框＋腳下綠圈；沒選就救最近的倒地者），技能列上方會顯示目標、誰在救、進度；先開即刻詠唱可以瞬發。被救的人按 `F` 起身，5 秒無敵。
-- 衝刺會加速、防擊退會擋掉擊退；減傷／無敵／團隊減傷只檢查時機（傷害不致死），結算會列出死刑與大範圍攻擊有沒有覆蓋、GCD 使用率、讀條被打斷次數。
+- 衝刺會加速、防擊退會擋掉擊退；減傷／無敵／團隊減傷只檢查時機（傷害不致死；P2 地獄之火炎和 P4 十字火焰例外，沒有團隊減傷會倒地），結算會列出死刑與大範圍攻擊有沒有覆蓋、GCD 使用率、讀條被打斷次數。
 - 極限技量表全隊共用，每 50 秒一格：坦克＝全隊減傷，補師 LB3＝全員復活，DPS＝大量傷害（演出）。
 - 卡頓回報：「設定」的畫質下方有效能資訊（FPS、3D 繪圖呼叫、實際解析度、顯示卡），按「複製效能資訊」貼給開發者。
 

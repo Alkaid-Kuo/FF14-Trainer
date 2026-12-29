@@ -31,3 +31,4 @@ for (const kind of kinds) {
   console.log(kind, JSON.stringify(stat));
 }
 console.log(bad ? `bad ${bad}` : 'ok');
+process.exitCode = bad ? 1 : 0;

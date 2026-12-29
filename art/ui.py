@@ -12,7 +12,7 @@ CACHE = os.path.join(HERE, '.cache')
 BASE = 'https://raw.githubusercontent.com/google/fonts/main/ofl/'
 ASCII = ''.join(chr(c) for c in range(32, 127))
 TITLE = ('絕神兵練習器迦樓羅伊弗利特泰坦究極完整體驗職位畫面方式隊友起始點準備開始戰鬥暫停選單繼續成功失敗通過倒回重來'
-         '設定操作說明與規則連線資料來源限制階段我的和朋友一起練有人地時已速度音效質鏡頭提示結算時間從頭換組隨機放棄看場景標點場地檢查三秀')
+         '設定操作說明與規則連線資料來源限制階段我的和朋友一起練有人地時已速度音效質鏡頭提示結算時間從頭換組隨機放棄看場景標點場地檢查三秀四衝')
 FONTS = {   # 檔名：（下載路徑, 字重, 保留的字）
     'title': ('notoseriftc/NotoSerifTC%5Bwght%5D.ttf', 700, TITLE),
     'latin': ('cinzel/Cinzel%5Bwght%5D.ttf', 600, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .-&+'),

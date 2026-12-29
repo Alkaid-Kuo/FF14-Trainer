@@ -20,3 +20,4 @@ for (let seed = 1; seed <= N; seed++) {
 }
 console.log('runs', total, 'bad', bad, 'ms', Date.now() - t0, 'charges', ch);
 console.log(Object.entries(causes).sort((a, b) => b[1] - a[1]).slice(0, 15));
+process.exitCode = bad ? 1 : 0;

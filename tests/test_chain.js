@@ -19,3 +19,4 @@ for (let slot = 0; slot < 8; slot++) {
   }
 }
 console.log('chains', runs, 'bad', bad);
+process.exitCode = bad ? 1 : 0;

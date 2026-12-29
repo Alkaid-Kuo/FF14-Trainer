@@ -347,8 +347,8 @@ class Sim {
   mainTank(slot) { return this.chars[this.tankFor(slot === undefined ? (this.phase.activeTank ? this.phase.activeTank(this) : MT) : slot)]; }
   hasStatus(slot, id) { return this.statuses.some((s) => s.slot === slot && s.id === id && this.t >= s.t0 && (s.t1 === null || this.t <= s.t1)); }
   partyMitOn() { return this.statuses.some((s) => PARTY_MIT.includes(s.id) && this.t >= s.t0 && (s.t1 === null || this.t <= s.t1)); }
-  /** 大範圍攻擊紀錄（結算：有沒有團隊減傷覆蓋）；小傷害（例如怒震每一下）不記。 */
-  recordRaid(name, pct) { if (pct >= 20) this.raids.push({ t: this.t, name, mit: this.partyMitOn() }); }
+  /** 大範圍攻擊紀錄（結算：有沒有團隊減傷覆蓋）；小傷害（例如怒震每一下）不記。mit：判定比扣血早的招式，傳入判定時的結果。 */
+  recordRaid(name, pct, mit) { if (pct >= 20) this.raids.push({ t: this.t, name, mit: mit === undefined ? this.partyMitOn() : mit }); }
   damage(c, pct, why, quiet) {
     if (!c.alive) return;
     c.hp = Math.max(1, c.hp - pct);

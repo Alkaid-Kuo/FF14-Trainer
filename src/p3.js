@@ -252,6 +252,7 @@ function build(S) {
     S.log(`花崗石牢點名：${s.gaol.map((g) => ROLES[g.slot].key).join('、')}`); S.log(`石牢站位：${s.gaol.map((g) => `${ROLES[g.slot].key}→${g.name}`).join('、')}（順序：${ORDER_TEXT}）`, -1, true);
   });
   landslide(0, 46.0, 48.0);
+  at(46.0, () => { for (const g of s.gaol) if (S.chars[g.slot].alive) S.log(`${ROLES[g.slot].key}：地裂讀條結束（0:48）再跨線去石牢位`, g.slot, true); });
   bomb(T1(S, BOMB6), 48.0, 49.0, 53.0);
   // 被點名的人被關住：位置固定。連鎖爆炸需要 爆破岩石位 → 1 號位 → 泰坦位 排成一線
   at(K.LOCK, () => {
@@ -467,10 +468,13 @@ function build(S) {
     },
   }, 'P3A-F16', { preview: false });
   MV(46.3, 'ls1', '地裂①：躲開 5 條直線', (S2) => gaolSpots(S2, cur(S2)), {
-    def: '泰坦往目標方向放 5 條直線（間隔 45°），被打到會被擊退到場外：站在線與線之間。被點石牢的人躲完要回到自己的位置。',
+    def: (S2, slot) => {
+      const g = S2.s.gaol.find((x) => x.slot === slot);
+      return `泰坦往目標方向放 5 條直線（間隔 45°），被打到會被擊退到場外：站在線與線之間。${g ? `你被點石牢：先不要跨線，讀條結束（0:48）再跨過去站「${g.name}」，0:50 才會被關住，來得及。` : ''}`;
+    },
   }, 'P3A-F16', { preview: false });
   MV(48.1, 'gaolGo', '石牢就位', (S2) => { const a = Array(8).fill(null); return gaolSpots(S2, a); }, {
-    def: (S2, slot) => { const g = S2.s.gaol.find((x) => x.slot === slot); return g ? `回到「${g.name}」：0:50 被關住，之後爆破岩石會連鎖炸開石牢。` : '留在原地。'; },
+    def: (S2, slot) => { const g = S2.s.gaol.find((x) => x.slot === slot); return g ? `地裂打完了，現在跨線去「${g.name}」：0:50 被關住，之後爆破岩石會連鎖炸開石牢。` : '留在原地。'; },
   }, 'P3A-F18', { preview: false, jitter: false });
   MV(51.2, 'ls2', '地裂②：躲開（被關的人無敵）', cur, {
     def: '再一次地裂：躲開直線，也遠離石牢（0:53 會依序爆炸）與爆破岩石。',
@@ -596,7 +600,7 @@ const CUES = [
   [30.0, '泰坦轉向跳起：去他面向的對面（場地縮小）'],
   [39.0, '爆破岩石 5 顆＋大怒震：站泰坦正前方，往對的一邊偏半步'],
   [45.0, '花崗石牢點名 3 人：照順序站 泰坦位／1 號位／岩石位'],
-  [46.0, '地裂：躲開 5 條直線'],
+  [46.0, '地裂：站在線與線之間；被點石牢的人等讀條結束再跨線去石牢位'],
   [51.0, '地裂②；0:53 石牢連鎖爆炸，留下污泥'],
   [55.5, '怒震 ×8（泰坦踩污泥累積覺醒）'],
   [67.0, '大地之重 ×2：穿過泰坦躲開'],
